@@ -20,6 +20,13 @@ import {
   ChevronRight,
   ChevronLeft,
   Brain,
+  Factory, // Changed for "Machines"
+  Package, // Changed for "Production"
+  PlusCircle, // Changed for "New Raw Material"
+  ClipboardCheck, // Changed for "Orders"
+  Boxes, // Changed for "Raw Materials, Products, Customers and Suppliers"
+  BrainCircuit, // Changed for "AI Optimization"
+  FileText, // Changed for "Reports"
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -88,7 +95,7 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
       >
         <div className={cn("flex h-16 items-center justify-between px-4", !open && "justify-center")}>
           <div className="flex items-center gap-2">
-            <Brain className="h-6 w-6 text-primary" />
+            <Brain className="h-6 w-6 text-primary" onClick={() => onOpenChange(!open)}/>
             {open && <span className="text-lg font-semibold">NeuraOps</span>}
           </div>
           <Button
@@ -111,7 +118,6 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
                       <SidebarItem
                         icon={Home}
                         label="Overview"
-                        active={true}
                         open={open}
                       />
                     </Link>
@@ -121,31 +127,20 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
               </Tooltip>
             </TooltipProvider>
 
-
             <TooltipProvider delayDuration={0}>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div>
                     <Link to="/machines">
                       <SidebarItem
-                        icon={LayoutDashboard}
-                        label="Production & Manufacturing"
+                        icon={Factory}
+                        label="Machines"
                         open={open}
-                      >
-                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                          <span className="text-sm">Real-time Monitoring</span>
-                        </div>
-                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                          <span className="text-sm">OEE Analytics</span>
-                        </div>
-                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                          <span className="text-sm">Quality Control</span>
-                        </div>
-                      </SidebarItem>
+                      />
                     </Link>
                   </div>
                 </TooltipTrigger>
-                {!open && <TooltipContent side="right">Production & Manufacturing</TooltipContent>}
+                {!open && <TooltipContent side="right">Machines</TooltipContent>}
               </Tooltip>
             </TooltipProvider>
 
@@ -155,15 +150,14 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
                   <div>
                     <Link to="/production-entry">
                       <SidebarItem
-                        icon={Home}
+                        icon={Package}
                         label="Production"
-                        active={true}
                         open={open}
                       />
                     </Link>
                   </div>
                 </TooltipTrigger>
-                {!open && <TooltipContent side="right">Inventory & Materials</TooltipContent>}
+                {!open && <TooltipContent side="right">Production Entry</TooltipContent>}
               </Tooltip>
             </TooltipProvider>
 
@@ -171,16 +165,33 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div>
-                    <Link to="/rawmaterial-entry">
+                    <Link to="/rawmaterialstock-entry">
                       <SidebarItem
-                        icon={CircleDollarSign}
-                        label="Financial Insights"
+                        icon={PlusCircle}
+                        label="New Raw Material"
                         open={open}
                       />
                     </Link>
                   </div>
                 </TooltipTrigger>
-                {!open && <TooltipContent side="right">Financial Insights</TooltipContent>}
+                {!open && <TooltipContent side="right">New Raw Material</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
+
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/ordermanagement">
+                      <SidebarItem
+                        icon={ClipboardCheck}
+                        label="Orders"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Orders</TooltipContent>}
               </Tooltip>
             </TooltipProvider>
 
@@ -189,25 +200,44 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
                 <TooltipTrigger asChild>
                   <div>
                     <SidebarItem
-                      icon={ShoppingCart}
-                      label="Sales & Orders"
+                      icon={Boxes}
+                      label="Raw Material, Products, Customers and Suppliers"
                       open={open}
                     >
-                      <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                        <span className="text-sm">Order Tracking</span>
-                      </div>
-                      <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                        <span className="text-sm">Sales Forecasting</span>
-                      </div>
-                      <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
-                        <span className="text-sm">Customer Management</span>
-                      </div>
+                      <Link to="/rawmaterial-entry">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Raw Materials</span>
+                        </div>
+                      </Link>
+
+                      <Link to="/product-entry">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Products</span>
+                        </div>
+                      </Link>
+
+                      <Link to="/supplier-entry">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Suppliers</span>
+                        </div>
+                      </Link>
+
+                      <Link to="/businesscustomer-entry">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Customers</span>
+                        </div>
+                      </Link>
                     </SidebarItem>
                   </div>
                 </TooltipTrigger>
-                {!open && <TooltipContent side="right">Sales & Orders</TooltipContent>}
+                {!open && (
+                  <TooltipContent side="right">
+                    Raw Material, Products, Customers and Suppliers
+                  </TooltipContent>
+                )}
               </Tooltip>
             </TooltipProvider>
+
 
             <TooltipProvider delayDuration={0}>
               <Tooltip>

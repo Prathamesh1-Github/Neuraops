@@ -42,6 +42,7 @@ import { ChatAssistant } from '@/components/ChatAssistant';
 import { NavLink } from 'react-router-dom';
 import axios from 'axios';
 import { Label } from 'recharts';
+import { ReorderAlerts } from './cards/ReorderAlerts';
 
 
 interface ProductionData {
@@ -684,7 +685,7 @@ export default function Dashboard() {
                 <InventoryChart />
               </CardContent>
             </Card>
-            <Card>
+            {/* <Card>
               <CardHeader>
                 <CardTitle>Reorder Alerts</CardTitle>
                 <CardDescription>
@@ -730,7 +731,9 @@ export default function Dashboard() {
                   ))}
                 </ScrollArea>
               </CardContent>
-            </Card>
+            </Card> */}
+
+            <ReorderAlerts />
           </div>
           
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -98,7 +98,6 @@ const ProductSchema = new mongoose.Schema(
             {
                 rawMaterialId: {
                     type: String,
-                    ref: 'RawMaterial',
                     required: true
                 },
                 quantity: {
@@ -111,7 +110,6 @@ const ProductSchema = new mongoose.Schema(
             {
                 machineId: {
                     type: String,
-                    ref: 'Machine',
                     required: true
                 },
                 cycleTime: {

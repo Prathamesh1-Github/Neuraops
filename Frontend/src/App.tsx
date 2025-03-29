@@ -12,6 +12,11 @@ import { ProductionInputForm } from './components/forms/ProductionInputForm';
 import { RawMaterialInputForm } from './components/forms/RawMaterialInputForm';
 import { MachineDetailsView } from './components/display/MachineDetailsView';
 import { ProductDetailsInputForm } from './components/forms/ProductDetailsInputForm';
+import { RawMaterialStockInputForm } from './components/forms/RawMaterialStockInputForm';
+import { SupplierInputForm } from './components/forms/SupplierInputForm';
+import { BusinessCustomerInputForm } from './components/forms/BusinessCustomerInputForm';
+import { OrderManagementPage } from './components/forms/OrderManagementPage';
+import OrderUpdatePage from './components/forms/OrderUpdatePage';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -33,6 +38,11 @@ function App() {
                   <Route path="/production-entry" element={<ProductionInputForm />} />
                   <Route path="/rawmaterial-entry" element={<RawMaterialInputForm />} />
                   <Route path="/product-entry" element={<ProductDetailsInputForm />} />
+                  <Route path="/rawmaterialstock-entry" element={<RawMaterialStockInputForm />} />
+                  <Route path="/supplier-entry" element={<SupplierInputForm />} />
+                  <Route path="/businesscustomer-entry" element={<BusinessCustomerInputForm />} />
+                  <Route path="/ordermanagement" element={<OrderManagementPage />} />
+                  <Route path="/orderupdate" element={<OrderUpdatePage />} />
                 </Routes>
               </main>
             </div>
