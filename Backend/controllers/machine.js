@@ -1,5 +1,7 @@
 const Machine = require('../modles/Machine');
+
 const { StatusCodes } = require('http-status-codes');
+
 const moment = require('moment');
 
 const saveMachineData = async (req, res) => {

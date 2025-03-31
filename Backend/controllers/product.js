@@ -26,7 +26,28 @@ const getProducts = async (req, res) => {
     }
 };
 
+// 🔹 Update product stock
+const updateProductStock = async (req, res) => {
+    try {
+        const { productId, quantity } = req.body;
+
+        const product = await Product.findById(productId);
+        if (!product) {
+            return res.status(StatusCodes.NOT_FOUND).json({ message: 'Product not found' });
+        }
+
+        product.currentStock += quantity; // Increase stock based on production
+        await product.save();
+
+        res.status(StatusCodes.OK).json({ message: 'Product stock updated successfully', product });
+    } catch (error) {
+        console.error('Error updating product stock:', error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: 'Error updating product stock', error: error.message });
+    }
+};
+
 module.exports = {
     saveProduct,
-    getProducts
+    getProducts,
+    updateProductStock
 };

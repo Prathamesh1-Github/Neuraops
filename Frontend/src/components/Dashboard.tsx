@@ -43,6 +43,7 @@ import { NavLink } from 'react-router-dom';
 import axios from 'axios';
 import { Label } from 'recharts';
 import { ReorderAlerts } from './cards/ReorderAlerts';
+import MaterialUsage from './cards/MaterialUsage';
 
 
 interface ProductionData {
@@ -199,7 +200,7 @@ export default function Dashboard() {
       const quality = (goodUnitsProduced / totalUnitsProduced) * 100;
       oee = (availability * performance * quality) / 10000;
     }
-  
+
     // ✅ Calculate Production Rate
     if (totalTimeTaken > 0) {
       productionRate = (totalUnitsProduced / totalTimeTaken) * 60;
@@ -685,59 +686,11 @@ export default function Dashboard() {
                 <InventoryChart />
               </CardContent>
             </Card>
-            {/* <Card>
-              <CardHeader>
-                <CardTitle>Reorder Alerts</CardTitle>
-                <CardDescription>
-                  Materials below threshold levels
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ScrollArea className="h-[300px] pr-4">
-                  {[
-                    { name: "Aluminum Sheet 3mm", level: 15, threshold: 20, urgent: true },
-                    { name: "Plastic Resin Type B", level: 18, threshold: 25, urgent: true },
-                    { name: "Circuit Board v2", level: 32, threshold: 40, urgent: false },
-                    { name: "Steel Rod 10mm", level: 28, threshold: 30, urgent: false },
-                    { name: "Packaging Material", level: 22, threshold: 30, urgent: false },
-                  ].map((material, i) => (
-                    <div key={i} className="mb-4">
-                      <div className="flex items-center justify-between">
-                        <div className="font-medium">{material.name}</div>
-                        <Badge 
-                          variant={material.urgent ? "destructive" : "outline"}
-                          className={ "bg-amber-500/10 text-amber-500"}
-                        >
-                          {material.urgent ? "Critical" : "Low"}
-                        </Badge>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-sm">
-                        <div className="text-muted-foreground">
-                          {material.level} units (min: {material.threshold})
-                        </div>
-                        <Button variant="ghost" size="sm" className="h-8 px-2 text-xs">
-                          Order
-                        </Button>
-                      </div>
-                      <Progress 
-                        value={(material.level / material.threshold) * 100} 
-                        className={`mt-2 h-1.5 ${
-                          material.level < material.threshold * 0.5 ? "bg-red-500/20" : 
-                          "bg-amber-500/20"
-                        }`} 
-                      />
-                      {i < 4 && <Separator className="my-3" />}
-                    </div>
-                  ))}
-                </ScrollArea>
-              </CardContent>
-            </Card> */}
-
             <ReorderAlerts />
           </div>
           
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <Card>
+            {/* <Card>
               <CardHeader>
                 <CardTitle>Material Usage</CardTitle>
                 <CardDescription>
@@ -776,8 +729,10 @@ export default function Dashboard() {
                   ))}
                 </div>
               </CardContent>
-            </Card>
+            </Card> */}
             
+            <MaterialUsage />
+
             <Card>
               <CardHeader>
                 <CardTitle>WIP Inventory</CardTitle>

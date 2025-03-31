@@ -36,9 +36,7 @@ const fieldMappings: { label: string; key: keyof FormData }[] = [
 export function ProductionInputForm() {
     const [machines, setMachines] = useState<MachineData[]>([]);
     const [formData, setFormData] = useState<{ [key: number]: FormData }>({});
-
     const [expandedMachine, setExpandedMachine] = useState<number | null>(null);
-
     const { toast } = useToast();
 
     useEffect(() => {
@@ -71,7 +69,6 @@ export function ProductionInputForm() {
 
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
-        console.log(formData)
         try {
             await Promise.all(machines.map(machine => 
                 axios.post(`http://localhost:3000/api/v1/production/`, formData[machine.machineId])
@@ -129,6 +126,7 @@ export function ProductionInputForm() {
                                             </div>
                                         ))}
                                     </div>
+
                                 </CardContent>
                             </Card>
                         )}
