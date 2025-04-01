@@ -68,7 +68,7 @@ export function InventoryChart() {
             </TabsList>
           </div>
           <TabsContent value={inventoryType} className="mt-2">
-            <ResponsiveContainer width="100%" height={250}>
+            <ResponsiveContainer width="100%" height={330}>
               <BarChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis dataKey="name" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} className="text-muted-foreground" />

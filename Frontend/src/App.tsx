@@ -1,23 +1,24 @@
-import { useState } from "react";
-import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "@/components/ui/toaster";
-import Dashboard from "@/components/Dashboard";
-import { Sidebar } from "@/components/Sidebar";
-import { Header } from "@/components/Header";
-import { cn } from "@/lib/utils";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-import { DataEntryForm } from "./components/DataEntryForm";
-import { MachineInputForm } from "./components/forms/MachineInputForm";
-import { ProductionInputForm } from "./components/forms/ProductionInputForm";
-import { RawMaterialInputForm } from "./components/forms/RawMaterialInputForm";
-import { MachineDetailsView } from "./components/display/MachineDetailsView";
-import { ProductDetailsInputForm } from "./components/forms/ProductDetailsInputForm";
-import { RawMaterialStockInputForm } from "./components/forms/RawMaterialStockInputForm";
-import { SupplierInputForm } from "./components/forms/SupplierInputForm";
-import { BusinessCustomerInputForm } from "./components/forms/BusinessCustomerInputForm";
-import { OrderManagementPage } from "./components/forms/OrderManagementPage";
-import OrderUpdatePage from "./components/forms/OrderUpdatePage";
-import { ProductProductionInputForm } from "./components/forms/ProductProductionInputForm";
+import { useState } from 'react';
+import { ThemeProvider } from '@/components/theme-provider';
+import { Toaster } from '@/components/ui/toaster';
+import Dashboard from '@/components/Dashboard';
+import { Sidebar } from '@/components/Sidebar';
+import { Header } from '@/components/Header';
+import { cn } from '@/lib/utils';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { DataEntryForm } from './components/DataEntryForm';
+import { MachineInputForm } from './components/forms/MachineInputForm';
+import { ProductionInputForm } from './components/forms/ProductionInputForm';
+import { RawMaterialInputForm } from './components/forms/RawMaterialInputForm';
+import { MachineDetailsView } from './components/display/MachineDetailsView';
+import { ProductDetailsInputForm } from './components/forms/ProductDetailsInputForm';
+import { RawMaterialStockInputForm } from './components/forms/RawMaterialStockInputForm';
+import { SupplierInputForm } from './components/forms/SupplierInputForm';
+import { BusinessCustomerInputForm } from './components/forms/BusinessCustomerInputForm';
+import { OrderManagementPage } from './components/forms/OrderManagementPage';
+import OrderUpdatePage from './components/forms/OrderUpdatePage';
+import { ProductProductionInputForm } from './components/forms/ProductProductionInputForm';
+import CompletedOrdersPage from './components/display/CompletedOrdersPage';
 import { FinanceForm } from "./components/forms/FinanceForm";
 
 function App() {
@@ -79,6 +80,7 @@ function App() {
                   />
                   <Route path="/orderupdate" element={<OrderUpdatePage />} />
                   <Route path="/finance" element={<FinanceForm />} />
+                  <Route path="/completedorders" element={<CompletedOrdersPage />} />
                 </Routes>
               </main>
             </div>

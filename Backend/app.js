@@ -22,6 +22,7 @@ const rawmaterialstockRouter = require('./routes/rawmaterialstock')
 const businessCustomerRouter = require('./routes/businessCustomer')
 const orderRouter = require('./routes/order')
 const productProductionRouter = require('./routes/productProduction')
+const financeRouter = require('./routes/finance')
 
 app.use(express.json());
 
@@ -40,6 +41,7 @@ app.use('/api/v1/suppliers', supplierRouter)
 app.use('/api/v1/businessCustomer', businessCustomerRouter)
 app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/productproduction", productProductionRouter);
+app.use("/api/v1/finance", financeRouter);
 
 const port = process.env.PORT || 3000;
 
