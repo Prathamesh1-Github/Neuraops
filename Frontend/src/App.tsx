@@ -18,6 +18,7 @@ import { BusinessCustomerInputForm } from './components/forms/BusinessCustomerIn
 import { OrderManagementPage } from './components/forms/OrderManagementPage';
 import OrderUpdatePage from './components/forms/OrderUpdatePage';
 import { ProductProductionInputForm } from './components/forms/ProductProductionInputForm';
+import CompletedOrdersPage from './components/display/CompletedOrdersPage';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -45,6 +46,7 @@ function App() {
                   <Route path="/businesscustomer-entry" element={<BusinessCustomerInputForm />} />
                   <Route path="/ordermanagement" element={<OrderManagementPage />} />
                   <Route path="/orderupdate" element={<OrderUpdatePage />} />
+                  <Route path="/completedorders" element={<CompletedOrdersPage />} />
                 </Routes>
               </main>
             </div>

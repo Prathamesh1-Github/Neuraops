@@ -675,18 +675,17 @@ export default function Dashboard() {
         
         <TabsContent value="inventory" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <Card className="col-span-2">
+            <Card className="col-span-3">
               <CardHeader>
                 <CardTitle>Inventory Levels</CardTitle>
                 <CardDescription>
                   Current stock levels and material usage
                 </CardDescription>
               </CardHeader>
-              <CardContent className="h-[300px]">
+              <CardContent className="h-[400px]">
                 <InventoryChart />
               </CardContent>
             </Card>
-            <ReorderAlerts />
           </div>
           
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -733,6 +732,7 @@ export default function Dashboard() {
             
             <MaterialUsage />
 
+{/* 
             <Card>
               <CardHeader>
                 <CardTitle>WIP Inventory</CardTitle>
@@ -763,6 +763,10 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
+             */}
+
+            <ReorderAlerts />
+
             
             <Card>
               <CardHeader>

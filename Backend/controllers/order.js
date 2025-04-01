@@ -1,6 +1,8 @@
 const Order = require("../modles/Order");
 const { StatusCodes } = require("http-status-codes");
 
+const Product = require("../modles/Product")
+
 // 🔹 Create a new order
 const createOrder = async (req, res) => {
     try {
@@ -111,29 +113,46 @@ const completeOrder = async (req, res) => {
 };
 
 
-// 🔹 Bulk update order deliveries
+
+// 🔹 Bulk update order deliveries and update product stock
 const bulkDeliverOrders = async (req, res) => {
     try {
         const { updates } = req.body; // Array of { id, quantityDelivered }
 
         for (const update of updates) {
+            // Find the order by ID
             const order = await Order.findById(update.id);
             if (!order) continue;
 
+            // Update the order delivery quantities
             order.quantityDelivered += update.quantityDelivered;
             order.remainingQuantity -= update.quantityDelivered;
 
+            // Check if the order is completed
             if (order.remainingQuantity <= 0) {
                 order.status = "Completed";
             }
 
+            // Save the updated order
             await order.save();
+
+            // Now, update the product stock
+            const product = await Product.findById(order.productId); // Assuming `productId` is stored in the Order
+            if (product) {
+                // Reduce the stock based on the quantity delivered
+                product.currentStock -= update.quantityDelivered;
+
+                // Save the updated product
+                await product.save();
+            } else {
+                console.error("Product not found for order ID:", update.id);
+            }
         }
 
-        res.status(StatusCodes.OK).json({ message: "Orders updated successfully" });
+        res.status(StatusCodes.OK).json({ message: "Orders and product stock updated successfully" });
     } catch (error) {
-        console.error("Error updating orders:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating orders", error: error.message });
+        console.error("Error updating orders and product stock:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating orders and product stock", error: error.message });
     }
 };
 
