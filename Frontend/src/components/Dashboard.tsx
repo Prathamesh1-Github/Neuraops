@@ -37,7 +37,7 @@ import { ProductionChart } from '@/components/charts/ProductionChart';
 import { InventoryChart } from '@/components/charts/InventoryChart';
 import { FinancialChart } from '@/components/charts/FinancialChart';
 import { SalesChart } from '@/components/charts/SalesChart';
-// import { AIInsightsCard } from '@/components/cards/AIInsightsCard';
+import { AIInsightsCard } from '@/components/cards/AIInsightsCard';
 import { ChatAssistant } from '@/components/ChatAssistant';
 import { NavLink } from 'react-router-dom';
 import axios from 'axios';
@@ -1243,7 +1243,7 @@ export default function Dashboard() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {/* <AIInsightsCard /> */}
+                <AIInsightsCard />
               </CardContent>
             </Card>
             <Card>

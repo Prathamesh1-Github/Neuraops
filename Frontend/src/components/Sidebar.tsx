@@ -26,7 +26,8 @@ import {
   ClipboardCheck, // Changed for "Orders"
   Boxes, // Changed for "Raw Materials, Products, Customers and Suppliers"
   BrainCircuit, // Changed for "AI Optimization"
-  FileText, // Changed for "Reports"
+  FileText,// Changed for "Reports"
+  BadgeIndianRupee
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -238,6 +239,22 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
               </Tooltip>
             </TooltipProvider>
 
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/finance">
+                      <SidebarItem
+                        icon={BadgeIndianRupee }
+                        label="Finance"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Orders</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
 
             <TooltipProvider delayDuration={0}>
               <Tooltip>
