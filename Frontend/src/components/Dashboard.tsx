@@ -478,8 +478,8 @@ export default function Dashboard() {
         <TabsList>
           <TabsTrigger value="production">Production</TabsTrigger>
           <TabsTrigger value="inventory">Inventory</TabsTrigger>
-          <TabsTrigger value="financial">Financial</TabsTrigger>
           <TabsTrigger value="sales">Sales & Orders</TabsTrigger>
+          <TabsTrigger value="financial">Financial</TabsTrigger>
           <TabsTrigger value="ai" className="bg-primary/10 text-primary">
             <Zap className="mr-1 h-4 w-4" />
             AI Insights

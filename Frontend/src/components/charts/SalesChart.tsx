@@ -189,7 +189,7 @@ export function SalesChart() {
           </TabsContent> */}
           
           <TabsContent value="product" className="mt-2">
-            <ResponsiveContainer width="100%" height={250}>
+            <ResponsiveContainer width="100%" height={330}>
               <ComposedChart
                 data={productData}
                 margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
@@ -260,7 +260,7 @@ export function SalesChart() {
           </TabsContent>
           
           <TabsContent value="customer" className="mt-2">
-            <ResponsiveContainer width="100%" height={250}>
+            <ResponsiveContainer width="100%" height={330}>
               <ComposedChart
                 data={customerData}
                 margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
