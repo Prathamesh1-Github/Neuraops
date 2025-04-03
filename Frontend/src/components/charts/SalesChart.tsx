@@ -1,7 +1,23 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import axios from 'axios';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Line, ComposedChart } from 'recharts';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Loader2 } from 'lucide-react';
+
+interface CustomerOrder {
+  totalOrders: number;
+  totalQuantity: number;
+  customerId: string;
+  customerName: string;
+}
+
+interface ProductOrder {
+  totalOrders: number;
+  totalQuantity: number;
+  productId: string;
+  productName: string;
+}
 
 const monthlyData = [
   { month: 'Jan', orders: 125, revenue: 425000, target: 400000 },
@@ -18,30 +34,50 @@ const monthlyData = [
   { month: 'Dec', orders: 188, revenue: 565000, target: 510000 },
 ];
 
-const productData = [
-  { product: 'Product A', orders: 520, revenue: 1820000 },
-  { product: 'Product B', orders: 480, revenue: 1680000 },
-  { product: 'Product C', orders: 320, revenue: 1120000 },
-  { product: 'Product D', orders: 280, revenue: 980000 },
-  { product: 'Product E', orders: 240, revenue: 840000 },
-];
-
-const regionData = [
-  { region: 'North', orders: 480, revenue: 1680000 },
-  { region: 'South', orders: 420, revenue: 1470000 },
-  { region: 'East', orders: 380, revenue: 1330000 },
-  { region: 'West', orders: 520, revenue: 1820000 },
-  { region: 'International', orders: 240, revenue: 840000 },
-];
-
 export function SalesChart() {
   const [viewType, setViewType] = useState('monthly');
+  const [loading, setLoading] = useState(false);
+  const [customerData, setCustomerData] = useState<CustomerOrder[]>([]);
+  const [productData, setProductData] = useState<ProductOrder[]>([]);
   
-  const data = viewType === 'monthly' ? monthlyData : 
-               viewType === 'product' ? productData : regionData;
-  
-  const xAxisKey = viewType === 'monthly' ? 'month' : 
-                   viewType === 'product' ? 'product' : 'region';
+  useEffect(() => {
+    const fetchData = async () => {
+      setLoading(true);
+      try {
+        const [customerResponse, productResponse] = await Promise.all([
+          axios.get('http://localhost:3000/api/v1/orders/orders-by-customer'),
+          axios.get('http://localhost:3000/api/v1/orders/orders-by-product')
+        ]);
+
+        // Transform customer data for visualization
+        const transformedCustomerData = customerResponse.data.orders.map((order: CustomerOrder) => ({
+          name: order.customerName,
+          orders: order.totalOrders,
+          quantity: order.totalQuantity,
+          // Simulate revenue based on quantity (you can adjust this calculation)
+          revenue: order.totalQuantity * 1000
+        }));
+
+        // Transform product data for visualization
+        const transformedProductData = productResponse.data.orders.map((order: ProductOrder) => ({
+          name: order.productName,
+          orders: order.totalOrders,
+          quantity: order.totalQuantity,
+          // Simulate revenue based on quantity (you can adjust this calculation)
+          revenue: order.totalQuantity * 1000
+        }));
+
+        setCustomerData(transformedCustomerData);
+        setProductData(transformedProductData);
+      } catch (error) {
+        console.error('Error fetching data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('en-US', {
@@ -52,19 +88,29 @@ export function SalesChart() {
     }).format(value);
   };
 
+  if (loading) {
+    return (
+      <Card className="border-0 shadow-none">
+        <CardContent className="p-6 flex justify-center items-center h-[300px]">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card className="border-0 shadow-none">
       <CardContent className="p-0">
-        <Tabs defaultValue="monthly" onValueChange={setViewType} className="w-full">
+        <Tabs defaultValue="product" onValueChange={setViewType} className="w-full">
           <div className="flex items-center justify-between">
             <TabsList>
-              <TabsTrigger value="monthly">Monthly</TabsTrigger>
+              {/* <TabsTrigger value="monthly">Monthly</TabsTrigger> */}
               <TabsTrigger value="product">By Product</TabsTrigger>
-              <TabsTrigger value="region">By Region</TabsTrigger>
+              <TabsTrigger value="customer">By Customer</TabsTrigger>
             </TabsList>
           </div>
           
-          <TabsContent value="monthly" className="mt-2">
+          {/* <TabsContent value="monthly" className="mt-2">
             <ResponsiveContainer width="100%" height={250}>
               <ComposedChart
                 data={monthlyData}
@@ -140,7 +186,7 @@ export function SalesChart() {
                 />
               </ComposedChart>
             </ResponsiveContainer>
-          </TabsContent>
+          </TabsContent> */}
           
           <TabsContent value="product" className="mt-2">
             <ResponsiveContainer width="100%" height={250}>
@@ -150,7 +196,7 @@ export function SalesChart() {
               >
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis 
-                  dataKey="product" 
+                  dataKey="name" 
                   tick={{ fontSize: 12 }} 
                   tickLine={false}
                   axisLine={false}
@@ -185,6 +231,9 @@ export function SalesChart() {
                     if (name === 'revenue') {
                       return [formatCurrency(value as number), 'Revenue'];
                     }
+                    if (name === 'quantity') {
+                      return [value, 'Quantity'];
+                    }
                     return [value, 'Orders'];
                   }}
                 />
@@ -210,15 +259,15 @@ export function SalesChart() {
             </ResponsiveContainer>
           </TabsContent>
           
-          <TabsContent value="region" className="mt-2">
+          <TabsContent value="customer" className="mt-2">
             <ResponsiveContainer width="100%" height={250}>
               <ComposedChart
-                data={regionData}
+                data={customerData}
                 margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis 
-                  dataKey="region" 
+                  dataKey="name" 
                   tick={{ fontSize: 12 }} 
                   tickLine={false}
                   axisLine={false}
@@ -252,6 +301,9 @@ export function SalesChart() {
                   formatter={(value, name) => {
                     if (name === 'revenue') {
                       return [formatCurrency(value as number), 'Revenue'];
+                    }
+                    if (name === 'quantity') {
+                      return [value, 'Quantity'];
                     }
                     return [value, 'Orders'];
                   }}

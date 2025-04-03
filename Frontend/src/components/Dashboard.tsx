@@ -44,6 +44,7 @@ import axios from 'axios';
 import { Label } from 'recharts';
 import { ReorderAlerts } from './cards/ReorderAlerts';
 import MaterialUsage from './cards/MaterialUsage';
+import { SalesAndOrder } from './dashboard/salesandorder';
 
 
 interface ProductionData {
@@ -1022,7 +1023,7 @@ export default function Dashboard() {
           </div>
         </TabsContent>
         
-        <TabsContent value="sales" className="space-y-4">
+        {/* <TabsContent value="sales" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <Card className="col-span-2">
               <CardHeader>
@@ -1235,6 +1236,10 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent> */}
+
+        <TabsContent value="sales" className="space-y-4">
+          <SalesAndOrder />
         </TabsContent>
         
         <TabsContent value="ai" className="space-y-4">

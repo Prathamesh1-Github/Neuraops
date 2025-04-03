@@ -7,25 +7,18 @@ import {
   CardContent,
   CardDescription,
 } from '@/components/ui/card';
-import {
-  Table,
-  TableHead,
-  TableRow,
-  TableCell,
-  TableBody,
-} from '@/components/ui/table';
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { 
   Loader2, 
-  PackageCheck, 
   Users, 
   Clock, 
   TrendingUp,
-  Calendar,
-  CheckCircle2
+  CheckCircle2,
+  Package,
+  CalendarCheck
 } from 'lucide-react';
 
 interface Order {
@@ -45,6 +38,10 @@ interface StatCard {
   value: number | string;
   icon: React.ReactNode;
   description: string;
+  trend?: {
+    value: string;
+    positive: boolean;
+  };
 }
 
 const CompletedOrdersPage = () => {
@@ -52,7 +49,6 @@ const CompletedOrdersPage = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const { toast } = useToast();
 
-  // Function to calculate average delivery time
   const calculateAverageDeliveryTime = () => {
     if (orders.length === 0) return 0;
     
@@ -63,10 +59,9 @@ const CompletedOrdersPage = () => {
     });
     
     const averageMs = deliveryTimes.reduce((acc, time) => acc + time, 0) / orders.length;
-    return Math.round(averageMs / (1000 * 60 * 60 * 24)); // Returns in days
+    return Math.round(averageMs / (1000 * 60 * 60 * 24));
   };
 
-  // Function to fetch completed orders
   const fetchCompletedOrders = async () => {
     try {
       const response = await axios.get('http://localhost:3000/api/v1/orders/completed');
@@ -83,92 +78,151 @@ const CompletedOrdersPage = () => {
     fetchCompletedOrders();
   }, []);
 
-  // Statistics Cards Data
   const stats: StatCard[] = [
     {
       title: 'Completed Orders',
       value: orders.length,
-      icon: <CheckCircle2 />,
-      description: 'Total number of orders that are marked as completed.',
+      icon: <CheckCircle2 className="w-6 h-6 text-emerald-500" />,
+      description: 'Total completed orders',
+      trend: {
+        value: '+12.5%',
+        positive: true
+      }
     },
     {
-      title: 'Unique Customers Served',
+      title: 'Unique Customers',
       value: new Set(orders.map(order => order.customerId?._id)).size,
-      icon: <Users />,
-      description: 'Number of unique customers who have received completed orders.',
+      icon: <Users className="w-6 h-6 text-blue-500" />,
+      description: 'Active customers served',
+      trend: {
+        value: '+5.2%',
+        positive: true
+      }
     },
     {
-      title: 'Average Delivery Time (Days)',
-      value: calculateAverageDeliveryTime(),
-      icon: <Clock />,
-      description: 'Average time taken from order placement to delivery in days.',
+      title: 'Avg. Delivery Time',
+      value: `${calculateAverageDeliveryTime()} days`,
+      icon: <Clock className="w-6 h-6 text-amber-500" />,
+      description: 'Order to delivery',
+      trend: {
+        value: '-8.3%',
+        positive: true
+      }
     },
     {
-      title: 'Delivery Success Rate',
-      value: `${((orders.filter(order => order.status === 'Completed').length / orders.length) * 100).toFixed(2)}%`,
-      icon: <TrendingUp />,
-      description: 'Percentage of orders successfully delivered on time.',
+      title: 'Success Rate',
+      value: `${((orders.filter(order => order.status === 'Completed').length / orders.length) * 100).toFixed(1)}%`,
+      icon: <TrendingUp className="w-6 h-6 text-indigo-500" />,
+      description: 'On-time delivery rate',
+      trend: {
+        value: '+3.7%',
+        positive: true
+      }
     }
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+    <div className="p-6 w-screen mx-auto space-y-8">
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Completed Orders</h1>
+          <p className="text-muted-foreground">Track and manage your completed order history</p>
+        </div>
+        <Badge variant="outline" className="px-4 py-2">
+          <CalendarCheck className="w-4 h-4 mr-2" />
+          {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+        </Badge>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {stats.map((stat, index) => (
-          <Card key={index} className="p-6 shadow-md rounded-lg">
-            <CardHeader className="flex items-center gap-4">
-              <div className="text-xl">{stat.icon}</div>
-              <div className="flex flex-col">
-                <h3 className="text-lg font-semibold">{stat.title}</h3>
-                <CardDescription className="text-sm text-gray-500">{stat.description}</CardDescription>
+          <Card key={index} className="relative overflow-hidden">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div className="p-2 rounded-lg bg-background/10">
+                  {stat.icon}
+                </div>
+                {stat.trend && (
+                  <Badge variant={stat.trend.positive ? 'default' : 'destructive'} className="px-2 py-1">
+                    {stat.trend.value}
+                  </Badge>
+                )}
               </div>
             </CardHeader>
-            <CardContent className="flex flex-col justify-center items-center">
-              <span className="text-2xl font-semibold">{stat.value}</span>
+            <CardContent>
+              <div className="space-y-1">
+                <h2 className="text-3xl font-bold">{stat.value}</h2>
+                <p className="text-sm text-muted-foreground">{stat.description}</p>
+              </div>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {/* Orders Table with Infinite Scroll */}
-      <ScrollArea className="h-[600px] space-y-4">
+      <ScrollArea className="h-[600px] rounded-lg border bg-card">
         {loading ? (
-          <div className="flex justify-center items-center">
-            <Loader2 className="animate-spin text-gray-600 h-8 w-8" />
+          <div className="flex justify-center items-center h-full">
+            <Loader2 className="animate-spin text-primary h-8 w-8" />
           </div>
         ) : (
           <AnimatePresence>
-            {orders.map((order, index) => (
-              <motion.div
-                key={order._id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 20 }}
-                transition={{ delay: index * 0.05 }}
-              >
-                <Card className="p-4 mb-4 shadow-md rounded-lg hover:shadow-lg">
-                  <CardHeader className="flex-row items-center justify-between">
-                    <h4 className="text-lg font-semibold">{order.productId?.productName}</h4>
-                    <Badge variant="outline" className="text-green-600 border-green-600">
-                      {order.status}
-                    </Badge>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <p className="text-sm text-gray-600">Customer: {order.customerId?.customerName}</p>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-gray-500">Order Date: {new Date(order.orderDate).toLocaleDateString()}</span>
-                      <span className="text-sm text-gray-500">Delivery Date: {new Date(order.deliveryDate).toLocaleDateString()}</span>
-                    </div>
-                    <Progress value={(order.quantityDelivered / order.quantityOrdered) * 100} className="w-full mt-2" />
-                    <div className="flex justify-between text-sm text-gray-500">
-                      <span>{order.quantityDelivered} of {order.quantityOrdered} delivered</span>
-                      <span>{order.status === 'Completed' ? 'Completed' : 'In Progress'}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            ))}
+            <div className="p-4 space-y-4">
+              {orders.map((order, index) => (
+                <motion.div
+                  key={order._id}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 20 }}
+                  transition={{ delay: index * 0.05 }}
+                >
+                  <Card className="overflow-hidden hover:shadow-lg transition-shadow duration-200">
+                    <CardContent className="p-6">
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center space-x-4">
+                          <div className="p-2 rounded-full bg-primary/10">
+                            <Package className="w-5 h-5 text-primary" />
+                          </div>
+                          <div>
+                            <h3 className="font-semibold text-lg">{order.productId?.productName}</h3>
+                            <p className="text-sm text-muted-foreground">{order.customerId?.customerName}</p>
+                          </div>
+                        </div>
+                        <Badge variant="outline" className={order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ''}>
+                          {order.status}
+                        </Badge>
+                      </div>
+                      
+                      <div className="space-y-4">
+                        <div className="flex justify-between text-sm">
+                          <div className="flex justify-between text-sm gap-x-10">
+                            <div className="space-y-1">
+                              <p className="text-muted-foreground">Order Date</p>
+                              <p className="font-medium">{new Date(order.orderDate).toLocaleDateString()}</p>
+                            </div>
+                            <div className="space-y-1">
+                              <p className="text-muted-foreground">Delivery Date</p>
+                              <p className="font-medium">{new Date(order.deliveryDate).toLocaleDateString()}</p>
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-muted-foreground">Quantity</p>
+                            <p className="font-medium">{order.quantityDelivered}/{order.quantityOrdered}</p>
+                          </div>
+                        </div>
+                        
+                        <div className="space-y-2">
+                          <div className="flex justify-between text-sm">
+                            <span>Delivery Progress</span>
+                            <span className="font-medium">{Math.round((order.quantityDelivered / order.quantityOrdered) * 100)}%</span>
+                          </div>
+                          <Progress value={(order.quantityDelivered / order.quantityOrdered) * 100} className="h-2" />
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              ))}
+            </div>
           </AnimatePresence>
         )}
       </ScrollArea>

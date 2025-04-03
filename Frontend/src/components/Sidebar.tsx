@@ -201,6 +201,44 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
                 <TooltipTrigger asChild>
                   <div>
                     <SidebarItem
+                      icon={ClipboardCheck}
+                      label="Sales and Orders"
+                      open={open}
+                    >
+                      <Link to="/ordermanagement">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Order Entry</span>
+                        </div>
+                      </Link>
+
+                      <Link to="/orderupdate">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Update Orders Delivery</span>
+                        </div>
+                      </Link>
+
+                      <Link to="/completedorders">
+                        <div className="py-1 px-3 rounded-md hover:bg-muted cursor-pointer">
+                          <span className="text-sm">Completed Orders</span>
+                        </div>
+                      </Link>
+
+                    </SidebarItem>
+                  </div>
+                </TooltipTrigger>
+                {!open && (
+                  <TooltipContent side="right">
+                    Sales and Orders
+                  </TooltipContent>
+                )}
+              </Tooltip>
+            </TooltipProvider>
+
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <SidebarItem
                       icon={Boxes}
                       label="Raw Material, Products, Customers and Suppliers"
                       open={open}

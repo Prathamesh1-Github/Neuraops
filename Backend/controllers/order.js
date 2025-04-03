@@ -158,6 +158,225 @@ const bulkDeliverOrders = async (req, res) => {
 
 
 
+// 🔹 Get orders by product for the current month
+const getOrdersByProductCurrentMonth = async (req, res) => {
+    try {
+        const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+
+        const orders = await Order.aggregate([
+            {
+                $match: {
+                    orderDate: { $gte: startOfMonth, $lte: endOfMonth } // ✅ Use orderDate instead of createdAt
+                }
+            },
+            {
+                $group: {
+                    _id: "$productId",
+                    totalOrders: { $sum: 1 },
+                    totalQuantity: { $sum: "$quantityOrdered" }
+                }
+            },
+            {
+                $lookup: {
+                    from: "products", // ✅ Ensure this matches the actual collection name
+                    localField: "_id",
+                    foreignField: "_id",
+                    as: "productDetails"
+                }
+            },
+            {
+                $unwind: "$productDetails"
+            },
+            {
+                $project: {
+                    _id: 0, // ✅ Hide MongoDB ObjectId from the response
+                    productId: "$_id",
+                    productName: "$productDetails.productName",
+                    totalOrders: 1,
+                    totalQuantity: 1
+                }
+            }
+        ]);
+
+        res.status(StatusCodes.OK).json({ orders });
+    } catch (error) {
+        console.error("Error fetching orders by product:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching orders by product", error: error.message });
+    }
+};
+
+
+// 🔹 Get orders by customer for the current month
+const getOrdersByCustomerCurrentMonth = async (req, res) => {
+    try {
+        const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+
+        const orders = await Order.aggregate([
+            {
+                $match: {
+                    orderDate: { $gte: startOfMonth, $lte: endOfMonth } // ✅ Use orderDate instead of createdAt
+                }
+            },
+            {
+                $group: {
+                    _id: "$customerId",
+                    totalOrders: { $sum: 1 },
+                    totalQuantity: { $sum: "$quantityOrdered" }
+                }
+            },
+            {
+                $lookup: {
+                    from: "businesscustomers", // ✅ Ensure this matches the actual collection name
+                    localField: "_id",
+                    foreignField: "_id",
+                    as: "customerDetails"
+                }
+            },
+            {
+                $unwind: "$customerDetails"
+            },
+            {
+                $project: {
+                    _id: 0, // ✅ Hide MongoDB ObjectId from the response
+                    customerId: "$_id",
+                    customerName: "$customerDetails.customerName",
+                    totalOrders: 1,
+                    totalQuantity: 1
+                }
+            }
+        ]);
+
+        res.status(StatusCodes.OK).json({ orders });
+    } catch (error) {
+        console.error("Error fetching orders by customer:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching orders by customer", error: error.message });
+    }
+};
+
+
+// Function to get orders by status with counts
+async function getOrderStatusMetrics(req, res) {
+    try {
+        const pipeline = [
+        { $group: { _id: '$status', count: { $sum: 1 }, orders: { $push: '$$ROOT' } } }
+        ];
+        const ordersByStatus = await Order.aggregate(pipeline);
+        
+        const inProgressOrders = ordersByStatus.find(status => status._id === 'In Progress');
+        let avgProcessingTime = 0;
+        
+        if (inProgressOrders && inProgressOrders.orders.length > 0) {
+        const processingTimes = inProgressOrders.orders.map(order => {
+            const orderDate = new Date(order.orderDate);
+            return (new Date() - orderDate) / (1000 * 60 * 60 * 24);
+        });
+        avgProcessingTime = processingTimes.reduce((acc, time) => acc + time, 0) / processingTimes.length;
+        }
+        
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        
+        const yesterdayCount = await Order.countDocuments({
+        orderDate: { 
+            $gte: new Date(yesterday.setHours(0,0,0,0)),
+            $lt: new Date(yesterday.setHours(23,59,59,999))
+        }
+        });
+
+        const todayCount = await Order.countDocuments({
+        orderDate: { 
+            $gte: new Date(new Date().setHours(0,0,0,0))
+        }
+        });
+
+        const percentageChange = yesterdayCount ? ((todayCount - yesterdayCount) / yesterdayCount) * 100 : 0;
+
+        res.json({ ordersByStatus, metrics: { avgProcessingTime: avgProcessingTime.toFixed(1), percentageChange: percentageChange.toFixed(1) } });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+}
+
+// Function to get customer insights
+async function getCustomerInsights(req, res) {
+    try {
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+        const activeCustomers = await Order.aggregate([
+            { $match: { orderDate: { $gte: thirtyDaysAgo } } },
+            { 
+                $group: { 
+                    _id: '$customerId', 
+                    totalOrders: { $sum: 1 }, 
+                    totalQuantity: { $sum: '$quantityOrdered' } 
+                } 
+            }
+        ]);
+
+        const topCustomers = await Order.aggregate([
+            { 
+                $lookup: { 
+                    from: 'businesscustomers', // Ensure this matches the actual MongoDB collection name
+                    localField: 'customerId', 
+                    foreignField: '_id', 
+                    as: 'customer' 
+                } 
+            },
+            { $unwind: '$customer' },
+            { 
+                $group: { 
+                    _id: '$customerId', 
+                    customerName: { $first: '$customer.customerName' }, // Fixed reference
+                    totalOrders: { $sum: 1 }, 
+                    totalQuantity: { $sum: '$quantityOrdered' } 
+                } 
+            },
+            { $sort: { totalQuantity: -1 } },
+            { $limit: 3 }
+        ]);
+
+        const orderValues = await Order.aggregate([
+            { 
+                $group: { 
+                    _id: null, 
+                    avgQuantity: { $avg: '$quantityOrdered' }, 
+                    totalOrders: { $sum: 1 } 
+                } 
+            }
+        ]);
+
+        res.json({ 
+            activeCustomers: activeCustomers.length, 
+            avgOrderValue: orderValues[0]?.avgQuantity || 0, 
+            topCustomers 
+        });
+
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+}
+
+
+// Function to get sales pipeline metrics
+async function getSalesPipeline(req, res) {
+    try {
+        const pipelineMetrics = await Order.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' } } }
+        ]);
+
+        const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + (metric.totalQuantity * 100), 0);
+
+        res.json({ pipelineMetrics, totalPipelineValue });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+}
+
+
+
 module.exports = {
     createOrder,
     getAllOrders,
@@ -165,5 +384,10 @@ module.exports = {
     getCompletedOrders,
     deliverOrder,
     completeOrder,
-    bulkDeliverOrders
+    bulkDeliverOrders,
+    getOrdersByProductCurrentMonth,
+    getOrdersByCustomerCurrentMonth,
+    getOrderStatusMetrics,
+    getCustomerInsights,
+    getSalesPipeline
 };
