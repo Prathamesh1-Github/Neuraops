@@ -45,6 +45,8 @@ import { Label } from 'recharts';
 import { ReorderAlerts } from './cards/ReorderAlerts';
 import MaterialUsage from './cards/MaterialUsage';
 import { SalesAndOrder } from './dashboard/salesandorder';
+import { FinancialAnalytics } from './dashboard/FinancialAnalytics';
+import { EOQAnalysisCard } from './cards/EOQAnalysisCard';
 
 
 interface ProductionData {
@@ -690,86 +692,10 @@ export default function Dashboard() {
           </div>
           
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {/* <Card>
-              <CardHeader>
-                <CardTitle>Material Usage</CardTitle>
-                <CardDescription>
-                  Consumption rates by material type
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {[
-                    { name: "Raw Materials", usage: 68, trend: "up", percent: 2.4 },
-                    { name: "Components", usage: 42, trend: "down", percent: 1.2 },
-                    { name: "Packaging", usage: 31, trend: "up", percent: 3.7 },
-                  ].map((material, i) => (
-                    <div key={i}>
-                      <div className="flex items-center justify-between">
-                        <div className="font-medium">{material.name}</div>
-                        <div className="flex items-center">
-                          {material.trend === "up" ? (
-                            <TrendingUp className="mr-1 h-4 w-4 text-emerald-500" />
-                          ) : (
-                            <TrendingDown className="mr-1 h-4 w-4 text-red-500" />
-                          )}
-                          <span className={`text-xs ${
-                            material.trend === "up" ? "text-emerald-500" : "text-red-500"
-                          }`}>
-                            {material.percent}%
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mt-1 text-sm text-muted-foreground">
-                        {material.usage} units/day
-                      </div>
-                      <Progress value={material.usage} max={100} className="mt-2 h-2" />
-                      {i < 2 && <Separator className="my-3" />}
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card> */}
-            
             <MaterialUsage />
-
-{/* 
-            <Card>
-              <CardHeader>
-                <CardTitle>WIP Inventory</CardTitle>
-                <CardDescription>
-                  Work in progress by production stage
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {[
-                    { stage: "Initial Assembly", units: 42, value: "$8,400" },
-                    { stage: "Component Integration", units: 28, value: "$14,000" },
-                    { stage: "Quality Testing", units: 15, value: "$9,750" },
-                    { stage: "Final Assembly", units: 23, value: "$18,400" },
-                  ].map((wip, i) => (
-                    <div key={i}>
-                      <div className="flex items-center justify-between">
-                        <div className="font-medium">{wip.stage}</div>
-                        <div className="text-sm font-medium">{wip.value}</div>
-                      </div>
-                      <div className="mt-1 text-sm text-muted-foreground">
-                        {wip.units} units
-                      </div>
-                      <Progress value={wip.units} max={50} className="mt-2 h-2" />
-                      {i < 3 && <Separator className="my-3" />}
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-             */}
-
             <ReorderAlerts />
 
-            
-            <Card>
+            {/* <Card>
               <CardHeader>
                 <CardTitle>EOQ Analysis</CardTitle>
                 <CardDescription>
@@ -823,11 +749,14 @@ export default function Dashboard() {
                   </Button>
                 </div>
               </CardContent>
-            </Card>
+            </Card> */}
+
+            <EOQAnalysisCard />
+
           </div>
         </TabsContent>
         
-        <TabsContent value="financial" className="space-y-4">
+        {/* <TabsContent value="financial" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <Card className="col-span-2">
               <CardHeader>
@@ -1021,7 +950,13 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent> */}
+
+        
+        <TabsContent value="financial" className="space-y-4">
+          <FinancialAnalytics/>
         </TabsContent>
+        
         
         {/* <TabsContent value="sales" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -35,6 +35,7 @@ interface OrderStatusMetrics {
 interface CustomerInsights {
     activeCustomers: number;
     avgOrderValue: number;
+    avgOrderQuantity: number;
     topCustomers: {
         customerName: string;
         totalOrders: number;
@@ -47,6 +48,7 @@ interface SalesPipeline {
         _id: string;
         count: number;
         totalQuantity: number;
+        totalValue: number;
     }[];
     totalPipelineValue: number;
 }
@@ -201,9 +203,10 @@ export function SalesAndOrder() {
                                     <div className="text-2xl font-bold">{customerInsights?.activeCustomers}</div>
                                 </div>
                                 <div>
-                                    <div className="text-sm text-muted-foreground">Avg. Order Value</div>
+                                    <div className="text-sm text-muted-foreground">Avg. Order Quantity</div>
                                     <div className="text-2xl font-bold">
-                                        {formatCurrency(customerInsights?.avgOrderValue || 0)}
+                                        {/* {formatCurrency(customerInsights?.avgOrderValue || 0)} */}
+                                        {customerInsights?.avgOrderQuantity || 0}
                                     </div>
                                 </div>
                             </div>
@@ -216,7 +219,7 @@ export function SalesAndOrder() {
                                             <div className="text-sm">{customer.customerName}</div>
                                             <div className="flex items-center space-x-2">
                                                 <div className="text-sm font-medium">
-                                                    {formatCurrency(customer.totalQuantity * 100)}
+                                                    {(customer.totalQuantity)}
                                                 </div>
                                             </div>
                                         </div>
@@ -247,7 +250,7 @@ export function SalesAndOrder() {
                                 <div className="mb-2 text-sm font-medium">Status Distribution</div>
                                 <div className="space-y-2">
                                     {salesPipeline?.pipelineMetrics.map((metric, i) => {
-                                        const value = metric.totalQuantity * 100;
+                                        const value = metric.totalValue;
                                         return (
                                             <div key={i} className="grid grid-cols-3 gap-2">
                                                 <div className="text-sm">{metric._id}</div>

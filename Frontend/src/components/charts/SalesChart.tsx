@@ -10,6 +10,7 @@ interface CustomerOrder {
   totalQuantity: number;
   customerId: string;
   customerName: string;
+  sellingPrice: number;
 }
 
 interface ProductOrder {
@@ -17,6 +18,7 @@ interface ProductOrder {
   totalQuantity: number;
   productId: string;
   productName: string;
+  sellingPrice: number;
 }
 
 const monthlyData = [
@@ -55,7 +57,7 @@ export function SalesChart() {
           orders: order.totalOrders,
           quantity: order.totalQuantity,
           // Simulate revenue based on quantity (you can adjust this calculation)
-          revenue: order.totalQuantity * 1000
+          revenue: order.totalQuantity * order.sellingPrice
         }));
 
         // Transform product data for visualization
@@ -64,7 +66,7 @@ export function SalesChart() {
           orders: order.totalOrders,
           quantity: order.totalQuantity,
           // Simulate revenue based on quantity (you can adjust this calculation)
-          revenue: order.totalQuantity * 1000
+          revenue: order.totalQuantity * order.sellingPrice
         }));
 
         setCustomerData(transformedCustomerData);
@@ -227,14 +229,19 @@ export function SalesChart() {
                     fontSize: '12px',
                     color: 'hsl(var(--popover-foreground))'
                   }}
-                  formatter={(value, name) => {
-                    if (name === 'revenue') {
+                  formatter={(value, name, props) => {
+                    const { dataKey } = props.payload;
+                    
+                    if (dataKey === 'revenue') {
                       return [formatCurrency(value as number), 'Revenue'];
                     }
-                    if (name === 'quantity') {
+                    if (dataKey === 'quantity') {
                       return [value, 'Quantity'];
                     }
-                    return [value, 'Orders'];
+                    if (dataKey === 'orders') {
+                      return [value, 'Orders'];
+                    }
+                    return [value, name];
                   }}
                 />
                 <Legend />
@@ -298,14 +305,19 @@ export function SalesChart() {
                     fontSize: '12px',
                     color: 'hsl(var(--popover-foreground))'
                   }}
-                  formatter={(value, name) => {
-                    if (name === 'revenue') {
+                  formatter={(value, name, props) => {
+                    const { dataKey } = props.payload;
+                    
+                    if (dataKey === 'revenue') {
                       return [formatCurrency(value as number), 'Revenue'];
                     }
-                    if (name === 'quantity') {
+                    if (dataKey === 'quantity') {
                       return [value, 'Quantity'];
                     }
-                    return [value, 'Orders'];
+                    if (dataKey === 'orders') {
+                      return [value, 'Orders'];
+                    }
+                    return [value, name];
                   }}
                 />
                 <Legend />

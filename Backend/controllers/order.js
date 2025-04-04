@@ -167,7 +167,7 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
         const orders = await Order.aggregate([
             {
                 $match: {
-                    orderDate: { $gte: startOfMonth, $lte: endOfMonth } // ✅ Use orderDate instead of createdAt
+                    orderDate: { $gte: startOfMonth, $lte: endOfMonth }
                 }
             },
             {
@@ -179,7 +179,7 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
             },
             {
                 $lookup: {
-                    from: "products", // ✅ Ensure this matches the actual collection name
+                    from: "products",
                     localField: "_id",
                     foreignField: "_id",
                     as: "productDetails"
@@ -190,11 +190,13 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
             },
             {
                 $project: {
-                    _id: 0, // ✅ Hide MongoDB ObjectId from the response
+                    _id: 0,
                     productId: "$_id",
                     productName: "$productDetails.productName",
                     totalOrders: 1,
-                    totalQuantity: 1
+                    totalQuantity: 1,
+                    sellingPrice: "$productDetails.sellingPrice",
+                    totalProductionCost: "$productDetails.totalProductionCost"
                 }
             }
         ]);
@@ -202,7 +204,10 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
         res.status(StatusCodes.OK).json({ orders });
     } catch (error) {
         console.error("Error fetching orders by product:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching orders by product", error: error.message });
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
+            message: "Error fetching orders by product", 
+            error: error.message 
+        });
     }
 };
 
@@ -216,20 +221,20 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
         const orders = await Order.aggregate([
             {
                 $match: {
-                    orderDate: { $gte: startOfMonth, $lte: endOfMonth } // ✅ Use orderDate instead of createdAt
+                    orderDate: { $gte: startOfMonth, $lte: endOfMonth }
                 }
             },
             {
                 $group: {
-                    _id: "$customerId",
+                    _id: { customerId: "$customerId", productId: "$productId" },
                     totalOrders: { $sum: 1 },
                     totalQuantity: { $sum: "$quantityOrdered" }
                 }
             },
             {
                 $lookup: {
-                    from: "businesscustomers", // ✅ Ensure this matches the actual collection name
-                    localField: "_id",
+                    from: "businesscustomers",
+                    localField: "_id.customerId",
                     foreignField: "_id",
                     as: "customerDetails"
                 }
@@ -238,12 +243,27 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
                 $unwind: "$customerDetails"
             },
             {
+                $lookup: {
+                    from: "products",
+                    localField: "_id.productId",
+                    foreignField: "_id",
+                    as: "productDetails"
+                }
+            },
+            {
+                $unwind: "$productDetails"
+            },
+            {
                 $project: {
-                    _id: 0, // ✅ Hide MongoDB ObjectId from the response
-                    customerId: "$_id",
+                    _id: 0,
+                    customerId: "$_id.customerId",
                     customerName: "$customerDetails.customerName",
+                    productId: "$_id.productId",
+                    productName: "$productDetails.productName",
                     totalOrders: 1,
-                    totalQuantity: 1
+                    totalQuantity: 1,
+                    sellingPrice: "$productDetails.sellingPrice",
+                    totalProductionCost: "$productDetails.totalProductionCost"
                 }
             }
         ]);
@@ -251,7 +271,10 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
         res.status(StatusCodes.OK).json({ orders });
     } catch (error) {
         console.error("Error fetching orders by customer:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching orders by customer", error: error.message });
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
+            message: "Error fetching orders by customer", 
+            error: error.message 
+        });
     }
 };
 
@@ -300,11 +323,72 @@ async function getOrderStatusMetrics(req, res) {
 }
 
 // Function to get customer insights
+// async function getCustomerInsights(req, res) {
+//     try {
+//         const thirtyDaysAgo = new Date();
+//         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+//         const activeCustomers = await Order.aggregate([
+//             { $match: { orderDate: { $gte: thirtyDaysAgo } } },
+//             { 
+//                 $group: { 
+//                     _id: '$customerId', 
+//                     totalOrders: { $sum: 1 }, 
+//                     totalQuantity: { $sum: '$quantityOrdered' } 
+//                 } 
+//             }
+//         ]);
+
+//         const topCustomers = await Order.aggregate([
+//             { 
+//                 $lookup: { 
+//                     from: 'businesscustomers', // Ensure this matches the actual MongoDB collection name
+//                     localField: 'customerId', 
+//                     foreignField: '_id', 
+//                     as: 'customer' 
+//                 } 
+//             },
+//             { $unwind: '$customer' },
+//             { 
+//                 $group: { 
+//                     _id: '$customerId', 
+//                     customerName: { $first: '$customer.customerName' }, // Fixed reference
+//                     totalOrders: { $sum: 1 }, 
+//                     totalQuantity: { $sum: '$quantityOrdered' } 
+//                 } 
+//             },
+//             { $sort: { totalQuantity: -1 } },
+//             { $limit: 3 }
+//         ]);
+
+//         const orderValues = await Order.aggregate([
+//             { 
+//                 $group: { 
+//                     _id: null, 
+//                     avgQuantity: { $avg: '$quantityOrdered' }, 
+//                     totalOrders: { $sum: 1 } 
+//                 } 
+//             }
+//         ]);
+
+//         res.json({ 
+//             activeCustomers: activeCustomers.length, 
+//             avgOrderValue: orderValues[0]?.avgQuantity || 0, 
+//             topCustomers 
+//         });
+
+//     } catch (error) {
+//         res.status(500).json({ error: error.message });
+//     }
+// }
+
+// Function to get customer insights
 async function getCustomerInsights(req, res) {
     try {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
+        // Get active customers in the last 30 days
         const activeCustomers = await Order.aggregate([
             { $match: { orderDate: { $gte: thirtyDaysAgo } } },
             { 
@@ -316,10 +400,11 @@ async function getCustomerInsights(req, res) {
             }
         ]);
 
+        // Get top 3 customers based on total quantity ordered
         const topCustomers = await Order.aggregate([
             { 
                 $lookup: { 
-                    from: 'businesscustomers', // Ensure this matches the actual MongoDB collection name
+                    from: 'businesscustomers', // Ensure correct collection name
                     localField: 'customerId', 
                     foreignField: '_id', 
                     as: 'customer' 
@@ -329,7 +414,7 @@ async function getCustomerInsights(req, res) {
             { 
                 $group: { 
                     _id: '$customerId', 
-                    customerName: { $first: '$customer.customerName' }, // Fixed reference
+                    customerName: { $first: '$customer.customerName' },
                     totalOrders: { $sum: 1 }, 
                     totalQuantity: { $sum: '$quantityOrdered' } 
                 } 
@@ -338,11 +423,22 @@ async function getCustomerInsights(req, res) {
             { $limit: 3 }
         ]);
 
+        // Calculate avgOrderQuantity and avgOrderValue
         const orderValues = await Order.aggregate([
+            { 
+                $lookup: { 
+                    from: 'products', // Ensure correct collection name
+                    localField: 'productId', 
+                    foreignField: '_id', 
+                    as: 'product' 
+                } 
+            },
+            { $unwind: '$product' },
             { 
                 $group: { 
                     _id: null, 
-                    avgQuantity: { $avg: '$quantityOrdered' }, 
+                    avgOrderQuantity: { $avg: '$quantityOrdered' },
+                    avgOrderValue: { $avg: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } }, 
                     totalOrders: { $sum: 1 } 
                 } 
             }
@@ -350,7 +446,8 @@ async function getCustomerInsights(req, res) {
 
         res.json({ 
             activeCustomers: activeCustomers.length, 
-            avgOrderValue: orderValues[0]?.avgQuantity || 0, 
+            avgOrderQuantity: orderValues[0]?.avgOrderQuantity || 0, 
+            avgOrderValue: orderValues[0]?.avgOrderValue || 0, 
             topCustomers 
         });
 
@@ -359,22 +456,51 @@ async function getCustomerInsights(req, res) {
     }
 }
 
+// Function to get sales pipeline metrics
+// async function getSalesPipeline(req, res) {
+//     try {
+//         const pipelineMetrics = await Order.aggregate([
+//         { $group: { _id: '$status', count: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' } } }
+//         ]);
 
+//         const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + (metric.totalQuantity * 100), 0);
+
+//         res.json({ pipelineMetrics, totalPipelineValue });
+//     } catch (error) {
+//         res.status(500).json({ error: error.message });
+//     }
+// }
 // Function to get sales pipeline metrics
 async function getSalesPipeline(req, res) {
     try {
         const pipelineMetrics = await Order.aggregate([
-        { $group: { _id: '$status', count: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' } } }
+            { 
+                $lookup: { 
+                    from: 'products', // Ensure correct collection name
+                    localField: 'productId', 
+                    foreignField: '_id', 
+                    as: 'product' 
+                } 
+            },
+            { $unwind: '$product' },
+            { 
+                $group: { 
+                    _id: '$status', 
+                    count: { $sum: 1 }, 
+                    totalQuantity: { $sum: '$quantityOrdered' },
+                    totalValue: { $sum: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } } // Dynamic Calculation
+                } 
+            }
         ]);
 
-        const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + (metric.totalQuantity * 100), 0);
+        const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + metric.totalValue, 0);
 
         res.json({ pipelineMetrics, totalPipelineValue });
+
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 }
-
 
 
 module.exports = {
