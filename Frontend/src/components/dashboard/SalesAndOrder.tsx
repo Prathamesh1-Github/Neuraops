@@ -232,14 +232,14 @@ export function SalesAndOrder() {
 
                 <Card>
                     <CardHeader>
-                        <CardTitle>Sales Pipeline</CardTitle>
-                        <CardDescription>Conversion metrics and opportunities</CardDescription>
+                        <CardTitle>OrderRevenue Breakdown</CardTitle>
+                        <CardDescription>Order Revenue Breakdown</CardDescription>
                     </CardHeader>
                     <CardContent>
                         <div className="space-y-4">
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <div className="text-sm text-muted-foreground">Pipeline Value</div>
+                                    <div className="text-sm text-muted-foreground">Total Order Value</div>
                                     <div className="text-2xl font-bold">
                                         {formatCurrency(salesPipeline?.totalPipelineValue || 0)}
                                     </div>

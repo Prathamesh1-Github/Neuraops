@@ -113,6 +113,8 @@ export function EOQAnalysisCard() {
           .sort((a, b) => b.savings - a.savings)
           .slice(0, 3); // Show top 3 opportunities
 
+          console.log(materialEOQItems)
+          console.log(allItems)
         setItems(allItems);
         setError(null);
       } catch (err) {
