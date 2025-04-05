@@ -23,6 +23,10 @@ import { FinanceForm } from "./components/forms/FinanceForm";
 import OrdersInProgress from './components/display/OrdersInProgress';
 import OrderDetail from './components/display/OrderDetail';
 import CustomerInsights from './components/display/CustomerInsights/CustomerInsights';
+import { BusinessCustomersPage } from './components/display/BusinessCustomerPage';
+import { ProductsPage } from './components/display/ProductPage';
+import { SuppliersPage } from './components/display/SupplierPage';
+import { RawMaterialPage } from './components/display/RawMaterialPage';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -88,6 +92,10 @@ function App() {
                   <Route path="/in-progressorders" element={<OrdersInProgress />} />
                   <Route path="/orders/:orderId" element={<OrderDetail />} />
                   <Route path="/customerinsights" element={<CustomerInsights />} />
+                  <Route path="/businesscustomers" element={<BusinessCustomersPage/>} />
+                  <Route path="/products" element={<ProductsPage />} />
+                  <Route path="/suppliers" element={<SuppliersPage/>} />
+                  <Route path="/rawmaterial" element={<RawMaterialPage/>} />
                 </Routes>
               </main>
             </div>

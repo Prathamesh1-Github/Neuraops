@@ -27,7 +27,11 @@ import {
   Boxes, // Changed for "Raw Materials, Products, Customers and Suppliers"
   BrainCircuit, // Changed for "AI Optimization"
   FileText,// Changed for "Reports"
-  BadgeIndianRupee
+  BadgeIndianRupee,
+  Handshake,
+  ScanBarcode,
+  Container,
+  BrickWall
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -291,6 +295,71 @@ export function Sidebar({ open, onOpenChange }: SidebarProps) {
                   </div>
                 </TooltipTrigger>
                 {!open && <TooltipContent side="right">Orders</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
+
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/businesscustomers">
+                      <SidebarItem
+                        icon={Handshake  }
+                        label="Business Customer"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Business Customer</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/products">
+                      <SidebarItem
+                        icon={ScanBarcode  }
+                        label="Product"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Product</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/suppliers">
+                      <SidebarItem
+                        icon={Container}
+                        label="Suppliers"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Suppliers</TooltipContent>}
+              </Tooltip>
+            </TooltipProvider>
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div>
+                    <Link to="/rawmaterial">
+                      <SidebarItem
+                        icon={BrickWall}
+                        label="Raw Materials"
+                        open={open}
+                      />
+                    </Link>
+                  </div>
+                </TooltipTrigger>
+                {!open && <TooltipContent side="right">Raw Materials</TooltipContent>}
               </Tooltip>
             </TooltipProvider>
 
