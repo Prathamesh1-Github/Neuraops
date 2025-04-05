@@ -23,6 +23,7 @@ const businessCustomerRouter = require('./routes/businessCustomer')
 const orderRouter = require('./routes/order')
 const productProductionRouter = require('./routes/productProduction')
 const financeRouter = require('./routes/finance')
+const customerInsights = require('./routes/customerInsights')
 
 app.use(express.json());
 
@@ -42,6 +43,7 @@ app.use('/api/v1/businessCustomer', businessCustomerRouter)
 app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/productproduction", productProductionRouter);
 app.use("/api/v1/finance", financeRouter);
+app.use("/api/v1/", customerInsights);
 
 const port = process.env.PORT || 3000;
 

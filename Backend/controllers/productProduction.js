@@ -112,8 +112,60 @@ const getProductProductionUsage = async (req, res) => {
     }
 };
 
+
+// CONTROLLER: Estimate material usage from production input (without saving)
+const getEstimatedMaterialUsage = async (req, res) => {
+    try {
+        const productionData = req.body; // Array of product production entries
+        const usage = {};
+
+        for (const data of productionData) {
+            const product = await Product.findById(data.productId);
+            if (!product) continue;
+
+            for (const mat of product.rawMaterials) {
+                const requiredQty = mat.quantity * data.goodUnitsProduced;
+
+                if (!usage[mat.rawMaterialId]) usage[mat.rawMaterialId] = 0;
+                usage[mat.rawMaterialId] += requiredQty;
+            }
+        }
+
+        res.status(StatusCodes.OK).json({ estimatedMaterialUsage: usage });
+    } catch (error) {
+        console.error("Error estimating material usage:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error calculating estimated usage." });
+    }
+};
+
+// CONTROLLER: Aggregate actual material used from submitted production data
+const getActualMaterialUsage = async (req, res) => {
+    try {
+        const productionData = req.body; // Array of production entries with actualMaterialUsed field
+        const usage = {};
+
+        for (const data of productionData) {
+            if (!data.actualMaterialUsed) continue;
+
+            for (const [matId, qty] of Object.entries(data.actualMaterialUsed)) {
+                if (!usage[matId]) usage[matId] = 0;
+                usage[matId] += qty;
+            }
+        }
+
+        res.status(StatusCodes.OK).json({ actualMaterialUsage: usage });
+    } catch (error) {
+        console.error("Error extracting actual usage:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error extracting actual usage." });
+    }
+};
+
+
+
 module.exports = {
     saveProductProduction,
     getProductProduction,
-    getProductProductionUsage
+    getProductProductionUsage,
+    getEstimatedMaterialUsage,
+    getActualMaterialUsage
 };

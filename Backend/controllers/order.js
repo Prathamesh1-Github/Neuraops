@@ -85,6 +85,30 @@ const getCompletedOrders = async (req, res) => {
     }
 };
 
+// 🔹 Get a single order by ID (populated)
+const getOrderById = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const order = await Order.findById(id)
+            .populate("customerId", "customerName")
+            .populate("productId", "productName");
+
+        if (!order) {
+            return res.status(StatusCodes.NOT_FOUND).json({ message: "Order not found" });
+        }
+
+        res.status(StatusCodes.OK).json({ order });
+    } catch (error) {
+        console.error("Error fetching order by ID:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
+            message: "Error fetching order by ID", 
+            error: error.message 
+        });
+    }
+};
+
+
 // 🔹 Partially fulfill an order (deliver in shifts)
 const deliverOrder = async (req, res) => {
     try {
@@ -548,5 +572,6 @@ module.exports = {
     getOrdersByCustomerCurrentMonth,
     getOrderStatusMetrics,
     getCustomerInsights,
-    getSalesPipeline
+    getSalesPipeline,
+    getOrderById
 };

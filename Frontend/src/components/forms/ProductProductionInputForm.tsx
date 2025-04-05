@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/componen
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ArrowLeft, Plus, Save } from 'lucide-react';
+import { ArrowLeft, Save } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 interface ProductData {
@@ -15,6 +15,9 @@ interface ProductData {
 
 interface FormData {
     [key: string]: number | null;
+    productId?: string;
+    estimatedMaterialUsed?: { [key: string]: number };
+    actualMaterialUsed?: { [key: string]: number };
 }
 
 const fieldMappings: { label: string; key: keyof FormData }[] = [
@@ -28,6 +31,8 @@ export function ProductProductionInputForm() {
     const [products, setProducts] = useState<ProductData[]>([]);
     const [formData, setFormData] = useState<{ [key: string]: FormData }>({});
     const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
+    const [estimatedUsage, setEstimatedUsage] = useState<{ [key: string]: number }>({});
+    const [actualUsage, setActualUsage] = useState<{ [key: string]: number }>({});
     const { toast } = useToast();
 
     useEffect(() => {
@@ -58,12 +63,35 @@ export function ProductProductionInputForm() {
         }));
     };
 
+    const handleCalculate = async () => {
+        try {
+            const { data } = await axios.post('http://localhost:3000/api/v1/productproduction/estimated', 
+                Object.values(formData)
+            );
+            setEstimatedUsage(data.estimatedMaterialUsage);
+            toast({ title: "Estimated usage calculated" });
+        } catch (err) {
+            toast({ title: "Failed to calculate", variant: "destructive" });
+        }
+    };
+
+    const handleActualUsageChange = (matId: string, value: string) => {
+        setActualUsage(prev => ({
+            ...prev,
+            [matId]: Number(value) || 0
+        }));
+    };
+
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         try {
-            await Promise.all(products.map(product => 
-                axios.post(`http://localhost:3000/api/v1/productproduction/`, formData[product._id])
-            ));
+            await Promise.all(products.map(product => {
+                const form = { ...formData[product._id] };
+                form.estimatedMaterialUsed = estimatedUsage;
+                form.actualMaterialUsed = actualUsage;
+                return axios.post(`http://localhost:3000/api/v1/productproduction/`, form);
+            }));
+
             toast({
                 title: "Data saved successfully",
                 description: "Production data for all products has been stored."
@@ -84,6 +112,7 @@ export function ProductProductionInputForm() {
                     <h1 className="text-3xl font-bold tracking-tight">Product Production Data Entry</h1>
                     <p className="text-muted-foreground">Enter daily production metrics for each product</p>
                 </div>
+                <Button onClick={handleCalculate} type="button">Calculate Estimated Usage</Button>
             </div>
             <form onSubmit={handleSubmit}>
                 {products.map((product, index) => (
@@ -114,12 +143,36 @@ export function ProductProductionInputForm() {
                                             </div>
                                         ))}
                                     </div>
-
                                 </CardContent>
                             </Card>
                         )}
                     </div>
                 ))}
+
+                {Object.keys(estimatedUsage).length > 0 && (
+                    <Card className="mt-8">
+                        <CardHeader>
+                            <CardTitle>Estimated Material Usage</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {Object.entries(estimatedUsage).map(([matId, qty]) => (
+                                    <div key={matId} className="space-y-1">
+                                        <Label>{matId} (Raw Material)</Label>
+                                        <p>Estimated: {qty}</p>
+                                        <Input 
+                                            placeholder="Enter Actual Used"
+                                            type="number"
+                                            value={actualUsage[matId] || ''}
+                                            onChange={(e) => handleActualUsageChange(matId, e.target.value)}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+
                 <CardFooter className="flex justify-between mt-6">
                     <Link to="/">
                         <Button variant="outline"> <ArrowLeft className="mr-2 h-4 w-4" /> Back</Button>

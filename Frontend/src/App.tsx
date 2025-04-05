@@ -20,6 +20,9 @@ import OrderUpdatePage from './components/forms/OrderUpdatePage';
 import { ProductProductionInputForm } from './components/forms/ProductProductionInputForm';
 import CompletedOrdersPage from './components/display/CompletedOrdersPage';
 import { FinanceForm } from "./components/forms/FinanceForm";
+import OrdersInProgress from './components/display/OrdersInProgress';
+import OrderDetail from './components/display/OrderDetail';
+import CustomerInsights from './components/display/CustomerInsights/CustomerInsights';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -81,6 +84,10 @@ function App() {
                   <Route path="/orderupdate" element={<OrderUpdatePage />} />
                   <Route path="/finance" element={<FinanceForm />} />
                   <Route path="/completedorders" element={<CompletedOrdersPage />} />
+
+                  <Route path="/in-progressorders" element={<OrdersInProgress />} />
+                  <Route path="/orders/:orderId" element={<OrderDetail />} />
+                  <Route path="/customerinsights" element={<CustomerInsights />} />
                 </Routes>
               </main>
             </div>
