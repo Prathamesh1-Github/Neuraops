@@ -23,10 +23,14 @@ interface BusinessCustomerForm {
     email: string;
     companyAddress: string;
     gstNumber: string;
+    fssaiNumber: string;
+    cinNumber: string;
     preferredPaymentTerms: string;
+    creditOfPayment: string;
     orderFrequency: string;
     productsOrdered: { productId: string; productName: string; averageQuantity: number }[];
 }
+
 
 export function BusinessCustomerInputForm() {
     const navigate = useNavigate();
@@ -39,10 +43,14 @@ export function BusinessCustomerInputForm() {
         email: "",
         companyAddress: "",
         gstNumber: "",
+        fssaiNumber: "",
+        cinNumber: "",
         preferredPaymentTerms: "",
+        creditOfPayment: "",
         orderFrequency: "",
         productsOrdered: [],
     });
+
 
     const [products, setProducts] = useState<any[]>([]);
     const [selectedProduct, setSelectedProduct] = useState<string>("");
@@ -156,6 +164,28 @@ export function BusinessCustomerInputForm() {
                                 <div>
                                     <Label>GST Number</Label>
                                     <Input type="text" value={formData.gstNumber} onChange={(e) => handleInputChange(e, "gstNumber")} />
+                                </div>
+                                <div>
+                                    <Label>FSSAI Number</Label>
+                                    <Input type="text" value={formData.fssaiNumber} onChange={(e) => handleInputChange(e, "fssaiNumber")} />
+                                </div>
+                                <div>
+                                    <Label>CIN Number</Label>
+                                    <Input type="text" value={formData.cinNumber} onChange={(e) => handleInputChange(e, "cinNumber")} />
+                                </div>
+                                <div>
+                                    <Label>Credit of Payment</Label>
+                                    <Select onValueChange={(value) => setFormData((prev) => ({ ...prev, creditOfPayment: value }))}>
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue placeholder="Select credit terms" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="In Advance">In Advance</SelectItem>
+                                            <SelectItem value="Within 30 Days">Within 30 Days</SelectItem>
+                                            <SelectItem value="Within 60 Days">Within 60 Days</SelectItem>
+                                            <SelectItem value="Custom">Custom</SelectItem>
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                                 <div>
                                     <Label>Preferred Payment Terms</Label>

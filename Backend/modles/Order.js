@@ -8,6 +8,9 @@ const orderSchema = new mongoose.Schema({
     remainingQuantity: { type: Number, required: true },
     orderDate: { type: Date, default: Date.now },
     deliveryDate: { type: Date, required: true },
+    sellingPrice: { type: Number, required: true },
+    deliveryCost: { type: Number, default: 0 },
+    orderCompletionDate: { type: Date }, // optional, set when order is completed
     status: { type: String, enum: ["In Progress", "Completed"], default: "In Progress" }
 });
 

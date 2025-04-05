@@ -25,6 +25,8 @@ interface OrderForm {
     orderDate: string;
     deliveryDate: string;
     status: "In Progress" | "Completed";
+    sellingPrice: number;
+    deliveryCost: number;
 }
 
 export function OrderManagementPage() {
@@ -40,8 +42,11 @@ export function OrderManagementPage() {
         orderDate: "",
         deliveryDate: "",
         status: "In Progress",
+        sellingPrice: 0,
+        deliveryCost: 0,
     });
 
+    const [isDeliveryByUs, setIsDeliveryByUs] = useState<"Yes" | "No">("No");
     const [customers, setCustomers] = useState<any[]>([]);
     const [products, setProducts] = useState<any[]>([]);
     const [orders, setOrders] = useState<any[]>([]);
@@ -75,10 +80,20 @@ export function OrderManagementPage() {
             [key]: type === "number" ? (value ? Number(value) : 0) : value,
             remainingQuantity: key === "quantityOrdered" ? Number(value) : prev.remainingQuantity,
         }));
+        console.log(formData)
+    };
+
+    const handleDeliveryResponsibilityChange = (value: "Yes" | "No") => {
+        setIsDeliveryByUs(value);
+        setFormData((prev) => ({
+            ...prev,
+            deliveryCost: value === "Yes" ? prev.deliveryCost : 0,
+        }));
     };
 
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
+        console.log(formData)
         try {
             await axios.post("http://localhost:3000/api/v1/orders", formData);
             toast({ title: "Order saved successfully", description: "New order has been recorded." });
@@ -181,6 +196,39 @@ export function OrderManagementPage() {
                             <Label>Delivery Date</Label>
                             <Input type="date" value={formData.deliveryDate} onChange={(e) => handleInputChange(e, "deliveryDate")} />
                         </div>
+
+                        <div>
+                            <Label>Selling Price</Label>
+                            <Input
+                                type="number"
+                                value={formData.sellingPrice}
+                                onChange={(e) => handleInputChange(e, "sellingPrice")}
+                            />
+                        </div>
+
+                        <div>
+                            <Label>Is Delivery By Us?</Label>
+                            <Select defaultValue="No" onValueChange={handleDeliveryResponsibilityChange}>
+                                <SelectTrigger className="w-full">
+                                    <SelectValue placeholder="Select an option" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="Yes">Yes</SelectItem>
+                                    <SelectItem value="No">No</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {isDeliveryByUs === "Yes" && (
+                            <div>
+                                <Label>Delivery Cost</Label>
+                                <Input
+                                    type="number"
+                                    value={formData.deliveryCost}
+                                    onChange={(e) => handleInputChange(e, "deliveryCost")}
+                                />
+                            </div>
+                        )}
                     </CardContent>
                     <CardFooter className="flex justify-between">
                         <Button type="submit">

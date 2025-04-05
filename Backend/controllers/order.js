@@ -6,7 +6,19 @@ const Product = require("../modles/Product")
 // 🔹 Create a new order
 const createOrder = async (req, res) => {
     try {
-        const { customerId, productId, quantityOrdered, deliveryDate } = req.body;
+        const {
+            customerId,
+            productId,
+            quantityOrdered,
+            deliveryDate,
+            sellingPrice,
+            deliveryCost // optional
+        } = req.body;
+
+        // Validate required fields manually if needed
+        if (!sellingPrice) {
+            return res.status(StatusCodes.BAD_REQUEST).json({ message: "Selling price is required" });
+        }
 
         const newOrder = await Order.create({
             customerId,
@@ -15,15 +27,22 @@ const createOrder = async (req, res) => {
             quantityDelivered: 0,
             remainingQuantity: quantityOrdered,
             deliveryDate,
-            status: "In Progress",
+            sellingPrice,
+            deliveryCost: deliveryCost || 0, // fallback to 0 if undefined
+            status: "In Progress"
         });
 
         res.status(StatusCodes.CREATED).json({ message: "Order created successfully", order: newOrder });
     } catch (error) {
         console.error("Error creating order:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error creating order", error: error.message });
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: "Error creating order",
+            error: error.message
+        });
     }
 };
+
+
 // 🔹 Get all orders (populated with customer & product names)
 const getAllOrders = async (req, res) => {
     try {
@@ -174,7 +193,8 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
                 $group: {
                     _id: "$productId",
                     totalOrders: { $sum: 1 },
-                    totalQuantity: { $sum: "$quantityOrdered" }
+                    totalQuantity: { $sum: "$quantityOrdered" },
+                    totalRevenue: { $sum: { $multiply: ["$quantityOrdered", "$sellingPrice"] } } // 💰 total weighted revenue
                 }
             },
             {
@@ -195,7 +215,12 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
                     productName: "$productDetails.productName",
                     totalOrders: 1,
                     totalQuantity: 1,
-                    sellingPrice: "$productDetails.sellingPrice",
+                    sellingPrice: {
+                        $round: [
+                            { $divide: ["$totalRevenue", "$totalQuantity"] },
+                            2
+                        ]
+                    },
                     totalProductionCost: "$productDetails.totalProductionCost"
                 }
             }
@@ -210,6 +235,7 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
         });
     }
 };
+
 
 
 // 🔹 Get orders by customer for the current month
@@ -228,7 +254,8 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
                 $group: {
                     _id: { customerId: "$customerId", productId: "$productId" },
                     totalOrders: { $sum: 1 },
-                    totalQuantity: { $sum: "$quantityOrdered" }
+                    totalQuantity: { $sum: "$quantityOrdered" },
+                    totalRevenue: { $sum: { $multiply: ["$quantityOrdered", "$sellingPrice"] } } // 💰 weighted revenue
                 }
             },
             {
@@ -262,7 +289,12 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
                     productName: "$productDetails.productName",
                     totalOrders: 1,
                     totalQuantity: 1,
-                    sellingPrice: "$productDetails.sellingPrice",
+                    sellingPrice: {
+                        $round: [
+                            { $divide: ["$totalRevenue", "$totalQuantity"] },
+                            2 // 🎯 round to 2 decimal places
+                        ]
+                    },
                     totalProductionCost: "$productDetails.totalProductionCost"
                 }
             }
@@ -277,6 +309,7 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
         });
     }
 };
+
 
 
 // Function to get orders by status with counts
