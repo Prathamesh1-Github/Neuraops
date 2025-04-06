@@ -27,6 +27,7 @@ import { BusinessCustomersPage } from './components/display/BusinessCustomerPage
 import { ProductsPage } from './components/display/ProductPage';
 import { SuppliersPage } from './components/display/SupplierPage';
 import { RawMaterialPage } from './components/display/RawMaterialPage';
+import { PackagingRawMaterialForm } from './components/forms/PackagingRawMaterialForm';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -64,6 +65,10 @@ function App() {
                   <Route
                     path="/rawmaterial-entry"
                     element={<RawMaterialInputForm />}
+                  />
+                  <Route
+                    path="/packaginrawmaterial-entry"
+                    element={<PackagingRawMaterialForm />}
                   />
                   <Route
                     path="/product-entry"

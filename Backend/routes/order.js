@@ -14,7 +14,8 @@ const {
     getOrderStatusMetrics,
     getCustomerInsights,
     getSalesPipeline,
-    getOrderById
+    getOrderById,
+    getInProgressOrderMetrics
 } = require("../controllers/order");
 
 router.route("/in-progress").get(getInProgressOrders);
@@ -28,6 +29,7 @@ router.route("/orders-by-customer").get(getOrdersByCustomerCurrentMonth);
 router.get('/status-metrics', getOrderStatusMetrics);
 router.get('/customer-insights', getCustomerInsights);
 router.get('/sales-pipeline', getSalesPipeline);
+router.get('/in-progress-metrics', getInProgressOrderMetrics);
 
 router.route("/:id").get(getOrderById); // <-- move this to the bottom
 router.route("/").post(createOrder).get(getAllOrders);

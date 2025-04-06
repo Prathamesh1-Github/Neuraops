@@ -327,21 +327,21 @@ export function SalesAndOrder() {
                                         </div>
 
                                         <div className="flex flex-col justify-center">
-                                            <div className="text-sm font-medium">Quantity</div>
+                                            <div className="text-sm font-medium">Product</div>
                                             <div className="flex items-center gap-2">
                                                 <Box className="h-4 w-4 text-gray-400" />
                                                 <span className="text-sm text-gray-600">
-                                                    {order.quantityDelivered}/{order.quantityOrdered}
+                                                    {order.productId.productName}
                                                 </span>
                                             </div>
                                         </div>
 
                                         <div className="flex flex-col justify-center">
-                                            <div className="text-sm font-medium">Remaining</div>
+                                            <div className="text-sm font-medium">Quantity</div>
                                             <div className="flex items-center gap-2">
-                                                <AlertCircle className="h-4 w-4 text-gray-400" />
+                                                <Box className="h-4 w-4 text-gray-400" />
                                                 <span className="text-sm text-gray-600">
-                                                    {order.remainingQuantity}
+                                                    {order.quantityDelivered}/{order.quantityOrdered}
                                                 </span>
                                             </div>
                                         </div>

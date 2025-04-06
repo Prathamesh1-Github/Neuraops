@@ -3,36 +3,76 @@ const Product = require('../modles/Product');
 const RawMaterial = require('../modles/RawMaterial');
 const { StatusCodes } = require('http-status-codes');
 
+// const saveProductProduction = async (req, res) => {
+//     try {
+//         const productionData = await ProductProduction.create(req.body);
+
+//         // Get the product details to adjust stock
+//         const product = await Product.findById(req.body.productId);
+//         if (!product) {
+//             return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
+//         }
+
+//         // Reduce raw material stock
+//         for (const material of product.rawMaterials) {
+//             const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: material.rawMaterialId });
+//             console.log(rawMaterial)
+//             if (rawMaterial) {
+//                 rawMaterial.currentStockLevel -= material.quantity * req.body.goodUnitsProduced; // Adjust stock based on production
+//                 await rawMaterial.save();
+//             }
+//         }
+
+//         // Increase product stock
+//         product.currentStock += req.body.goodUnitsProduced;
+//         await product.save();
+
+//         res.status(StatusCodes.CREATED).json({ message: "Production data saved and inventory updated successfully", productionData });
+//     } catch (error) {
+//         console.error("Error saving production data:", error);
+//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error saving production data.", error: error.message });
+//     }
+// };
+
 const saveProductProduction = async (req, res) => {
     try {
         const productionData = await ProductProduction.create(req.body);
+        console.log(productionData);
 
-        // Get the product details to adjust stock
         const product = await Product.findById(req.body.productId);
         if (!product) {
             return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
         }
 
-        // Reduce raw material stock
-        for (const material of product.rawMaterials) {
-            const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: material.rawMaterialId });
-            console.log(rawMaterial)
+        // 🔁 Use actualMaterialUsed instead of estimated
+        const actualMaterialUsed = req.body.actualMaterialUsed || {};
+
+        for (const [rawMaterialId, qtyUsed] of Object.entries(actualMaterialUsed)) {
+            const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: rawMaterialId });
             if (rawMaterial) {
-                rawMaterial.currentStockLevel -= material.quantity * req.body.goodUnitsProduced; // Adjust stock based on production
+                rawMaterial.currentStockLevel -= qtyUsed;
                 await rawMaterial.save();
             }
         }
 
-        // Increase product stock
+        // ✅ Increase product stock based on good units produced
         product.currentStock += req.body.goodUnitsProduced;
         await product.save();
 
-        res.status(StatusCodes.CREATED).json({ message: "Production data saved and inventory updated successfully", productionData });
+        res.status(StatusCodes.CREATED).json({ 
+            message: "Production data saved and inventory updated successfully", 
+            productionData 
+        });
+
     } catch (error) {
         console.error("Error saving production data:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error saving production data.", error: error.message });
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
+            message: "Error saving production data.", 
+            error: error.message 
+        });
     }
 };
+
 
 const getProductProduction = async (req, res) => {
     try {
@@ -124,7 +164,7 @@ const getEstimatedMaterialUsage = async (req, res) => {
             if (!product) continue;
 
             for (const mat of product.rawMaterials) {
-                const requiredQty = mat.quantity * data.goodUnitsProduced;
+                const requiredQty = mat.quantity * (data.goodUnitsProduced+data.scrapUnits);
 
                 if (!usage[mat.rawMaterialId]) usage[mat.rawMaterialId] = 0;
                 usage[mat.rawMaterialId] += requiredQty;

@@ -62,7 +62,7 @@ export const getOrdersByCustomer = async () => {
 };
 
 export const getOrderStatusMetrics = async () => {
-  const response = await api.get('/orders/status-metrics');
+  const response = await api.get('/orders/in-progress-metrics');
   return response.data;
 };
 

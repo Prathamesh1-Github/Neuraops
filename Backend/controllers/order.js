@@ -174,6 +174,8 @@ const bulkDeliverOrders = async (req, res) => {
             // Check if the order is completed
             if (order.remainingQuantity <= 0) {
                 order.status = "Completed";
+                order.orderCompletionDate = new Date(); // Set today's date
+                order.remainingQuantity = 0; // Ensure it doesn't go negative
             }
 
             // Save the updated order
@@ -379,6 +381,45 @@ async function getOrderStatusMetrics(req, res) {
     }
 }
 
+async function getInProgressOrderMetrics(req, res) {
+    try {
+        const inProgressOrders = await Order.find({ status: 'In Progress' })
+            .populate('customerId', 'customerName')  // optional for richer data
+            .populate('productId', 'productName');  // optional for richer data
+
+        const totalOrders = inProgressOrders.length;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        let totalValue = 0;
+        let delayedOrders = 0;
+        let onTimeDeliveries = 0;
+
+        inProgressOrders.forEach(order => {
+            const orderValue = order.remainingQuantity * order.sellingPrice;
+            totalValue += orderValue;
+
+            const deliveryDate = new Date(order.deliveryDate);
+            if (deliveryDate < today) {
+                delayedOrders++;
+            } else {
+                onTimeDeliveries++;
+            }
+        });
+
+        res.json({
+            totalOrders,
+            totalValue,
+            delayedOrders,
+            onTimeDeliveries
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+}
+
+
 // Function to get customer insights
 // async function getCustomerInsights(req, res) {
 //     try {
@@ -438,6 +479,7 @@ async function getOrderStatusMetrics(req, res) {
 //         res.status(500).json({ error: error.message });
 //     }
 // }
+
 
 // Function to get customer insights
 async function getCustomerInsights(req, res) {
@@ -573,5 +615,6 @@ module.exports = {
     getOrderStatusMetrics,
     getCustomerInsights,
     getSalesPipeline,
-    getOrderById
+    getOrderById,
+    getInProgressOrderMetrics
 };

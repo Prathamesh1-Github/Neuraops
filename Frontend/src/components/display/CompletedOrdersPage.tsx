@@ -28,10 +28,12 @@ interface Order {
   quantityOrdered: number;
   quantityDelivered: number;
   deliveryDate: string;
+  orderCompletionDate?: string; // 👈 add this
   status: 'In Progress' | 'Completed';
   orderDate: string;
   __v: number;
 }
+
 
 interface StatCard {
   title: string;
@@ -50,17 +52,32 @@ const CompletedOrdersPage = () => {
   const { toast } = useToast();
 
   const calculateAverageDeliveryTime = () => {
-    if (orders.length === 0) return 0;
-    
-    const deliveryTimes = orders.map(order => {
+    const completed = orders.filter(order => order.status === 'Completed' && order.orderCompletionDate);
+    if (completed.length === 0) return 0;
+  
+    const deliveryTimes = completed.map(order => {
       const orderDate = new Date(order.orderDate);
-      const deliveryDate = new Date(order.deliveryDate);
-      return deliveryDate.getTime() - orderDate.getTime();
+      const completionDate = new Date(order.orderCompletionDate!);
+      return completionDate.getTime() - orderDate.getTime();
     });
-    
-    const averageMs = deliveryTimes.reduce((acc, time) => acc + time, 0) / orders.length;
+  
+    const averageMs = deliveryTimes.reduce((acc, time) => acc + time, 0) / completed.length;
     return Math.round(averageMs / (1000 * 60 * 60 * 24));
   };
+
+
+  const calculateOnTimeDeliveryRate = () => {
+    const completed = orders.filter(order => order.status === 'Completed' && order.orderCompletionDate);
+    if (completed.length === 0) return '0.0%';
+  
+    const onTime = completed.filter(order => 
+      new Date(order.orderCompletionDate!) <= new Date(order.deliveryDate)
+    );
+  
+    return `${((onTime.length / completed.length) * 100).toFixed(1)}%`;
+  };
+  
+  
 
   const fetchCompletedOrders = async () => {
     try {
@@ -77,6 +94,49 @@ const CompletedOrdersPage = () => {
   useEffect(() => {
     fetchCompletedOrders();
   }, []);
+
+  // const stats: StatCard[] = [
+  //   {
+  //     title: 'Completed Orders',
+  //     value: orders.length,
+  //     icon: <CheckCircle2 className="w-6 h-6 text-emerald-500" />,
+  //     description: 'Total completed orders',
+  //     trend: {
+  //       value: '+12.5%',
+  //       positive: true
+  //     }
+  //   },
+  //   {
+  //     title: 'Unique Customers',
+  //     value: new Set(orders.map(order => order.customerId?._id)).size,
+  //     icon: <Users className="w-6 h-6 text-blue-500" />,
+  //     description: 'Active customers served',
+  //     trend: {
+  //       value: '+5.2%',
+  //       positive: true
+  //     }
+  //   },
+  //   {
+  //     title: 'Avg. Delivery Time',
+  //     value: `${calculateAverageDeliveryTime()} days`,
+  //     icon: <Clock className="w-6 h-6 text-amber-500" />,
+  //     description: 'Order to delivery',
+  //     trend: {
+  //       value: '-8.3%',
+  //       positive: true
+  //     }
+  //   },
+  //   {
+  //     title: 'Success Rate',
+  //     value: `${((orders.filter(order => order.status === 'Completed').length / orders.length) * 100).toFixed(1)}%`,
+  //     icon: <TrendingUp className="w-6 h-6 text-indigo-500" />,
+  //     description: 'On-time delivery rate',
+  //     trend: {
+  //       value: '+3.7%',
+  //       positive: true
+  //     }
+  //   }
+  // ];
 
   const stats: StatCard[] = [
     {
@@ -103,23 +163,24 @@ const CompletedOrdersPage = () => {
       title: 'Avg. Delivery Time',
       value: `${calculateAverageDeliveryTime()} days`,
       icon: <Clock className="w-6 h-6 text-amber-500" />,
-      description: 'Order to delivery',
+      description: 'Order to completion',
       trend: {
         value: '-8.3%',
         positive: true
       }
     },
     {
-      title: 'Success Rate',
-      value: `${((orders.filter(order => order.status === 'Completed').length / orders.length) * 100).toFixed(1)}%`,
+      title: 'On-Time Delivery Rate',
+      value: calculateOnTimeDeliveryRate(),
       icon: <TrendingUp className="w-6 h-6 text-indigo-500" />,
-      description: 'On-time delivery rate',
+      description: 'Completed before deadline',
       trend: {
         value: '+3.7%',
         positive: true
       }
     }
   ];
+  
 
   return (
     <div className="p-6 w-screen mx-auto space-y-8">
@@ -202,6 +263,10 @@ const CompletedOrdersPage = () => {
                             <div className="space-y-1">
                               <p className="text-muted-foreground">Delivery Date</p>
                               <p className="font-medium">{new Date(order.deliveryDate).toLocaleDateString()}</p>
+                            </div>
+                            <div className="space-y-1">
+                              <p className="text-muted-foreground">Completion Date</p>
+                              <p className="font-medium">{order.orderCompletionDate ? new Date(order.orderCompletionDate).toLocaleDateString() : '-'}</p>
                             </div>
                           </div>
                           <div className="space-y-1">
