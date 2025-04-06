@@ -2,6 +2,7 @@ const Order = require("../modles/Order");
 const { StatusCodes } = require("http-status-codes");
 
 const Product = require("../modles/Product")
+const PackagingRawMaterial = require('../modles/PackagingRawMaterial')
 
 // 🔹 Create a new order
 const createOrder = async (req, res) => {
@@ -158,49 +159,107 @@ const completeOrder = async (req, res) => {
 
 
 // 🔹 Bulk update order deliveries and update product stock
+// const bulkDeliverOrders = async (req, res) => {
+//     try {
+//         const { updates } = req.body; // Array of { id, quantityDelivered }
+
+//         for (const update of updates) {
+//             // Find the order by ID
+//             const order = await Order.findById(update.id);
+//             if (!order) continue;
+
+//             // Update the order delivery quantities
+//             order.quantityDelivered += update.quantityDelivered;
+//             order.remainingQuantity -= update.quantityDelivered;
+
+//             // Check if the order is completed
+//             if (order.remainingQuantity <= 0) {
+//                 order.status = "Completed";
+//                 order.orderCompletionDate = new Date(); // Set today's date
+//                 order.remainingQuantity = 0; // Ensure it doesn't go negative
+//             }
+
+//             // Save the updated order
+//             await order.save();
+
+//             // Now, update the product stock
+//             const product = await Product.findById(order.productId); // Assuming `productId` is stored in the Order
+//             if (product) {
+//                 // Reduce the stock based on the quantity delivered
+//                 product.currentStock -= update.quantityDelivered;
+
+//                 // Save the updated product
+//                 await product.save();
+//             } else {
+//                 console.error("Product not found for order ID:", update.id);
+//             }
+//         }
+
+//         res.status(StatusCodes.OK).json({ message: "Orders and product stock updated successfully" });
+//     } catch (error) {
+//         console.error("Error updating orders and product stock:", error);
+//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating orders and product stock", error: error.message });
+//     }
+// };
+
 const bulkDeliverOrders = async (req, res) => {
     try {
         const { updates } = req.body; // Array of { id, quantityDelivered }
 
         for (const update of updates) {
-            // Find the order by ID
             const order = await Order.findById(update.id);
             if (!order) continue;
 
-            // Update the order delivery quantities
-            order.quantityDelivered += update.quantityDelivered;
-            order.remainingQuantity -= update.quantityDelivered;
+            const deliveredQty = update.quantityDelivered;
 
-            // Check if the order is completed
+            // 1️⃣ Update order delivery status
+            order.quantityDelivered += deliveredQty;
+            order.remainingQuantity -= deliveredQty;
+
             if (order.remainingQuantity <= 0) {
                 order.status = "Completed";
-                order.orderCompletionDate = new Date(); // Set today's date
-                order.remainingQuantity = 0; // Ensure it doesn't go negative
+                order.orderCompletionDate = new Date();
+                order.remainingQuantity = 0;
             }
 
-            // Save the updated order
             await order.save();
 
-            // Now, update the product stock
-            const product = await Product.findById(order.productId); // Assuming `productId` is stored in the Order
+            // 2️⃣ Update product stock
+            const product = await Product.findById(order.productId);
             if (product) {
-                // Reduce the stock based on the quantity delivered
-                product.currentStock -= update.quantityDelivered;
-
-                // Save the updated product
+                product.currentStock -= deliveredQty;
                 await product.save();
-            } else {
-                console.error("Product not found for order ID:", update.id);
+            }
+
+            // 3️⃣ Update packaging material stock
+            const packagingMaterials = await PackagingRawMaterial.find({
+                "productsUsedFor.productId": order.productId
+            });
+
+            for (const material of packagingMaterials) {
+                const usageMapping = material.productsUsedFor.find(p =>
+                    p.productId.toString() === order.productId.toString()
+                );
+
+                if (usageMapping) {
+                    const totalUnitsUsed = deliveredQty / usageMapping.unitsPerPackage;
+                    material.currentStockLevel -= totalUnitsUsed;
+                    await material.save();
+                }
             }
         }
 
-        res.status(StatusCodes.OK).json({ message: "Orders and product stock updated successfully" });
+        res.status(StatusCodes.OK).json({
+            message: "Orders, product stock, and packaging materials updated successfully",
+        });
     } catch (error) {
-        console.error("Error updating orders and product stock:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating orders and product stock", error: error.message });
+        console.error("Bulk update failed:", error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: "Failed to update orders and stocks",
+            error: error.message,
+        });
     }
 };
-
 
 
 // 🔹 Get orders by product for the current month

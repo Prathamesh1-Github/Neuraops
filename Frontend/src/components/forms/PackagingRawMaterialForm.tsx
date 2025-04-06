@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 
 interface PackagingRawMaterialForm {
     rawMaterialName: string;
@@ -29,8 +29,7 @@ interface PackagingRawMaterialForm {
     qualityStandards: string;
     msds: string;
     testingRequirements: boolean;
-    usedForProduct: string;
-    unitsPerPackage: number;
+    productsUsedFor: { productId: string; productName: string; unitsPerPackage: number }[];
 }
 
 interface Product {
@@ -43,8 +42,6 @@ const fieldGroups = {
         { label: "Material Name", key: "rawMaterialName", type: "string" },
         { label: "Material Code", key: "rawMaterialCode", type: "string" },
         { label: "Category", key: "category", type: "string" },
-        { label: "Used For Product", key: "usedForProduct", type: "string" },
-        { label: "Units Per Package", key: "unitsPerPackage", type: "number" }
     ],
     stockInformation: [
         { label: "Stock Location", key: "stockLocation", type: "string" },
@@ -75,6 +72,9 @@ export function PackagingRawMaterialForm() {
     const { toast } = useToast();
 
     const [products, setProducts] = useState<Product[]>([]);
+    const [selectedProduct, setSelectedProduct] = useState<string>('');
+    const [unitsPerPackage, setUnitsPerPackage] = useState<number>(1);
+
     const [formData, setFormData] = useState<PackagingRawMaterialForm>({
         rawMaterialName: '',
         rawMaterialCode: '',
@@ -95,8 +95,7 @@ export function PackagingRawMaterialForm() {
         qualityStandards: '',
         msds: '',
         testingRequirements: false,
-        usedForProduct: '',
-        unitsPerPackage: 0
+        productsUsedFor: [],
     });
 
     useEffect(() => {
@@ -123,21 +122,45 @@ export function PackagingRawMaterialForm() {
         }));
     };
 
+    const handleProductAdd = () => {
+        if (!selectedProduct) return;
+        const selected = products.find(p => p._id === selectedProduct);
+        if (!selected) return;
+
+        setFormData((prev) => ({
+            ...prev,
+            productsUsedFor: [
+                ...prev.productsUsedFor,
+                {
+                    productId: selectedProduct,
+                    productName: selected.productName,
+                    unitsPerPackage
+                }
+            ]
+        }));
+
+        setSelectedProduct('');
+        setUnitsPerPackage(1);
+    };
+
+    const handleProductRemove = (index: number) => {
+        setFormData((prev) => ({
+            ...prev,
+            productsUsedFor: prev.productsUsedFor.filter((_, i) => i !== index)
+        }));
+    };
+
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         try {
             const payload = {
                 ...formData,
-                productsUsedFor: [
-                    {
-                        productId: formData.usedForProduct,
-                        unitsPerPackage: formData.unitsPerPackage
-                    }
-                ]
+                productsUsedFor: formData.productsUsedFor.map(({ productId, unitsPerPackage }) => ({
+                    productId,
+                    unitsPerPackage
+                }))
             };
-            delete payload.usedForProduct;
-            delete payload.unitsPerPackage;
-
+            console.log(payload);
             await axios.post('http://localhost:3000/api/v1/packaging-materials', payload);
             toast({ title: "Saved!", description: "Packaging material added." });
             navigate('/');
@@ -162,7 +185,9 @@ export function PackagingRawMaterialForm() {
                                 {tab.replace(/([A-Z])/g, ' $1')}
                             </TabsTrigger>
                         ))}
+                        <TabsTrigger value="productMapping">Product Mapping</TabsTrigger>
                     </TabsList>
+
                     {Object.entries(fieldGroups).map(([tabKey, fields]) => (
                         <TabsContent key={tabKey} value={tabKey}>
                             <Card>
@@ -170,49 +195,74 @@ export function PackagingRawMaterialForm() {
                                     <CardTitle>{tabKey.replace(/([A-Z])/g, ' $1').trim()}</CardTitle>
                                 </CardHeader>
                                 <CardContent className="grid grid-cols-2 gap-4">
-                                    {fields.map(({ label, key, type }) => {
-                                        if (key === 'usedForProduct') {
-                                            return (
-                                                <div key={key}>
-                                                    <Label>{label}</Label>
-                                                    <select
-                                                        className="border rounded p-2 w-full"
-                                                        value={formData.usedForProduct}
-                                                        onChange={(e) =>
-                                                            setFormData((prev) => ({
-                                                                ...prev,
-                                                                usedForProduct: e.target.value
-                                                            }))
-                                                        }
-                                                    >
-                                                        <option value="">Select a product</option>
-                                                        {products.map((product) => (
-                                                            <option key={product._id} value={product._id}>
-                                                                {product.productName}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                            );
-                                        }
-
-                                        return (
-                                            <div key={key}>
-                                                <Label>{label}</Label>
-                                                <Input
-                                                    type={type === 'boolean' ? 'checkbox' : type}
-                                                    value={type === 'boolean' ? undefined : formData[key]}
-                                                    checked={type === 'boolean' ? formData[key] : undefined}
-                                                    onChange={(e) => handleInputChange(e, key)}
-                                                />
-                                            </div>
-                                        );
-                                    })}
+                                    {fields.map(({ label, key, type }) => (
+                                        <div key={key}>
+                                            <Label>{label}</Label>
+                                            <Input
+                                                type={type === 'boolean' ? 'checkbox' : type}
+                                                value={type === 'boolean' ? undefined : (formData as any)[key]}
+                                                checked={type === 'boolean' ? (formData as any)[key] : undefined}
+                                                onChange={(e) => handleInputChange(e, key as keyof PackagingRawMaterialForm)}
+                                            />
+                                        </div>
+                                    ))}
                                 </CardContent>
                             </Card>
                         </TabsContent>
                     ))}
+
+                    {/* Product Mapping Tab */}
+                    <TabsContent value="productMapping">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Product Mapping</CardTitle>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                                <Label>Select Product</Label>
+                                <select
+                                    className="border rounded p-2 w-full"
+                                    value={selectedProduct}
+                                    onChange={(e) => setSelectedProduct(e.target.value)}
+                                >
+                                    <option value="">Choose a product</option>
+                                    {products.map((product) => (
+                                        <option key={product._id} value={product._id}>
+                                            {product.productName}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                <Label>Units Per Package</Label>
+                                <Input
+                                    type="number"
+                                    value={unitsPerPackage}
+                                    onChange={(e) => setUnitsPerPackage(Number(e.target.value))}
+                                />
+
+                                <Button type="button" onClick={handleProductAdd}>Add Product</Button>
+
+                                {formData.productsUsedFor.length > 0 && (
+                                    <div className="mt-4 p-4 border rounded-lg">
+                                        <h2 className="font-semibold mb-2">Mapped Products</h2>
+                                        {formData.productsUsedFor.map((item, index) => (
+                                            <div key={index} className="flex justify-between items-center p-2 border rounded">
+                                                <span>{item.productName} - {item.unitsPerPackage} units</span>
+                                                <Button
+                                                    size="icon"
+                                                    variant="destructive"
+                                                    onClick={() => handleProductRemove(index)}
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
                 </Tabs>
+
                 <CardFooter className="flex justify-between mt-6">
                     <Button variant="outline" onClick={() => navigate('/')}>Cancel</Button>
                     <Button type="submit">

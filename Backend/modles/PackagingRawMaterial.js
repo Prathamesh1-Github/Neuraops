@@ -1,11 +1,8 @@
 const mongoose = require('mongoose');
 
 const PackagingRawMaterial = new mongoose.Schema({
-    name: {
-        type: String,
-        required: true
-    },
-    code: {
+    rawMaterialName: String,
+    rawMaterialCode: {
         type: String,
         required: true,
         unique: true
@@ -25,7 +22,7 @@ const PackagingRawMaterial = new mongoose.Schema({
     pricePerUnit: Number,
     lastPurchasePrice: Number,
     qualityStandards: [String],
-    testingRequirements: Boolean,
+    testingRequirements: Boolean,   
     msds: String,
 
     // 🔗 New fields

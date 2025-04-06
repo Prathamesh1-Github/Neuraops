@@ -16,6 +16,7 @@ const connectDB = require('./db/connect')
 const productionRouter = require('./routes/production')
 const machineRouter = require('./routes/machine')
 const rawmaterialRouter = require('./routes/rawmaterial')
+const packagingRawmaterialRouter = require('./routes/packaginRawMaterial')
 const productRouter = require('./routes/product')
 const supplierRouter = require('./routes/supplier')
 const rawmaterialstockRouter = require('./routes/rawmaterialstock')
@@ -38,12 +39,14 @@ app.use('/api/v1/machine', machineRouter)
 app.use('/api/v1/rawmaterial', rawmaterialRouter)
 app.use('/api/v1/product', productRouter)
 app.use('/api/v1/rawmaterialstock', rawmaterialstockRouter)
+app.use('/api/v1/packaging-materials', packagingRawmaterialRouter)
 app.use('/api/v1/suppliers', supplierRouter)
 app.use('/api/v1/businessCustomer', businessCustomerRouter)
 app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/productproduction", productProductionRouter);
 app.use("/api/v1/finance", financeRouter);
 app.use("/api/v1/", customerInsights);
+
 
 const port = process.env.PORT || 3000;
 
