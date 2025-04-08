@@ -11,9 +11,10 @@ type InventoryItem = {
 };
 
 export function InventoryChart() {
-  const [inventoryType, setInventoryType] = useState<'raw' | 'finished'>('raw');
+  const [inventoryType, setInventoryType] = useState<'raw' | 'finished' | 'packaging'>('raw');
   const [rawMaterialsData, setRawMaterialsData] = useState<InventoryItem[]>([]);
   const [finishedGoodsData, setFinishedGoodsData] = useState<InventoryItem[]>([]);
+  const [packagingMaterialsData, setPackagingMaterialsData] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,8 +22,11 @@ export function InventoryChart() {
       try {
         const rawRes = await fetch('http://localhost:3000/api/v1/rawmaterial');
         const productRes = await fetch('http://localhost:3000/api/v1/product');
+        const packagingRes = await fetch('http://localhost:3000/api/v1/packaging-materials');
+
         const rawMaterials = await rawRes.json();
         const products = await productRes.json();
+        const packaging = await packagingRes.json();
 
         setRawMaterialsData(
           rawMaterials.rawMaterials.map((item: any) => ({
@@ -41,6 +45,15 @@ export function InventoryChart() {
             max: item.reorderPoint,
           }))
         );
+
+        setPackagingMaterialsData(
+          packaging.materials.map((item: any) => ({
+            name: item.rawMaterialName,
+            current: item.currentStockLevel,
+            min: item.reorderPoint,
+            max: item.safetyStockLevel || 100,
+          }))
+        );
       } catch (error) {
         console.error('Error fetching inventory data:', error);
       } finally {
@@ -55,16 +68,22 @@ export function InventoryChart() {
     return <p>Loading inventory data...</p>;
   }
 
-  const data = inventoryType === 'raw' ? rawMaterialsData : finishedGoodsData;
+  const data =
+    inventoryType === 'raw'
+      ? rawMaterialsData
+      : inventoryType === 'finished'
+      ? finishedGoodsData
+      : packagingMaterialsData;
 
   return (
     <Card className="border-0 shadow-none">
       <CardContent className="p-0">
-        <Tabs defaultValue="raw" onValueChange={(value) => setInventoryType(value as 'raw' | 'finished')} className="w-full">
+        <Tabs defaultValue="raw" onValueChange={(value) => setInventoryType(value as 'raw' | 'finished' | 'packaging')} className="w-full">
           <div className="flex items-center justify-between">
             <TabsList>
               <TabsTrigger value="raw">Raw Materials</TabsTrigger>
               <TabsTrigger value="finished">Finished Goods</TabsTrigger>
+              <TabsTrigger value="packaging">Packaging Materials</TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value={inventoryType} className="mt-2">

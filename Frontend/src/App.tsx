@@ -28,6 +28,10 @@ import { ProductsPage } from './components/display/ProductPage';
 import { SuppliersPage } from './components/display/SupplierPage';
 import { RawMaterialPage } from './components/display/RawMaterialPage';
 import { PackagingRawMaterialForm } from './components/forms/PackagingRawMaterialForm';
+import ERPStyleLinkGrid from './components/display/ERPStyleLinkGrid';
+import FinancialDashboard from './components/Financial/FinancialDashboard';
+import InvoiceDetails from './components/Financial/InvoiceDetails';
+import LedgerManagement from './components/Financial/LedgerManagement';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -101,6 +105,11 @@ function App() {
                   <Route path="/products" element={<ProductsPage />} />
                   <Route path="/suppliers" element={<SuppliersPage/>} />
                   <Route path="/rawmaterial" element={<RawMaterialPage/>} />
+                  <Route path="/links" element={<ERPStyleLinkGrid/>} />
+
+                  <Route path="/financialdashboard" element={<FinancialDashboard/>} />
+                  <Route path="/invoicedetails/:id" element={<InvoiceDetails />} />
+                  <Route path="/ledgermanagement" element={<LedgerManagement/>} />
                 </Routes>
               </main>
             </div>

@@ -17,22 +17,10 @@ interface RevenueForm {
     shippingLogisticsCost: number;
     utilityCost: number;
     machineMaintenanceCost: number;
-    machineDepreciationCost: number;
     marketingAdvertisingExpense: number;
-    totalProductionVolume: number;
     totalFixedCost: number;
-    totalVariableCost: number;
-    breakevenPoint: number;
-    variableCostPerUnit: number;
-    sellingPricePerUnit: number;
-    currentProductionVolume: number;
-    totalRawMaterialCost: number;
-    finishedGoodsInventoryValue: number;
-    leadTimeForMaterialProcurement: number;
-    averageMonthlySalesVolume: number;
     warehousingStorageCost: number;
     costOfGoodsSold: number;
-    averageInventoryValue: number;
 }
 
 interface Field {
@@ -43,7 +31,6 @@ interface Field {
 
 interface FieldGroups {
     costExpenses: Field[];
-    breakevenAnalysis: Field[];
     inventorySupplyChain: Field[];
 }
 
@@ -56,26 +43,12 @@ const fieldGroups: FieldGroups = {
         { label: "Shipping & Logistics Cost (₹)", key: "shippingLogisticsCost", type: "number" },
         { label: "Utility Cost (₹)", key: "utilityCost", type: "number" },
         { label: "Machine Maintenance Cost (₹)", key: "machineMaintenanceCost", type: "number" },
-        { label: "Machine Depreciation Cost (₹)", key: "machineDepreciationCost", type: "number" },
         { label: "Marketing & Advertising Expense (₹)", key: "marketingAdvertisingExpense", type: "number" },
-        { label: "Total Production Volume", key: "totalProductionVolume", type: "number" },
-        { label: "Total Fixed Cost (₹)", key: "totalFixedCost", type: "number" },
-        { label: "Total Variable Cost (₹)", key: "totalVariableCost", type: "number" }
-    ],
-    breakevenAnalysis: [
-        { label: "Breakeven Point (units)", key: "breakevenPoint", type: "number" },
-        { label: "Variable Cost per Unit (₹)", key: "variableCostPerUnit", type: "number" },
-        { label: "Selling Price per Unit (₹)", key: "sellingPricePerUnit", type: "number" },
-        { label: "Current Production Volume", key: "currentProductionVolume", type: "number" }
+        { label: "Total Fixed Cost (₹)", key: "totalFixedCost", type: "number" }
     ],
     inventorySupplyChain: [
-        { label: "Total Raw Material Cost (₹)", key: "totalRawMaterialCost", type: "number" },
-        { label: "Finished Goods Inventory Value (₹)", key: "finishedGoodsInventoryValue", type: "number" },
-        { label: "Lead Time for Material Procurement (days)", key: "leadTimeForMaterialProcurement", type: "number" },
-        { label: "Average Monthly Sales Volume", key: "averageMonthlySalesVolume", type: "number" },
         { label: "Warehousing & Storage Cost (₹)", key: "warehousingStorageCost", type: "number" },
-        { label: "Cost of Goods Sold (₹)", key: "costOfGoodsSold", type: "number" },
-        { label: "Average Inventory Value (₹)", key: "averageInventoryValue", type: "number" }
+        { label: "Cost of Goods Sold (₹)", key: "costOfGoodsSold", type: "number" }
     ]
 };
 

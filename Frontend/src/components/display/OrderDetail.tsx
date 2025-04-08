@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { getOrder } from '../../api/index';
 import { Order } from '../../types/index';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 function OrderDetail() {
   const { orderId } = useParams<{ orderId: string }>();
@@ -47,12 +49,88 @@ function OrderDetail() {
   const totalValue = order.sellingPrice * order.quantityOrdered;
   const remainingValue = order.sellingPrice * order.remainingQuantity;
 
+  const handlePrintInvoice = () => {
+    if (!order) return;
+  
+    const doc = new jsPDF();
+    doc.setFontSize(16);
+    doc.text(`Invoice - Order #${order._id.slice(-6)}`, 14, 20);
+  
+    doc.setFontSize(10);
+    doc.text(`Date: ${format(new Date(order.orderDate), 'dd MMM yyyy')}`, 14, 28);
+  
+    // Customer Info
+    doc.text('Customer Details:', 14, 40);
+    autoTable(doc, {
+      startY: 44,
+      margin: { left: 14 },
+      body: [
+        ['Name', order.customerId.customerName],
+        ['Contact', order.customerId.phoneNumber],
+        ['Email', order.customerId.email],
+        ['Address', order.customerId.companyAddress],
+        ['GST Number', order.customerId.gstNumber],
+        ['FSSAI Number', order.customerId.fssaiNumber],
+        ['CIN Number', order.customerId.cinNumber],
+      ],
+      theme: 'plain',
+      styles: { fontSize: 10 },
+    });
+  
+    // Product & Order Info
+    doc.text('Order Summary:', 14, doc.lastAutoTable.finalY + 10);
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 14,
+      margin: { left: 14 },
+      body: [
+        ['Product', order.productId.productName],
+        ['SKU', order.productId.productSKU],
+        ['Ordered Qty', `${order.quantityOrdered} units`],
+        ['Delivered Qty', `${order.quantityDelivered} units`],
+        ['Remaining Qty', `${order.remainingQuantity} units`],
+        ['Price/Unit', `₹${order.sellingPrice.toLocaleString()}`],
+        ['Delivery Date', format(new Date(order.deliveryDate), 'dd MMM yyyy')],
+      ],
+      theme: 'plain',
+      styles: { fontSize: 10 },
+    });
+  
+    // Financial Summary
+    const totalValue = order.quantityOrdered * order.sellingPrice;
+    const remainingValue = order.remainingQuantity * order.sellingPrice;
+  
+    doc.text('Financial Summary:', 14, doc.lastAutoTable.finalY + 10);
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 14,
+      margin: { left: 14 },
+      body: [
+        ['Total Order Value', `₹${totalValue.toLocaleString()}`],
+        ['Remaining Value', `₹${remainingValue.toLocaleString()}`],
+        ['Delivery Cost', `₹${order.deliveryCost.toLocaleString()}`],
+      ],
+      theme: 'plain',
+      styles: { fontSize: 10 },
+    });
+  
+    // Footer
+    doc.text('Thank you for your business!', 14, doc.lastAutoTable.finalY + 20);
+    doc.save(`Invoice_Order_${order._id.slice(-6)}.pdf`);
+  };
+
   return (
     <div className="p-6 w-screen mx-auto">
       <div className="mb-8">
         <h1 className="text-3xl font-bold">Order #{order._id.slice(-6)}</h1>
         <p className="text-gray-500">Created on {format(new Date(order.orderDate), 'dd MMM yyyy')}</p>
+        <button
+          onClick={handlePrintInvoice}
+          className="mb-6 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+        >
+          Print Invoice
+        </button>
+
       </div>
+      
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Customer Information */}

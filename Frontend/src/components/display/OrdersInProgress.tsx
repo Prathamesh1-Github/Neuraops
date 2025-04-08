@@ -54,7 +54,7 @@ function OrdersInProgress() {
           <div className="flex items-center gap-4">
             <Package className="w-8 h-8 text-blue-500" />
             <div>
-              <p className="text-sm text-gray-500">Total Orders</p>
+              <p className="text-sm text-gray-300">Total Orders</p>
               <p className="text-2xl font-semibold">{metrics?.totalOrders || 0}</p>
             </div>
           </div>
@@ -64,7 +64,7 @@ function OrdersInProgress() {
           <div className="flex items-center gap-4">
             <DollarSign className="w-8 h-8 text-green-500" />
             <div>
-              <p className="text-sm text-gray-500">Pending Value</p>
+              <p className="text-sm text-gray-300">Pending Value</p>
               <p className="text-2xl font-semibold">₹{totalPendingValue.toLocaleString()}</p>
             </div>
           </div>
@@ -74,7 +74,7 @@ function OrdersInProgress() {
           <div className="flex items-center gap-4">
             <AlertCircle className="w-8 h-8 text-red-500" />
             <div>
-              <p className="text-sm text-gray-500">Delayed Orders</p>
+              <p className="text-sm text-gray-300">Delayed Orders</p>
               <p className="text-2xl font-semibold">{metrics?.delayedOrders || 0}</p>
             </div>
           </div>
@@ -84,7 +84,7 @@ function OrdersInProgress() {
           <div className="flex items-center gap-4">
             <CheckCircle className="w-8 h-8 text-emerald-500" />
             <div> 
-              <p className="text-sm text-gray-500">On-Time Deliveries</p>
+              <p className="text-sm text-gray-300">Possible On-Time Deliveries</p>
               <p className="text-2xl font-semibold">{metrics?.onTimeDeliveries || 0}</p>
             </div>
           </div>
@@ -96,13 +96,13 @@ function OrdersInProgress() {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Order ID</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Product</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Delivery Date</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Order ID</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Customer</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Product</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Quantity</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Delivery Date</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Status</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
           <tbody className=" divide-y divide-gray-200">
@@ -111,13 +111,13 @@ function OrdersInProgress() {
               
               return (
                 <tr key={order._id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">#{order._id.slice(-6)}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{order.customerId.customerName}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{order.productId.productName}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-300">#{order._id.slice(-6)}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">{order.customerId.customerName}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">{order.productId.productName}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
                     {order.quantityDelivered} / {order.quantityOrdered}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
                     <div className="flex items-center gap-2">
                       <Clock className="w-4 h-4" />
                       {format(new Date(order.deliveryDate), 'dd MMM yyyy')}
@@ -130,7 +130,7 @@ function OrdersInProgress() {
                       {isDelayed ? 'Delayed' : 'On Track'}
                     </span>
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
                     <Link 
                       to={`/orders/${order._id}`}
                       className="text-indigo-600 hover:text-indigo-900"
