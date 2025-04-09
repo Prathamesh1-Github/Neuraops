@@ -83,8 +83,6 @@ const getTwoProductionData = async (req, res) => {
         const latestDate = uniqueDates[0] ? moment(uniqueDates[0]).startOf('day').toDate() : null;
         const secondLatestDate = uniqueDates[1] ? moment(uniqueDates[1]).startOf('day').toDate() : null;
 
-        console.log("Latest Date:", latestDate);
-        console.log("Second Latest Date:", secondLatestDate);
 
         // Fetch all production data for the latest date
         const latestProductions = latestDate ? await Production.find({

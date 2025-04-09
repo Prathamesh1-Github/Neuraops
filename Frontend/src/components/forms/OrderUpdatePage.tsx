@@ -69,7 +69,7 @@ interface Order {
 
 interface OrderUpdate {
     [orderId: string]: {
-        quantityDelivered: number;
+        quantityDelivered: string; // Changed to string to prevent floating point issues
         payment?: {
             amount: number;
             mode: string;
@@ -126,39 +126,55 @@ const OrderUpdatePage = () => {
         },
     ];
 
-    useEffect(() => {
-        const fetchOrders = async () => {
-            try {
-                const response = await axios.get<{ orders: Order[] }>(
-                    'http://localhost:3000/api/v1/orders/in-progress'
-                );
-                setOrders(response.data.orders);
-            } catch (error) {
-                toast({
-                    variant: 'destructive',
-                    title: 'Error',
-                    description: 'Failed to fetch orders',
-                });
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchOrders();
-    }, [toast]);
-
-    const handleQuantityChange = (orderId: string, quantity: string) => {
-        const numQuantity = Number(quantity);
-        const order = orders.find((o) => o._id === orderId);
-
-        if (order && numQuantity <= order.remainingQuantity) {
-            setUpdatedOrders((prev) => ({
-                ...prev,
-                [orderId]: {
-                    ...prev[orderId],
-                    quantityDelivered: numQuantity,
-                },
-            }));
+    const fetchOrders = async () => {
+        try {
+            const response = await axios.get<{ orders: Order[] }>(
+                'http://localhost:3000/api/v1/orders/in-progress'
+            );
+            setOrders(response.data.orders);
+        } catch (error) {
+            toast({
+                variant: 'destructive',
+                title: 'Error',
+                description: 'Failed to fetch orders',
+            });
+        } finally {
+            setLoading(false);
         }
+    };
+
+    useEffect(() => {
+        fetchOrders();
+    }, []);
+
+    const handleQuantityChange = (orderId: string, value: string) => {
+        const order = orders.find((o) => o._id === orderId);
+        if (!order) return;
+
+        // Remove any non-numeric characters except decimal point
+        const sanitizedValue = value.replace(/[^\d]/g, '');
+        
+        // Convert to number for validation
+        const numValue = parseInt(sanitizedValue, 10);
+
+        // Validate the number is within bounds
+        if (numValue > order.remainingQuantity) {
+            toast({
+                variant: 'destructive',
+                title: 'Invalid Quantity',
+                description: `Maximum allowed quantity is ${order.remainingQuantity}`,
+            });
+            return;
+        }
+
+        // Store the sanitized string value
+        setUpdatedOrders((prev) => ({
+            ...prev,
+            [orderId]: {
+                ...prev[orderId],
+                quantityDelivered: sanitizedValue,
+            },
+        }));
     };
 
     const handlePaymentChange = (orderId: string, field: string, value: string) => {
@@ -193,6 +209,7 @@ const OrderUpdatePage = () => {
             const updates = Object.entries(updatedOrders).map(([orderId, update]) => ({
                 id: orderId,
                 ...update,
+                quantityDelivered: parseInt(update.quantityDelivered, 10), // Convert string to number for API
             }));
 
             await axios.put('http://localhost:3000/api/v1/orders/bulk-deliver', {
@@ -205,12 +222,7 @@ const OrderUpdatePage = () => {
             });
 
             setUpdatedOrders({});
-            
-            // Refresh orders
-            const response = await axios.get<{ orders: Order[] }>(
-                'http://localhost:3000/api/v1/orders/in-progress'
-            );
-            setOrders(response.data.orders);
+            await fetchOrders();
         } catch (error) {
             toast({
                 variant: 'destructive',
@@ -329,9 +341,9 @@ const OrderUpdatePage = () => {
                                                     <TableCell>
                                                         <div className="space-y-2">
                                                             <Input
-                                                                type="number"
-                                                                min="0"
-                                                                max={order.remainingQuantity}
+                                                                type="text"
+                                                                inputMode="numeric"
+                                                                pattern="[0-9]*"
                                                                 value={updatedOrders[order._id]?.quantityDelivered ?? ''}
                                                                 onChange={(e) =>
                                                                     handleQuantityChange(order._id, e.target.value)
