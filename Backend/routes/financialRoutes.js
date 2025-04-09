@@ -14,7 +14,9 @@ const {
   getAllInvoices,
   getSingleInvoice,
   getInvoicesByOrder,
-  updateInvoiceStatus
+  updateInvoiceStatus,
+  
+  getAllActiveSalesLedgers
 } = require('../controllers/financialController');
 
 
@@ -33,6 +35,7 @@ router.put('/invoice/:id/status', updateInvoiceStatus);
 
 // GET routes added for all financial modules
 router.get('/sales-ledger', getAllSalesLedgers);
+router.get('/sales-ledger/active', getAllActiveSalesLedgers);
 router.get('/sales-ledger/:id', getSingleSalesLedger);
 
 router.get('/purchase-ledger', getAllPurchaseLedgers);

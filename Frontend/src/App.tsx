@@ -34,7 +34,7 @@ import InvoiceDetails from './components/Financial/InvoiceDetails';
 import LedgerManagement from './components/Financial/LedgerManagement';
 
 function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
     <ThemeProvider defaultTheme="system" storageKey="neuraops-theme">

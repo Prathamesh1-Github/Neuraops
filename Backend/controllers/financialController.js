@@ -12,18 +12,58 @@ const createSalesLedger = async (req, res) => {
     }
 };
 
+// const updateSalesLedger = async (req, res) => {
+//     try {
+//         const ledger = await SalesLedger.findByIdAndUpdate(
+//             req.params.id,
+//             { $push: { receivedPayments: req.body.payment } },
+//             { new: true, runValidators: true }
+//         );
+//         res.status(200).json({ success: true, ledger });
+//     } catch (error) {
+//         res.status(400).json({ success: false, error: error.message });
+//     }
+// };
+
 const updateSalesLedger = async (req, res) => {
     try {
+        const payment = req.body.payment;
+
+        // Update SalesLedger with new payment
         const ledger = await SalesLedger.findByIdAndUpdate(
             req.params.id,
-            { $push: { receivedPayments: req.body.payment } },
+            { $push: { receivedPayments: payment } },
             { new: true, runValidators: true }
-        );
-        res.status(200).json({ success: true, ledger });
+        ).populate('order');
+
+        if (!ledger) {
+            return res.status(404).json({ success: false, error: "Ledger not found" });
+        }
+
+        // Update the corresponding Order's payments
+        const order = await Order.findById(ledger.order._id);
+
+        if (!order) {
+            return res.status(404).json({ success: false, error: "Order not found" });
+        }
+
+        order.payments.push({
+            amount: payment.amount,
+            date: payment.date || new Date(),
+            transactionId: payment.transactionId,
+            mode: payment.mode,
+            notes: payment.notes || ""
+        });
+
+        // This triggers recalculation via virtuals and updates financialStatus via pre-save
+        await order.save();
+
+        res.status(200).json({ success: true, ledger, order });
     } catch (error) {
         res.status(400).json({ success: false, error: error.message });
     }
 };
+
 
 // Purchase Ledger Controllers
 const createPurchaseLedger = async (req, res) => {
@@ -107,6 +147,59 @@ const getSingleSalesLedger = async (req, res) => {
     }
 };
 
+const getAllActiveSalesLedgers = async (req, res) => {
+    try {
+        const ledgers = await SalesLedger.find()
+            .populate({
+                path: 'order',
+                populate: [
+                    { path: 'customerId', select: 'customerName' },
+                    { path: 'productId', select: 'productName' }
+                ]
+            })
+            .populate('customer');
+
+        const activeLedgers = ledgers
+            .map(ledger => {
+                const order = ledger.order;
+                const totalReceived = ledger.receivedPayments.reduce((sum, p) => sum + p.amount, 0);
+                const advance = order.advancePayment?.amount || 0;
+                const deliveredValue = order.quantityDelivered * order.sellingPrice;
+                const creditNotes = order.creditNotes?.reduce((sum, note) => sum + (note.status !== 'Adjusted' ? note.amount : 0), 0) || 0;
+
+                const totalOrderValue = (order.quantityOrdered * order.sellingPrice) + order.deliveryCost;
+                const totalPaid = totalReceived;
+                const overallBalance = totalOrderValue - totalPaid - creditNotes;
+                const totalIngoOutgo = deliveredValue - (totalPaid + creditNotes);
+
+                return {
+                    ...ledger.toObject(),
+                    customerName: ledger.customer?.customerName,
+                    orderInfo: {
+                        productName: order.productId?.productName,
+                        quantityOrdered: order.quantityOrdered,
+                        quantityDelivered: order.quantityDelivered,
+                        deliveredValue,
+                        advance,
+                        totalReceived,
+                        totalOrderValue,
+                        creditNotes,
+                        overallBalance,
+                        totalIngoOutgo
+                    }
+                };
+            })
+            .filter(ledger => ledger.orderInfo.overallBalance > 0);
+
+        res.status(200).json({ success: true, ledgers: activeLedgers });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+
+
+
 // --- PURCHASE LEDGER ---
 
 const getAllPurchaseLedgers = async (req, res) => {
@@ -176,5 +269,7 @@ module.exports = {
     getAllInvoices,
     getSingleInvoice,
     updateInvoiceStatus,
+
+    getAllActiveSalesLedgers,
 };
 

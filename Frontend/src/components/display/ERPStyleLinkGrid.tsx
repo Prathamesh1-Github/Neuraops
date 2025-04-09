@@ -69,7 +69,6 @@ function ERPStyleLinkGrid() {
             title: "Ledger & Invoicing",
             links: [
                 { name: "Financial Dashboard", path: "/financialdashboard" },
-                { name: "Invoice Details", path: "/invoicedetails" },
                 { name: "Ledger Management", path: "/ledgermanagement" },
             ],
         },

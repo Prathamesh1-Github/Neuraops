@@ -19,6 +19,7 @@ import {
     CreditCard,
     FileText
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 interface SalesLedger {
     _id: string;
@@ -187,6 +188,7 @@ const FinancialDashboard = () => {
                     <CardContent>
                         <ScrollArea className="h-[400px]">
                             {invoices.map((invoice, index) => (
+                                <Link to={`/invoicedetails/${invoice._id}`} key={invoice._id} className='text-white'>
                                 <motion.div
                                     key={invoice._id}
                                     initial={{ opacity: 0, x: 20 }}
@@ -213,6 +215,7 @@ const FinancialDashboard = () => {
                                         </Badge>
                                     </div>
                                 </motion.div>
+                                </Link>
                             ))}
                         </ScrollArea>
                     </CardContent>

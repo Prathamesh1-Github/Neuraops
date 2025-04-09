@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { motion } from 'framer-motion';
 import {
     Card,
     CardHeader,
@@ -10,13 +9,26 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
+import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
     Loader2,
     Plus,
-    DollarSign,
     ArrowUpRight,
-    ArrowDownRight
+    ArrowDownRight,
+    ChevronDown,
+    ChevronUp
 } from 'lucide-react';
 import {
     Dialog,
@@ -33,22 +45,37 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 
+interface OrderInfo {
+    productName: string;
+    quantityOrdered: number;
+    quantityDelivered: number;
+    deliveredValue: number;
+    advance: number;
+    totalReceived: number;
+    totalOrderValue: number;
+    creditNotes: number;
+    overallBalance: number;
+    totalIngoOutgo: number;
+}
+
+interface SalesLedger {
+    _id: string;
+    customerName: string;
+    orderInfo: OrderInfo;
+    status: string;
+    receivedPayments: Payment[];
+    balance: number;
+    totalAmount: number;
+    dueDate: string;
+    paymentStatus: string;
+}
+
 interface Payment {
     amount: number;
     transactionId: string;
     date: string;
     mode: string;
-}
-
-interface SalesLedger {
     _id: string;
-    order: any;
-    customer: any;
-    totalAmount: number;
-    receivedPayments: Payment[];
-    status: string;
-    balance: number;
-    dueDate: string;
 }
 
 const LedgerManagement = () => {
@@ -60,6 +87,7 @@ const LedgerManagement = () => {
         mode: 'Bank Transfer'
     });
     const [selectedLedger, setSelectedLedger] = useState<string | null>(null);
+    const [openPaymentHistory, setOpenPaymentHistory] = useState<string | null>(null);
 
     useEffect(() => {
         fetchLedgers();
@@ -67,7 +95,7 @@ const LedgerManagement = () => {
 
     const fetchLedgers = async () => {
         try {
-            const response = await axios.get('http://localhost:3000/api/v1/financial/sales-ledger');
+            const response = await axios.get('http://localhost:3000/api/v1/financial/sales-ledger/active');
             setSalesLedgers(response.data.ledgers);
         } catch (error) {
             console.error('Error fetching ledgers:', error);
@@ -108,10 +136,7 @@ const LedgerManagement = () => {
     }
 
     const totalReceivables = salesLedgers.reduce((acc, ledger) => acc + ledger.balance, 0);
-    const totalReceived = salesLedgers.reduce(
-        (acc, ledger) => acc + ledger.receivedPayments.reduce((sum, payment) => sum + payment.amount, 0),
-        0
-    );
+    const totalReceived = salesLedgers.reduce((acc, ledger) => acc + (ledger.totalAmount - ledger.balance), 0);
 
     return (
         <div className="p-6 space-y-6 w-screen">
@@ -141,7 +166,7 @@ const LedgerManagement = () => {
                                     <SelectContent>
                                         {salesLedgers.map(ledger => (
                                             <SelectItem key={ledger._id} value={ledger._id}>
-                                                {ledger.customer.customerName} - ₹{ledger.balance.toLocaleString()}
+                                                {ledger.customerName} - ₹{ledger.balance.toLocaleString()}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -191,12 +216,12 @@ const LedgerManagement = () => {
                 <Card>
                     <CardHeader>
                         <div className="flex items-center gap-2">
-                            <ArrowUpRight className="w-5 h-5 text-red-500" />
+                            <ArrowUpRight className="w-5 h-5 text-green-500" />
                             <h2 className="text-xl font-semibold">Total Receivables</h2>
                         </div>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold">₹{totalReceivables.toLocaleString()}</div>
+                        <div className="text-3xl font-bold text-green-600">₹{totalReceivables.toLocaleString()}</div>
                         <p className="text-sm text-muted-foreground mt-1">Outstanding payments</p>
                     </CardContent>
                 </Card>
@@ -204,12 +229,12 @@ const LedgerManagement = () => {
                 <Card>
                     <CardHeader>
                         <div className="flex items-center gap-2">
-                            <ArrowDownRight className="w-5 h-5 text-green-500" />
+                            <ArrowDownRight className="w-5 h-5 text-blue-500" />
                             <h2 className="text-xl font-semibold">Total Received</h2>
                         </div>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold">₹{totalReceived.toLocaleString()}</div>
+                        <div className="text-3xl font-bold text-blue-600">₹{totalReceived.toLocaleString()}</div>
                         <p className="text-sm text-muted-foreground mt-1">Collected payments</p>
                     </CardContent>
                 </Card>
@@ -221,65 +246,103 @@ const LedgerManagement = () => {
                     <CardDescription>Track payment status and history</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <ScrollArea className="h-[500px]">
-                        <div className="space-y-4">
-                            {salesLedgers.map((ledger, index) => (
-                                <motion.div
-                                    key={ledger._id}
-                                    initial={{ opacity: 0, y: 20 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: index * 0.05 }}
-                                >
-                                    <Card>
-                                        <CardContent className="p-6">
-                                            <div className="flex items-center justify-between mb-4">
-                                                <div>
-                                                    <h3 className="font-semibold">{ledger.customer.customerName}</h3>
-                                                    <p className="text-sm text-muted-foreground">
-                                                        Due: {new Date(ledger.dueDate).toLocaleDateString()}
-                                                    </p>
-                                                </div>
-                                                <Badge variant={ledger.status === 'Paid' ? 'default' : 'outline'}>
-                                                    {ledger.status}
-                                                </Badge>
-                                            </div>
-
-                                            <div className="space-y-4">
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-sm text-muted-foreground">Total Amount</span>
-                                                    <span className="font-medium">₹{ledger.totalAmount.toLocaleString()}</span>
-                                                </div>
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-sm text-muted-foreground">Balance</span>
-                                                    <span className="font-medium">₹{ledger.balance.toLocaleString()}</span>
-                                                </div>
-
-                                                <div className="border-t pt-4">
-                                                    <h4 className="font-medium mb-2">Payment History</h4>
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Customer</TableHead>
+                                    <TableHead>Product</TableHead>
+                                    <TableHead>Total Order</TableHead>
+                                    <TableHead>Advance</TableHead>
+                                    <TableHead>Received</TableHead>
+                                    <TableHead>Delivered Value</TableHead>
+                                    <TableHead>Credit Notes</TableHead>
+                                    <TableHead>In / Out</TableHead>
+                                    <TableHead>Status</TableHead>
+                                    <TableHead className="text-center">Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {salesLedgers.map((ledger) => (
+                                    <TableRow key={ledger._id}>
+                                        <TableCell>{ledger.customerName}</TableCell>
+                                        <TableCell>{ledger.orderInfo.productName}</TableCell>
+                                        <TableCell>₹{ledger.orderInfo.totalOrderValue.toLocaleString()}</TableCell>
+                                        <TableCell className="text-blue-600">₹{ledger.orderInfo.advance.toLocaleString()}</TableCell>
+                                        <TableCell className="text-blue-600">₹{ledger.orderInfo.totalReceived.toLocaleString()}</TableCell>
+                                        <TableCell className="text-green-600">₹{ledger.orderInfo.deliveredValue.toLocaleString()}</TableCell>
+                                        <TableCell className="text-purple-600">₹{ledger.orderInfo.creditNotes.toLocaleString()}</TableCell>
+                                        <TableCell className={`font-bold ${
+                                            ledger.orderInfo.totalIngoOutgo < 0
+                                            ? 'text-red-600'
+                                            : ledger.orderInfo.totalIngoOutgo > 0
+                                            ? 'text-green-600'
+                                            : 'text-gray-600'
+                                        }`}>
+                                            ₹{ledger.orderInfo.totalIngoOutgo.toLocaleString()}
+                                        </TableCell>
+                                        <TableCell>
+                                            <Badge variant={ledger.paymentStatus === 'Paid' ? 'default' : 'outline'}>
+                                                {ledger.paymentStatus}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-center">
+                                            <Collapsible>
+                                                <CollapsibleTrigger asChild>
+                                                    <Button variant="outline" size="sm">
+                                                        {openPaymentHistory === ledger._id ? (
+                                                            <ChevronUp className="h-4 w-4 mr-2" />
+                                                        ) : (
+                                                            <ChevronDown className="h-4 w-4 mr-2" />
+                                                        )}
+                                                        History
+                                                    </Button>
+                                                </CollapsibleTrigger>
+                                                <CollapsibleContent>
                                                     <div className="space-y-2">
-                                                        {ledger.receivedPayments.map((payment, i) => (
-                                                            <div key={i} className="flex justify-between items-center text-sm">
-                                                                <div>
-                                                                    <p className="font-medium">{payment.transactionId}</p>
-                                                                    <p className="text-muted-foreground">
-                                                                        {new Date(payment.date).toLocaleDateString()}
-                                                                    </p>
-                                                                </div>
-                                                                <div className="text-right">
-                                                                    <p className="font-medium">₹{payment.amount.toLocaleString()}</p>
-                                                                    <Badge variant="outline">{payment.mode}</Badge>
-                                                                </div>
+                                                        {ledger.receivedPayments.length > 0 ? (
+                                                            <Table>
+                                                                <TableHeader>
+                                                                    <TableRow>
+                                                                        <TableHead>Date</TableHead>
+                                                                        <TableHead>Transaction ID</TableHead>
+                                                                        <TableHead className="text-right">Amount</TableHead>
+                                                                        <TableHead>Mode</TableHead>
+                                                                    </TableRow>
+                                                                </TableHeader>
+                                                                <TableBody>
+                                                                    {ledger.receivedPayments.map((payment) => (
+                                                                        <TableRow key={payment._id}>
+                                                                            <TableCell>
+                                                                                {new Date(payment.date).toLocaleDateString()}
+                                                                            </TableCell>
+                                                                            <TableCell>{payment.transactionId}</TableCell>
+                                                                            <TableCell className="text-right">
+                                                                                ₹{payment.amount.toLocaleString()}
+                                                                            </TableCell>
+                                                                            <TableCell>
+                                                                                <Badge variant="outline">
+                                                                                    {payment.mode}
+                                                                                </Badge>
+                                                                            </TableCell>
+                                                                        </TableRow>
+                                                                    ))}
+                                                                </TableBody>
+                                                            </Table>
+                                                        ) : (
+                                                            <div className="py-4 px-6 text-center text-muted-foreground">
+                                                                No payment history available
                                                             </div>
-                                                        ))}
+                                                        )}
                                                     </div>
-                                                </div>
-                                            </div>
-                                        </CardContent>
-                                    </Card>
-                                </motion.div>
-                            ))}
-                        </div>
-                    </ScrollArea>
+                                                </CollapsibleContent>
+                                            </Collapsible>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
                 </CardContent>
             </Card>
         </div>

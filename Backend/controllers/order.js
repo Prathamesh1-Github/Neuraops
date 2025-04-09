@@ -4,44 +4,92 @@ const { StatusCodes } = require("http-status-codes");
 const Product = require("../modles/Product")
 const PackagingRawMaterial = require('../modles/PackagingRawMaterial')
 
+const SalesLedger = require("../modles/SalesLedger")
+const Invoice = require("../modles/Invoice")
+
 // 🔹 Create a new order
+// const createOrder = async (req, res) => {
+//     try {
+//         const {
+//             customerId,
+//             productId,
+//             quantityOrdered,
+//             deliveryDate,
+//             sellingPrice,
+//             deliveryCost // optional
+//         } = req.body;
+
+//         // Validate required fields manually if needed
+//         if (!sellingPrice) {
+//             return res.status(StatusCodes.BAD_REQUEST).json({ message: "Selling price is required" });
+//         }
+
+//         const newOrder = await Order.create({
+//             customerId,
+//             productId,
+//             quantityOrdered,
+//             quantityDelivered: 0,
+//             remainingQuantity: quantityOrdered,
+//             deliveryDate,
+//             sellingPrice,
+//             deliveryCost: deliveryCost || 0, // fallback to 0 if undefined
+//             status: "In Progress"
+//         });
+
+//         res.status(StatusCodes.CREATED).json({ message: "Order created successfully", order: newOrder });
+//     } catch (error) {
+//         console.error("Error creating order:", error);
+//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+//             message: "Error creating order",
+//             error: error.message
+//         });
+//     }
+// };
+
+
 const createOrder = async (req, res) => {
     try {
-        const {
-            customerId,
-            productId,
-            quantityOrdered,
-            deliveryDate,
-            sellingPrice,
-            deliveryCost // optional
-        } = req.body;
+        const orderData = req.body;
 
-        // Validate required fields manually if needed
-        if (!sellingPrice) {
-            return res.status(StatusCodes.BAD_REQUEST).json({ message: "Selling price is required" });
+        // Calculate remaining quantity
+        orderData.remainingQuantity = orderData.quantityOrdered;
+
+        // Create order
+        const order = await Order.create(orderData);
+
+        // Create sales ledger entry
+        const ledger = await SalesLedger.create({
+            order: order._id,
+            customer: order.customerId,
+            totalAmount: order.totalOrderValue,
+            dueDate: order.deliveryDate
+        });
+
+        // ✅ Link ledger to order
+        order.salesLedger = ledger._id;
+        await order.save();
+
+        // Handle advance payment
+        if (orderData.advancePayment?.amount) {
+            await SalesLedger.findByIdAndUpdate(ledger._id, {
+                $push: {
+                    receivedPayments: {
+                        amount: orderData.advancePayment.amount,
+                        transactionId: orderData.advancePayment.transactionId,
+                        date: orderData.advancePayment.date,
+                        mode: orderData.advancePayment.mode
+                    }
+                }
+            });
         }
 
-        const newOrder = await Order.create({
-            customerId,
-            productId,
-            quantityOrdered,
-            quantityDelivered: 0,
-            remainingQuantity: quantityOrdered,
-            deliveryDate,
-            sellingPrice,
-            deliveryCost: deliveryCost || 0, // fallback to 0 if undefined
-            status: "In Progress"
-        });
-
-        res.status(StatusCodes.CREATED).json({ message: "Order created successfully", order: newOrder });
+        res.status(201).json({ success: true, order, ledger });
     } catch (error) {
-        console.error("Error creating order:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
-            message: "Error creating order",
-            error: error.message
-        });
+        res.status(400).json({ success: false, error: error.message });
     }
 };
+
+
 
 
 // 🔹 Get all orders (populated with customer & product names)
@@ -202,26 +250,87 @@ const completeOrder = async (req, res) => {
 //     }
 // };
 
+// const bulkDeliverOrders = async (req, res) => {
+//     try {
+//         const { updates } = req.body; // Array of { id, quantityDelivered }
+
+//         for (const update of updates) {
+//             const order = await Order.findById(update.id);
+//             if (!order) continue;
+
+//             const deliveredQty = update.quantityDelivered;
+
+//             // 1️⃣ Update order delivery status
+//             order.quantityDelivered += deliveredQty;
+//             order.remainingQuantity -= deliveredQty;
+
+//             if (order.remainingQuantity <= 0) {
+//                 order.status = "Completed";
+//                 order.orderCompletionDate = new Date();
+//                 order.remainingQuantity = 0;
+//             }
+
+//             await order.save();
+
+//             // 2️⃣ Update product stock
+//             const product = await Product.findById(order.productId);
+//             if (product) {
+//                 product.currentStock -= deliveredQty;
+//                 await product.save();
+//             }
+
+//             // 3️⃣ Update packaging material stock
+//             const packagingMaterials = await PackagingRawMaterial.find({
+//                 "productsUsedFor.productId": order.productId
+//             });
+
+//             for (const material of packagingMaterials) {
+//                 const usageMapping = material.productsUsedFor.find(p =>
+//                     p.productId.toString() === order.productId.toString()
+//                 );
+
+//                 if (usageMapping) {
+//                     const totalUnitsUsed = deliveredQty / usageMapping.unitsPerPackage;
+//                     material.currentStockLevel -= totalUnitsUsed;
+//                     await material.save();
+//                 }
+//             }
+//         }
+
+//         res.status(StatusCodes.OK).json({
+//             message: "Orders, product stock, and packaging materials updated successfully",
+//         });
+//     } catch (error) {
+//         console.error("Bulk update failed:", error);
+//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+//             message: "Failed to update orders and stocks",
+//             error: error.message,
+//         });
+//     }
+// };
+
+
+
 const bulkDeliverOrders = async (req, res) => {
     try {
-        const { updates } = req.body; // Array of { id, quantityDelivered }
+        const { updates } = req.body;
 
         for (const update of updates) {
             const order = await Order.findById(update.id);
             if (!order) continue;
 
             const deliveredQty = update.quantityDelivered;
+            const newDeliveredQty = order.quantityDelivered + deliveredQty;
+            const remainingQty = order.quantityOrdered - newDeliveredQty;
 
-            // 1️⃣ Update order delivery status
-            order.quantityDelivered += deliveredQty;
-            order.remainingQuantity -= deliveredQty;
-
-            if (order.remainingQuantity <= 0) {
-                order.status = "Completed";
+            // 1️⃣ Update order
+            order.quantityDelivered = newDeliveredQty;
+            order.remainingQuantity = remainingQty;
+            order.status = remainingQty <= 0 ? "Completed" : "In Progress";
+            if (remainingQty <= 0) {
                 order.orderCompletionDate = new Date();
                 order.remainingQuantity = 0;
             }
-
             await order.save();
 
             // 2️⃣ Update product stock
@@ -247,19 +356,51 @@ const bulkDeliverOrders = async (req, res) => {
                     await material.save();
                 }
             }
+
+            // 4️⃣ Create invoice (partial or final)
+            const unitPrice = order.sellingPrice;
+            const deliveryCost = remainingQty <= 0 ? order.deliveryCost : 0;
+            const subtotal = deliveredQty * unitPrice;
+            const tax = subtotal * 0.18; // Assuming 18% GST
+            const totalAmount = subtotal + tax + deliveryCost;
+
+            const randomInvoiceNumber = `INV-${new Date().toISOString().slice(0,10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+
+            await Invoice.create({
+                invoiceNumber: randomInvoiceNumber, 
+                order: order._id,
+                salesLedger: order.salesLedger,
+                customer: order.customerId,
+                type: remainingQty <= 0 ? 'Final' : 'Partial',
+                items: [{
+                    product: order.productId,
+                    quantity: deliveredQty,
+                    unitPrice,
+                    totalPrice: subtotal
+                }],
+                subtotal,
+                tax,
+                deliveryCost,
+                totalAmount,
+                dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30-day due date
+            });
         }
 
-        res.status(StatusCodes.OK).json({
-            message: "Orders, product stock, and packaging materials updated successfully",
+        res.status(200).json({
+            success: true,
+            message: "Orders, product stock, packaging materials, and invoices updated successfully"
         });
     } catch (error) {
-        console.error("Bulk update failed:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
-            message: "Failed to update orders and stocks",
-            error: error.message,
+        console.error("Bulk delivery update failed:", error);
+        res.status(500).json({
+            success: false,
+            message: "Failed to update bulk delivery",
+            error: error.message
         });
     }
 };
+
+
 
 
 // 🔹 Get orders by product for the current month
