@@ -33,6 +33,7 @@ import FinancialDashboard from './components/Financial/FinancialDashboard';
 import InvoiceDetails from './components/Financial/InvoiceDetails';
 import LedgerManagement from './components/Financial/LedgerManagement';
 import { ManualJobInputForm } from './components/forms/ManualJobInputForm';
+import MainProduction from './components/display/Production/MainProduction';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -113,6 +114,7 @@ function App() {
                   <Route path="/ledgermanagement" element={<LedgerManagement/>} />
 
                   <Route path="/manualjob-entry" element={<ManualJobInputForm />} />
+                  <Route path="/y" element={<MainProduction />} />
                 </Routes>
               </main>
             </div>
