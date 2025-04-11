@@ -32,6 +32,7 @@ import ERPStyleLinkGrid from './components/display/ERPStyleLinkGrid';
 import FinancialDashboard from './components/Financial/FinancialDashboard';
 import InvoiceDetails from './components/Financial/InvoiceDetails';
 import LedgerManagement from './components/Financial/LedgerManagement';
+import { ManualJobInputForm } from './components/forms/ManualJobInputForm';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -110,6 +111,8 @@ function App() {
                   <Route path="/financialdashboard" element={<FinancialDashboard/>} />
                   <Route path="/invoicedetails/:id" element={<InvoiceDetails />} />
                   <Route path="/ledgermanagement" element={<LedgerManagement/>} />
+
+                  <Route path="/manualjob-entry" element={<ManualJobInputForm />} />
                 </Routes>
               </main>
             </div>

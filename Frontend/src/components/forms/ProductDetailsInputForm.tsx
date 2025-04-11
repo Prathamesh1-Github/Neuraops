@@ -10,6 +10,15 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { ArrowLeft, Save } from 'lucide-react';
 
+import { DndContext, closestCenter } from '@dnd-kit/core';
+import {
+    arrayMove,
+    SortableContext,
+    useSortable,
+    verticalListSortingStrategy
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
 interface ProductForm {
     productId: string;
     productName: string;
@@ -36,6 +45,10 @@ interface ProductForm {
     rawMaterials: { rawMaterialId: string; quantity: number }[];
     machines: { machineId: string; cycleTime: number }[];
     cycleTime: number;
+
+    manualJobs: { jobId: string; expectedTimePerUnit: number }[];
+    productionWorkflow: { type: 'machine' | 'manual'; refId: string; stepName: string; order: number }[];
+
 }
 
 const fieldGroups = {
@@ -100,6 +113,9 @@ export function ProductDetailsInputForm() {
         rawMaterials: [],
         machines: [],
         cycleTime: 0,
+
+        manualJobs: [], // ✅ Add this
+        productionWorkflow: [], // ✅ Add this
     });
 
     const [rawMaterials, setRawMaterials] = useState<any[]>([]);
@@ -110,22 +126,85 @@ export function ProductDetailsInputForm() {
     const [selectedMachine, setSelectedMachine] = useState<string>('');
     const [machineCycleTime, setMachineCycleTime] = useState<number>(0);
 
+    const [manualJobs, setManualJobs] = useState<any[]>([]);
+
+
+    const [selectedManualJob, setSelectedManualJob] = useState('');
+    const [manualTimePerUnit, setManualTimePerUnit] = useState(0);
+    const [workflowSteps, setWorkflowSteps] = useState<any[]>([]);
+
 
     useEffect(() => {
         async function fetchData() {
             try {
-                const [rawRes, machineRes] = await Promise.all([
+                const [rawRes, machineRes, manualRes] = await Promise.all([
                     axios.get('http://localhost:3000/api/v1/rawmaterial'),
-                    axios.get('http://localhost:3000/api/v1/machine')
+                    axios.get('http://localhost:3000/api/v1/machine'),
+                    axios.get('http://localhost:3000/api/v1/manualjob')
                 ]);
                 setRawMaterials(rawRes.data.rawMaterials);
                 setMachines(machineRes.data.machines);
+                setManualJobs(manualRes.data.jobs);
             } catch (error) {
                 toast({ title: "Error fetching data", description: "Could not load data", variant: "destructive" });
             }
         }
         fetchData();
     }, [toast]);
+
+
+    function SortableItem({ id, stepName, index, onRemove }: any) {
+        const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id });
+
+        const style = {
+            transform: CSS.Transform.toString(transform),
+            transition,
+        };
+
+        return (
+            <li ref={setNodeRef} style={style} {...attributes} {...listeners} className="flex justify-between items-center p-2 border rounded">
+                <span>{stepName}</span>
+                <Button size="sm" variant="destructive" onClick={() => onRemove(index)}>Remove</Button>
+            </li>
+        );
+    }
+
+    const [totalWorkflowTime, setTotalWorkflowTime] = useState(0);
+
+    const handleRemoveWorkflowStep = (index: number) => {
+        setWorkflowSteps(prev => {
+            const updated = prev.filter((_, i) => i !== index).map((step, i) => ({ ...step, order: i + 1 }));
+            return updated;
+        });
+    };
+
+    const handleDragEnd = (event: any) => {
+        const { active, over } = event;
+        if (active.id !== over.id) {
+            setWorkflowSteps((prev) => {
+                const oldIndex = prev.findIndex(i => i.refId === active.id);
+                const newIndex = prev.findIndex(i => i.refId === over.id);
+                const newSteps = arrayMove(prev, oldIndex, newIndex).map((step, i) => ({ ...step, order: i + 1 }));
+                return newSteps;
+            });
+        }
+    };
+
+    useEffect(() => {
+        let totalTime = 0;
+        for (const step of workflowSteps) {
+            if (step.type === 'manual') {
+                const matched = formData.manualJobs?.find(j => j.jobId === step.refId);
+                if (matched) totalTime += matched.expectedTimePerUnit || 0;
+            }
+            if (step.type === 'machine') {
+                const matched = formData.machines?.find(m => m.machineId === step.refId || m === step.refId);
+                if (matched && matched.cycleTime) totalTime += matched.cycleTime;
+            }
+        }
+        setTotalWorkflowTime(totalTime);
+    }, [workflowSteps, formData.manualJobs, formData.machines]);
+
 
     const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof ProductForm) => {
         const { value, type } = e.target;
@@ -155,18 +234,50 @@ export function ProductDetailsInputForm() {
         setSelectedMachine('');
         setMachineCycleTime(0);
     };
-    
 
+
+    // Add manual job
+    const handleAddManualJob = () => {
+        if (!selectedManualJob) return;
+        setFormData((prev) => ({
+            ...prev,
+            manualJobs: [...(prev.manualJobs || []), {
+                jobId: selectedManualJob,
+                expectedTimePerUnit: manualTimePerUnit
+            }]
+        }));
+        setSelectedManualJob('');
+        setManualTimePerUnit(0);
+    };
+
+    // Add workflow
+    const handleAddToWorkflow = (type: 'machine' | 'manual', refId: string, stepName: string) => {
+        setWorkflowSteps(prev => [...prev, {
+            type,
+            refId,
+            stepName,
+            order: prev.length + 1
+        }]);
+    };
+
+
+
+    // Save with workflow
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         try {
-            await axios.post('http://localhost:3000/api/v1/product', formData);
+            const fullForm = {
+                ...formData,
+                productionWorkflow: workflowSteps
+            };
+            await axios.post('http://localhost:3000/api/v1/product', fullForm);
             toast({ title: "Product saved successfully", description: "Product data has been stored." });
             navigate('/');
         } catch (error) {
             toast({ title: "Error saving product", description: "Please try again.", variant: "destructive" });
         }
     };
+
 
     return (
         <div className="space-y-6 w-screen">
@@ -184,6 +295,9 @@ export function ProductDetailsInputForm() {
                         ))}
                         <TabsTrigger value="rawMaterials">Raw Materials</TabsTrigger>
                         <TabsTrigger value="production">Production</TabsTrigger>
+
+                        <TabsTrigger value="manualJobs">Manual Jobs</TabsTrigger>
+                        <TabsTrigger value="workflow">Production Workflow</TabsTrigger>
                     </TabsList>
 
                     {Object.entries(fieldGroups).map(([tabKey, fields]) => (
@@ -252,7 +366,7 @@ export function ProductDetailsInputForm() {
                         <Card>
                             <CardHeader><CardTitle>Production Details</CardTitle></CardHeader>
                             <CardContent className="space-y-4">
-                                
+
                                 {/* Display added machines */}
                                 {formData.machines && formData.machines.length > 0 && (
                                     <div className="mb-4 p-4 border rounded-lg">
@@ -295,6 +409,106 @@ export function ProductDetailsInputForm() {
                         </Card>
                     </TabsContent>
 
+
+                    <TabsContent value="manualJobs">
+                        <Card>
+                            <CardHeader><CardTitle>Assign Manual Jobs</CardTitle></CardHeader>
+                            <CardContent className="space-y-4">
+                                <Select onValueChange={setSelectedManualJob}>
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Choose a manual job" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {manualJobs.map(job => (
+                                            <SelectItem key={job._id} value={job._id}>{job.jobName}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <Label>Expected Time Per Unit (mins)</Label>
+                                <Input type="number" value={manualTimePerUnit} onChange={e => setManualTimePerUnit(Number(e.target.value))} />
+                                <Button type="button" onClick={handleAddManualJob}>Add Manual Job</Button>
+
+                                {/* Display added manual jobs */}
+                                {formData.manualJobs && formData.manualJobs.length > 0 && (
+                                    <div className="mt-4">
+                                        <h4 className="font-bold mb-2">Selected Manual Jobs:</h4>
+                                        <ul className="space-y-2">
+                                            {formData.manualJobs.map((job, index) => {
+                                                const jobDetails = manualJobs.find(j => j._id === job.jobId);
+                                                return (
+                                                    <li key={index} className="flex justify-between items-center p-2 border rounded">
+                                                        <span>{jobDetails ? jobDetails.jobName : 'Unknown Job'} - {job.expectedTimePerUnit} mins</span>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+
+                    <TabsContent value="workflow">
+                        <Card>
+                            <CardHeader><CardTitle>Product Workflow</CardTitle></CardHeader>
+                            <CardContent className="space-y-4">
+                                <Label>Add Machine to Workflow</Label>
+                                <Select onValueChange={(val) => {
+                                    const machine = machines.find(m => m.machineId === val);
+                                    if (machine) handleAddToWorkflow('machine', val, machine.machineName);
+                                }}>
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Select machine" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {formData.machines?.map(machineObj => {
+                                            const machine = machines.find(m => m.machineId === machineObj.machineId || m.machineId === machineObj);
+                                            return machine ? <SelectItem key={machine.machineId} value={machine.machineId}>{machine.machineName}</SelectItem> : null;
+                                        })}
+                                    </SelectContent>
+                                </Select>
+
+                                <Label>Add Manual Job to Workflow</Label>
+                                <Select onValueChange={(val) => {
+                                    const job = manualJobs.find(j => j._id === val);
+                                    if (job) handleAddToWorkflow('manual', val, job.jobName);
+                                }}>
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Select manual job" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {formData.manualJobs?.map(manualJob => {
+                                            const job = manualJobs.find(j => j._id === manualJob.jobId);
+                                            return job ? <SelectItem key={job._id} value={job._id}>{job.jobName}</SelectItem> : null;
+                                        })}
+                                    </SelectContent>
+                                </Select>
+
+                                {workflowSteps.length > 0 && (
+                                    <div className="mt-4">
+                                        <h4 className="font-bold mb-2">Workflow Steps (Drag to Reorder):</h4>
+                                        <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                                            <SortableContext items={workflowSteps.map(s => s.refId)} strategy={verticalListSortingStrategy}>
+                                                <ol className="space-y-2">
+                                                    {workflowSteps.map((step, idx) => (
+                                                        <SortableItem
+                                                            key={step.refId}
+                                                            id={step.refId}
+                                                            stepName={`${step.stepName} (${step.type})`}
+                                                            index={idx}
+                                                            onRemove={handleRemoveWorkflowStep}
+                                                        />
+                                                    ))}
+                                                </ol>
+                                            </SortableContext>
+                                        </DndContext>
+                                        <div className="mt-4 font-medium">Estimated Total Workflow Time: {totalWorkflowTime} mins</div>
+                                    </div>
+                                )}
+
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
 
                 </Tabs>
                 <CardFooter className="flex justify-between mt-6">

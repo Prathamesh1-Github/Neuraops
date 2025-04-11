@@ -121,7 +121,27 @@ const ProductSchema = new mongoose.Schema(
         cycleTime: {
             type: Number,
             required: true
-        }
+        },
+
+        manualJobs: [
+            {
+                jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'Manualjob', required: true },
+                expectedTimePerUnit: { type: Number },
+            }
+        ],
+
+        productionWorkflow: [
+            {
+                type: {
+                    type: String,
+                    enum: ['machine', 'manual'],
+                    required: true
+                },
+                refId: { type: String, required: true }, // machineId or manualJobId
+                stepName: { type: String },
+                order: { type: Number, required: true }
+            }
+        ]
     },
     { timestamps: true }
 );

@@ -27,6 +27,7 @@ const financeRouter = require('./routes/finance')
 const customerInsights = require('./routes/customerInsights')
 const financialRouter = require('./routes/financialRoutes')
 const getAllDashboardData = require('./routes/getAllDashboardData')
+const manualJobRouter = require('./routes/manualJob')
 
 app.use(express.json());
 
@@ -48,6 +49,7 @@ app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/productproduction", productProductionRouter);
 app.use("/api/v1/finance", financeRouter);
 app.use("/api/v1/financial", financialRouter);
+app.use("/api/v1/manualjob", manualJobRouter);
 app.use("/api/v1/", customerInsights);
 
 
