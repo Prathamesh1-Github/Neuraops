@@ -150,9 +150,9 @@ const getOrderById = async (req, res) => {
         res.status(StatusCodes.OK).json({ order });
     } catch (error) {
         console.error("Error fetching order by ID:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching order by ID", 
-            error: error.message 
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: "Error fetching order by ID",
+            error: error.message
         });
     }
 };
@@ -364,10 +364,10 @@ const bulkDeliverOrders = async (req, res) => {
             const tax = subtotal * 0.18; // Assuming 18% GST
             const totalAmount = subtotal + tax + deliveryCost;
 
-            const randomInvoiceNumber = `INV-${new Date().toISOString().slice(0,10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+            const randomInvoiceNumber = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
             await Invoice.create({
-                invoiceNumber: randomInvoiceNumber, 
+                invoiceNumber: randomInvoiceNumber,
                 order: order._id,
                 salesLedger: order.salesLedger,
                 customer: order.customerId,
@@ -455,9 +455,9 @@ const getOrdersByProductCurrentMonth = async (req, res) => {
         res.status(StatusCodes.OK).json({ orders });
     } catch (error) {
         console.error("Error fetching orders by product:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching orders by product", 
-            error: error.message 
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: "Error fetching orders by product",
+            error: error.message
         });
     }
 };
@@ -529,9 +529,9 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
         res.status(StatusCodes.OK).json({ orders });
     } catch (error) {
         console.error("Error fetching orders by customer:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching orders by customer", 
-            error: error.message 
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: "Error fetching orders by customer",
+            error: error.message
         });
     }
 };
@@ -542,35 +542,35 @@ const getOrdersByCustomerCurrentMonth = async (req, res) => {
 async function getOrderStatusMetrics(req, res) {
     try {
         const pipeline = [
-        { $group: { _id: '$status', count: { $sum: 1 }, orders: { $push: '$$ROOT' } } }
+            { $group: { _id: '$status', count: { $sum: 1 }, orders: { $push: '$$ROOT' } } }
         ];
         const ordersByStatus = await Order.aggregate(pipeline);
-        
+
         const inProgressOrders = ordersByStatus.find(status => status._id === 'In Progress');
         let avgProcessingTime = 0;
-        
+
         if (inProgressOrders && inProgressOrders.orders.length > 0) {
-        const processingTimes = inProgressOrders.orders.map(order => {
-            const orderDate = new Date(order.orderDate);
-            return (new Date() - orderDate) / (1000 * 60 * 60 * 24);
-        });
-        avgProcessingTime = processingTimes.reduce((acc, time) => acc + time, 0) / processingTimes.length;
+            const processingTimes = inProgressOrders.orders.map(order => {
+                const orderDate = new Date(order.orderDate);
+                return (new Date() - orderDate) / (1000 * 60 * 60 * 24);
+            });
+            avgProcessingTime = processingTimes.reduce((acc, time) => acc + time, 0) / processingTimes.length;
         }
-        
+
         const yesterday = new Date();
         yesterday.setDate(yesterday.getDate() - 1);
-        
+
         const yesterdayCount = await Order.countDocuments({
-        orderDate: { 
-            $gte: new Date(yesterday.setHours(0,0,0,0)),
-            $lt: new Date(yesterday.setHours(23,59,59,999))
-        }
+            orderDate: {
+                $gte: new Date(yesterday.setHours(0, 0, 0, 0)),
+                $lt: new Date(yesterday.setHours(23, 59, 59, 999))
+            }
         });
 
         const todayCount = await Order.countDocuments({
-        orderDate: { 
-            $gte: new Date(new Date().setHours(0,0,0,0))
-        }
+            orderDate: {
+                $gte: new Date(new Date().setHours(0, 0, 0, 0))
+            }
         });
 
         const percentageChange = yesterdayCount ? ((todayCount - yesterdayCount) / yesterdayCount) * 100 : 0;
@@ -690,33 +690,33 @@ async function getCustomerInsights(req, res) {
         // Get active customers in the last 30 days
         const activeCustomers = await Order.aggregate([
             { $match: { orderDate: { $gte: thirtyDaysAgo } } },
-            { 
-                $group: { 
-                    _id: '$customerId', 
-                    totalOrders: { $sum: 1 }, 
-                    totalQuantity: { $sum: '$quantityOrdered' } 
-                } 
+            {
+                $group: {
+                    _id: '$customerId',
+                    totalOrders: { $sum: 1 },
+                    totalQuantity: { $sum: '$quantityOrdered' }
+                }
             }
         ]);
 
         // Get top 3 customers based on total quantity ordered
         const topCustomers = await Order.aggregate([
-            { 
-                $lookup: { 
+            {
+                $lookup: {
                     from: 'businesscustomers', // Ensure correct collection name
-                    localField: 'customerId', 
-                    foreignField: '_id', 
-                    as: 'customer' 
-                } 
+                    localField: 'customerId',
+                    foreignField: '_id',
+                    as: 'customer'
+                }
             },
             { $unwind: '$customer' },
-            { 
-                $group: { 
-                    _id: '$customerId', 
+            {
+                $group: {
+                    _id: '$customerId',
                     customerName: { $first: '$customer.customerName' },
-                    totalOrders: { $sum: 1 }, 
-                    totalQuantity: { $sum: '$quantityOrdered' } 
-                } 
+                    totalOrders: { $sum: 1 },
+                    totalQuantity: { $sum: '$quantityOrdered' }
+                }
             },
             { $sort: { totalQuantity: -1 } },
             { $limit: 3 }
@@ -724,30 +724,30 @@ async function getCustomerInsights(req, res) {
 
         // Calculate avgOrderQuantity and avgOrderValue
         const orderValues = await Order.aggregate([
-            { 
-                $lookup: { 
+            {
+                $lookup: {
                     from: 'products', // Ensure correct collection name
-                    localField: 'productId', 
-                    foreignField: '_id', 
-                    as: 'product' 
-                } 
+                    localField: 'productId',
+                    foreignField: '_id',
+                    as: 'product'
+                }
             },
             { $unwind: '$product' },
-            { 
-                $group: { 
-                    _id: null, 
+            {
+                $group: {
+                    _id: null,
                     avgOrderQuantity: { $avg: '$quantityOrdered' },
-                    avgOrderValue: { $avg: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } }, 
-                    totalOrders: { $sum: 1 } 
-                } 
+                    avgOrderValue: { $avg: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } },
+                    totalOrders: { $sum: 1 }
+                }
             }
         ]);
 
-        res.json({ 
-            activeCustomers: activeCustomers.length, 
-            avgOrderQuantity: orderValues[0]?.avgOrderQuantity || 0, 
-            avgOrderValue: orderValues[0]?.avgOrderValue || 0, 
-            topCustomers 
+        res.json({
+            activeCustomers: activeCustomers.length,
+            avgOrderQuantity: orderValues[0]?.avgOrderQuantity || 0,
+            avgOrderValue: orderValues[0]?.avgOrderValue || 0,
+            topCustomers
         });
 
     } catch (error) {
@@ -773,22 +773,22 @@ async function getCustomerInsights(req, res) {
 async function getSalesPipeline(req, res) {
     try {
         const pipelineMetrics = await Order.aggregate([
-            { 
-                $lookup: { 
+            {
+                $lookup: {
                     from: 'products', // Ensure correct collection name
-                    localField: 'productId', 
-                    foreignField: '_id', 
-                    as: 'product' 
-                } 
+                    localField: 'productId',
+                    foreignField: '_id',
+                    as: 'product'
+                }
             },
             { $unwind: '$product' },
-            { 
-                $group: { 
-                    _id: '$status', 
-                    count: { $sum: 1 }, 
+            {
+                $group: {
+                    _id: '$status',
+                    count: { $sum: 1 },
                     totalQuantity: { $sum: '$quantityOrdered' },
                     totalValue: { $sum: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } } // Dynamic Calculation
-                } 
+                }
             }
         ]);
 
@@ -800,6 +800,33 @@ async function getSalesPipeline(req, res) {
         res.status(500).json({ error: error.message });
     }
 }
+
+
+const updateOrder = async (req, res) => {
+    try {
+        const updated = await Order.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!updated) return res.status(404).json({ message: "Order not found" });
+        res.status(200).json({ message: "Order updated", order: updated });
+    } catch (err) {
+        res.status(500).json({ message: "Failed to update order", error: err.message });
+    }
+};
+
+const cancelOrder = async (req, res) => {
+    console.log('called')
+    try {
+        const order = await Order.findById(req.params.id);
+        if (!order) return res.status(404).json({ message: "Order not found" });
+
+        order.status = "Fully Cancelled";
+        await order.save();
+
+        res.status(200).json({ message: "Order cancelled", order });
+    } catch (err) {
+        res.status(500).json({ message: "Failed to cancel order", error: err.message });
+    }
+};
+
 
 
 module.exports = {
@@ -816,5 +843,7 @@ module.exports = {
     getCustomerInsights,
     getSalesPipeline,
     getOrderById,
-    getInProgressOrderMetrics
+    getInProgressOrderMetrics,
+    updateOrder,
+    cancelOrder
 };

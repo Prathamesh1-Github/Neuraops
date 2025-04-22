@@ -72,6 +72,21 @@ function ERPStyleLinkGrid() {
                 { name: "Ledger Management", path: "/ledgermanagement" },
             ],
         },
+        {
+            title: "Production Outputs", // ✅ NEW SECTION
+            links: [
+                { name: "Production Overview", path: "/production-overview" },
+                { name: "Machine Performance", path: "/machine-performance" },
+                { name: "Manual Operations", path: "/manual-operations" },
+                { name: "Defect Analysis", path: "/defect-analysis" },
+                { name: "OEE Analysis", path: "/oee-analysis" },
+                { name: "Production Costing", path: "/production-costing" },
+                { name: "Shift Productivity", path: "/shift-productivity" },
+                { name: "Maintenance Log", path: "/maintenance-log" },
+                { name: "Inventory Consumption", path: "/inventory-consumption" },
+                { name: "Order Dispatch", path: "/order-dispatch" },
+            ],
+        },
 
     ];
 

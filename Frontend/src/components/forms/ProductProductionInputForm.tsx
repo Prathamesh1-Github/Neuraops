@@ -35,6 +35,7 @@ type ProductionFormValues = z.infer<typeof productionFormSchema>;
 interface ProductData {
     _id: string;
     productName: string;
+    uom: string;
 }
 
 interface FormData {
@@ -203,7 +204,7 @@ export function ProductProductionInputForm() {
                                             <div key={key} className="space-y-2">
                                                 <Label className="flex items-center gap-2">
                                                     <Icon className="h-4 w-4" />
-                                                    {label}
+                                                    {label} ({product.uom})
                                                 </Label>
                                                 <Input
                                                     type="number"

@@ -1,216 +1,585 @@
-import { useState, useEffect, ChangeEvent, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
-import { useToast } from '@/hooks/use-toast';
-import { ArrowLeft, Save } from 'lucide-react';
+import { useState, ChangeEvent, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import axios from "axios";
+import { z } from "zod";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
+import { 
+    ArrowLeft, 
+    Save,
+    Package,
+    Building2,
+    Wrench,
+    Scale,
+    DollarSign,
+    AlertCircle,
+    ClipboardList,
+    Users,
+    Shield,
+    Boxes,
+    Timer,
+    FileText,
+    ArrowRight,
+    Plus,
+    X,
+    Loader2
+} from "lucide-react";
+
+const manualJobSchema = z.object({
+    jobName: z.string().min(1, "Job name is required"),
+    department: z.string().min(1, "Department is required"),
+    jobType: z.enum(['Process', 'Quality Check', 'Packaging', 'Other']),
+    manualJobCategory: z.enum(['Assembly', 'Finishing', 'Surface Treatment', 'QC', 'Packaging', 'Logistics', 'Other']),
+    jobDescription: z.string().optional(),
+    inputType: z.enum(['Unit', 'Weight', 'Length', 'Area']),
+    inputPerUnit: z.number().min(0, "Input per unit must be positive"),
+    inputUnitOfMeasure: z.string().min(1, "Input unit of measure is required"),
+    requiresRawMaterials: z.boolean(),
+    rawMaterials: z.array(z.object({
+        rawMaterialId: z.string(),
+        rawMaterialName: z.string()
+    })),
+    scrapReasonSamples: z.array(z.string()),
+    toolRequirement: z.array(z.string()),
+    jobLinkedToMachineJob: z.boolean(),
+    qualityCheckParameters: z.array(z.string()),
+    costType: z.enum(['Fixed', 'Per Unit', 'Hourly']),
+    costPerUnit: z.number().optional(),
+    hourlyCostRate: z.number().optional(),
+    fixedCostPerDay: z.number().optional(),
+    jobOutputName: z.string().min(1, "Job output name is required"),
+    estimatedDuration: z.number().min(0, "Estimated duration must be positive"),
+    minimumWorkersRequired: z.number().min(1, "Minimum workers required must be at least 1"),
+    qualityCheckFrequency: z.enum(['Per Unit', 'Per Batch', 'Per Shift', 'Daily']),
+});
+
+type ManualJobForm = z.infer<typeof manualJobSchema>;
+type ValidationError = { [key: string]: string[] };
 
 interface RawMaterial {
     _id: string;
     rawMaterialName: string;
     rawMaterialCode: string;
+    category: string;
+    preferredSuppliers: string[];
+    supplierPartNumber: string;
+    purchaseUOM: string;
+    leadTime: number;
+    minimumOrderQuantity: number;
+    pricePerUnit: number;
+    lastPurchasePrice: number;
+    stockLocation: string;
+    currentStockLevel: number;
+    reorderPoint: number;
+    safetyStockLevel: number;
+    shelfLife: string | null;
+    storageConditions: string;
+    qualityStandards: string[];
+    testingRequirements: boolean;
+    msds: string;
+    createdAt: string;
+    updatedAt: string;
+    __v: number;
 }
 
-interface RawMaterialInput {
-    rawMaterialId: string;
-    rawMaterialName: string;
-}
-
-interface ManualJobForm {
-    jobName: string;
-    department: string;
-    jobType: 'Process' | 'Quality Check' | 'Packaging' | 'Other';
-    jobDescription: string;
-    expectedTimePerUnit: number;
-    rawMaterials: RawMaterialInput[];
-    toolRequirement: string[];
-    costType: 'Fixed' | 'Per Unit' | 'Hourly';
-}
+const fieldGroups = {
+    basicInfo: [
+        { label: "Job Name", key: "jobName", type: "text", icon: Package },
+        { label: "Department", key: "department", type: "text", icon: Building2 },
+        { label: "Job Type", key: "jobType", type: "select", icon: ClipboardList, options: ['Process', 'Quality Check', 'Packaging', 'Other'] },
+        { label: "Job Category", key: "manualJobCategory", type: "select", icon: Wrench, options: ['Assembly', 'Finishing', 'Surface Treatment', 'QC', 'Packaging', 'Logistics', 'Other'] },
+        { label: "Job Description", key: "jobDescription", type: "textarea", icon: FileText },
+    ],
+    resourceRequirements: [
+        { label: "Estimated Duration (minutes)", key: "estimatedDuration", type: "number", icon: Timer },
+        { label: "Minimum Workers Required", key: "minimumWorkersRequired", type: "number", icon: Users },
+        { label: "Tool Requirements", key: "toolRequirement", type: "multiselect", icon: Wrench },
+    ],
+    qualityControl: [
+        { label: "Quality Check Parameters", key: "qualityCheckParameters", type: "multiselect", icon: Shield },
+        { label: "Quality Check Frequency", key: "qualityCheckFrequency", type: "select", icon: Shield, options: ['Per Unit', 'Per Batch', 'Per Shift', 'Daily'] },
+    ],
+    costing: [
+        { label: "Cost Type", key: "costType", type: "select", icon: DollarSign, options: ['Fixed', 'Per Unit', 'Hourly'] },
+    ],
+    output: [
+        { label: "Job Output Name", key: "jobOutputName", type: "text", icon: Package },
+    ]
+};
 
 export function ManualJobInputForm() {
     const navigate = useNavigate();
     const { toast } = useToast();
-
+    const [errors, setErrors] = useState<ValidationError>({});
+    const [activeTab, setActiveTab] = useState("basicInfo");
+    const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
+    const [loadingRawMaterials, setLoadingRawMaterials] = useState(false);
     const [formData, setFormData] = useState<ManualJobForm>({
-        jobName: '',
-        department: '',
-        jobType: 'Process',
-        jobDescription: '',
-        expectedTimePerUnit: 0,
+        jobName: "",
+        department: "",
+        jobType: "Process",
+        manualJobCategory: "Assembly",
+        jobDescription: "",
+        inputType: "Unit",
+        inputPerUnit: 0,
+        inputUnitOfMeasure: "",
+        requiresRawMaterials: false,
         rawMaterials: [],
+        scrapReasonSamples: [],
         toolRequirement: [],
-        costType: 'Fixed',
+        jobLinkedToMachineJob: false,
+        qualityCheckParameters: [],
+        costType: "Fixed",
+        costPerUnit: 0,
+        hourlyCostRate: 0,
+        fixedCostPerDay: 0,
+        jobOutputName: "",
+        estimatedDuration: 0,
+        minimumWorkersRequired: 1,
+        qualityCheckFrequency: "Per Batch"
     });
 
-    const [rawMaterialsList, setRawMaterialsList] = useState<RawMaterial[]>([]);
-    const [selectedRawMaterialId, setSelectedRawMaterialId] = useState('');
-    const [tool, setTool] = useState('');
-
     useEffect(() => {
-        axios.get('http://localhost:3000/api/v1/rawmaterial')
-            .then(res => setRawMaterialsList(res.data.rawMaterials))
-            .catch(() => {
-                toast({ title: 'Error loading raw materials', variant: 'destructive' });
-            });
+        const fetchRawMaterials = async () => {
+            try {
+                setLoadingRawMaterials(true);
+                const response = await axios.get("http://localhost:3000/api/v1/rawmaterial");
+                setRawMaterials(response.data.rawMaterials || []);
+            } catch (error) {
+                console.error("Error fetching raw materials:", error);
+                toast({
+                    title: "Error",
+                    description: "Failed to fetch raw materials. Please try again.",
+                    variant: "destructive",
+                });
+            } finally {
+                setLoadingRawMaterials(false);
+            }
+        };
+
+        fetchRawMaterials();
     }, [toast]);
 
-    const handleInputChange = (
-        e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-        key: keyof ManualJobForm
-    ) => {
+    const validateField = (field: keyof ManualJobForm, value: any) => {
+        try {
+            const schema = manualJobSchema.shape[field];
+            schema.parse(value);
+            setErrors(prev => {
+                const newErrors = { ...prev };
+                delete newErrors[field];
+                return newErrors;
+            });
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                setErrors(prev => ({
+                    ...prev,
+                    [field]: error.errors.map(e => e.message)
+                }));
+            }
+        }
+    };
+
+    const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof ManualJobForm) => {
         const { value, type } = e.target;
-        setFormData((prev) => ({
+        const updatedValue = type === "number" ? Number(value) : value;
+        setFormData(prev => ({ ...prev, [key]: updatedValue }));
+        validateField(key, updatedValue);
+    };
+
+    const handleCheckboxChange = (checked: boolean) => {
+        setFormData(prev => ({ 
             ...prev,
-            [key]: type === 'number' ? Number(value) : value,
+            requiresRawMaterials: checked,
+            // Clear raw materials if unchecked
+            rawMaterials: checked ? prev.rawMaterials : []
         }));
     };
 
-    const handleAddRawMaterial = () => {
-        const selected = rawMaterialsList.find(mat => mat._id === selectedRawMaterialId);
-        if (selected && !formData.rawMaterials.some(rm => rm.rawMaterialId === selected._id)) {
+    const addRawMaterial = (materialId: string) => {
+        const material = rawMaterials.find(m => m._id === materialId);
+        if (material && !formData.rawMaterials.some(rm => rm.rawMaterialId === materialId)) {
+            console.log("Adding raw material:", material);
             setFormData(prev => ({
                 ...prev,
-                rawMaterials: [...prev.rawMaterials, {
-                    rawMaterialId: selected._id,
-                    rawMaterialName: selected.rawMaterialName
-                }]
+                rawMaterials: [
+                    ...prev.rawMaterials,
+                    {
+                        rawMaterialId: material._id,
+                        rawMaterialName: material.rawMaterialName
+                    }
+                ]
             }));
-            setSelectedRawMaterialId('');
         }
     };
 
-    const handleAddTool = () => {
-        if (tool) {
-            setFormData((prev) => ({
+    const removeRawMaterial = (materialId: string) => {
+        setFormData(prev => ({
                 ...prev,
-                toolRequirement: [...prev.toolRequirement, tool]
+            rawMaterials: prev.rawMaterials.filter(rm => rm.rawMaterialId !== materialId)
             }));
-            setTool('');
-        }
     };
 
-    const handleSubmit = async (e: FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
-            await axios.post('http://localhost:3000/api/v1/manualjob', formData);
-            toast({ title: 'Manual Job Saved', description: 'Job data has been stored.' });
-            navigate('/');
+            // Validate the entire form before submission
+            const validationResult = manualJobSchema.safeParse(formData);
+            if (!validationResult.success) {
+                const newErrors: ValidationError = {};
+                validationResult.error.errors.forEach(error => {
+                    const path = error.path[0] as string;
+                    if (!newErrors[path]) {
+                        newErrors[path] = [];
+                    }
+                    newErrors[path].push(error.message);
+                });
+                setErrors(newErrors);
+                toast({
+                    title: "Validation Error",
+                    description: "Please fix the errors in the form",
+                    variant: "destructive",
+                });
+                return;
+            }
+
+            // Make API call to create manual job
+            const response = await axios.post("http://localhost:3000/api/v1/manualjob", formData);
+            
+            if (response.status === 201 || response.status === 200) {
+                toast({
+                    title: "Success",
+                    description: "Manual job created successfully",
+                });
+                navigate("/manual-jobs");
+            } else {
+                throw new Error("Failed to create manual job");
+            }
         } catch (error) {
-            toast({ title: 'Error saving job', description: 'Please try again.', variant: 'destructive' });
+            console.error("Error creating manual job:", error);
+            toast({
+                title: "Error",
+                description: "Failed to create manual job. Please try again.",
+                variant: "destructive",
+            });
+        }
+    };
+
+    const renderError = (field: keyof ManualJobForm) => {
+        if (errors[field]) {
+            return (
+                <div className="text-destructive text-sm mt-1 flex items-center gap-1">
+                    <AlertCircle className="h-4 w-4" />
+                    {errors[field][0]}
+                </div>
+            );
+        }
+        return null;
+    };
+
+    const renderField = ({ label, key, type, icon: Icon, options }: any) => {
+        const error = errors[key as keyof ManualJobForm];
+
+        if (type === "select") {
+            return (
+                <div key={key} className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                        <Icon className="h-4 w-4 text-primary" />
+                        {label}
+                    </Label>
+                    <select
+                        value={formData[key as keyof ManualJobForm] as string}
+                        onChange={(e) => handleInputChange(e as any, key as keyof ManualJobForm)}
+                        className={`w-full p-2 border rounded-md ${error ? "border-destructive" : ""}`}
+                    >
+                        {options.map((option: string) => (
+                            <option key={option} value={option}>
+                                {option}
+                            </option>
+                        ))}
+                    </select>
+                    {renderError(key as keyof ManualJobForm)}
+                </div>
+            );
+        }
+
+        if (type === "multiselect") {
+            return (
+                <div key={key} className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                        <Icon className="h-4 w-4 text-primary" />
+                        {label}
+                    </Label>
+                    <Input
+                        type="text"
+                        placeholder="Enter values (comma-separated)"
+                        value={Array.isArray(formData[key as keyof ManualJobForm]) 
+                            ? (formData[key as keyof ManualJobForm] as string[]).join(", ")
+                            : ""}
+                        onChange={(e) => {
+                            const values = e.target.value.split(",").map(v => v.trim()).filter(Boolean);
+                            setFormData(prev => ({ ...prev, [key]: values }));
+                            validateField(key as keyof ManualJobForm, values);
+                        }}
+                        className={error ? "border-destructive" : ""}
+                    />
+                    {renderError(key as keyof ManualJobForm)}
+                </div>
+            );
+        }
+
+        if (type === "textarea") {
+            return (
+                <div key={key} className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                        <Icon className="h-4 w-4 text-primary" />
+                        {label}
+                    </Label>
+                    <textarea
+                        value={formData[key as keyof ManualJobForm] as string}
+                        onChange={(e) => handleInputChange(e as any, key as keyof ManualJobForm)}
+                        className={`w-full p-2 border rounded-md min-h-[100px] ${error ? "border-destructive" : ""}`}
+                        placeholder={`Enter ${label.toLowerCase()}...`}
+                    />
+                    {renderError(key as keyof ManualJobForm)}
+                </div>
+            );
+        }
+
+        return (
+            <div key={key} className="space-y-2">
+                <Label className="flex items-center gap-2">
+                    <Icon className="h-4 w-4 text-primary" />
+                    {label}
+                </Label>
+                <Input
+                    type={type}
+                    value={formData[key as keyof ManualJobForm] as string | number}
+                    onChange={(e) => handleInputChange(e, key as keyof ManualJobForm)}
+                    className={error ? "border-destructive" : ""}
+                />
+                {renderError(key as keyof ManualJobForm)}
+            </div>
+        );
+    };
+
+    const renderCostFields = () => {
+        const costType = formData.costType;
+        
+        return (
+            <div className="space-y-4">
+                {costType === "Per Unit" && (
+                    <div className="space-y-2">
+                        <Label className="flex items-center gap-2">
+                            <DollarSign className="h-4 w-4 text-primary" />
+                            Cost Per Unit
+                        </Label>
+                        <Input
+                            type="number"
+                            value={formData.costPerUnit}
+                            onChange={(e) => handleInputChange(e, "costPerUnit")}
+                            className={errors.costPerUnit ? "border-destructive" : ""}
+                        />
+                        {renderError("costPerUnit")}
+                    </div>
+                )}
+                
+                {costType === "Hourly" && (
+                    <div className="space-y-2">
+                        <Label className="flex items-center gap-2">
+                            <DollarSign className="h-4 w-4 text-primary" />
+                            Hourly Cost Rate
+                        </Label>
+                        <Input
+                            type="number"
+                            value={formData.hourlyCostRate}
+                            onChange={(e) => handleInputChange(e, "hourlyCostRate")}
+                            className={errors.hourlyCostRate ? "border-destructive" : ""}
+                        />
+                        {renderError("hourlyCostRate")}
+                    </div>
+                )}
+                
+                {costType === "Fixed" && (
+                    <div className="space-y-2">
+                        <Label className="flex items-center gap-2">
+                            <DollarSign className="h-4 w-4 text-primary" />
+                            Fixed Cost Per Day
+                        </Label>
+                        <Input
+                            type="number"
+                            value={formData.fixedCostPerDay}
+                            onChange={(e) => handleInputChange(e, "fixedCostPerDay")}
+                            className={errors.fixedCostPerDay ? "border-destructive" : ""}
+                        />
+                        {renderError("fixedCostPerDay")}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const renderRawMaterialsSection = () => {
+        return (
+            <div className="space-y-4 mt-6">
+                <div className="flex items-center space-x-2">
+                    <Checkbox 
+                        id="requiresRawMaterials" 
+                        checked={formData.requiresRawMaterials}
+                        onCheckedChange={handleCheckboxChange}
+                    />
+                    <Label htmlFor="requiresRawMaterials" className="text-sm font-medium">
+                        This job requires raw materials
+                    </Label>
+                </div>
+
+                {formData.requiresRawMaterials && (
+                    <div className="space-y-4 mt-4">
+                        <div className="flex items-center justify-between">
+                            <h3 className="font-medium">Selected Raw Materials</h3>
+                            <div className="relative">
+                                <select
+                                    className="w-full p-2 border rounded-md"
+                                    onChange={(e) => addRawMaterial(e.target.value)}
+                                    value=""
+                                >
+                                    <option value="" disabled>Add a raw material...</option>
+                                    {rawMaterials
+                                        .filter(m => !formData.rawMaterials.some(rm => rm.rawMaterialId === m._id))
+                                        .map(material => (
+                                            <option key={material._id} value={material._id}>
+                                                {material.rawMaterialName} ({material.purchaseUOM})
+                                            </option>
+                                        ))
+                                    }
+                                </select>
+                            </div>
+                        </div>
+
+                        {loadingRawMaterials ? (
+                            <div className="flex justify-center py-4">
+                                <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
+                            </div>
+                        ) : formData.rawMaterials.length > 0 ? (
+                            <div className="border rounded-md overflow-hidden">
+                                <table className="w-full">
+                                    <thead className="bg-muted">
+                                        <tr>
+                                            <th className="px-4 py-2 text-left font-medium">Material Name</th>
+                                            <th className="px-4 py-2 text-right font-medium w-[100px]">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {formData.rawMaterials.map(material => (
+                                            <tr key={material.rawMaterialId} className="border-t">
+                                                <td className="px-4 py-2">{material.rawMaterialName}</td>
+                                                <td className="px-4 py-2 text-right">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        onClick={() => removeRawMaterial(material.rawMaterialId)}
+                                                    >
+                                                        <X className="h-4 w-4" />
+                                                    </Button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="text-center py-4 text-muted-foreground">
+                                No raw materials selected. Use the dropdown above to add materials.
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const tabNames = Object.keys(fieldGroups);
+    const currentTabIndex = tabNames.indexOf(activeTab);
+    const isLastTab = currentTabIndex === tabNames.length - 1;
+
+    const handleNextTab = () => {
+        if (currentTabIndex < tabNames.length - 1) {
+            setActiveTab(tabNames[currentTabIndex + 1]);
         }
     };
 
     return (
-        <div className="space-y-6 w-screen">
-            <div className="flex items-center justify-between">
-                <h1 className="text-3xl font-bold">Manual Job Entry</h1>
-                <Button variant="outline" onClick={() => navigate('/')}>
-                    <ArrowLeft className="mr-2 h-4 w-4" /> Back
+        <div className="space-y-6 w-screen p-6 mx-auto">
+            <div className="flex items-center justify-between bg-background p-4 rounded-lg shadow-sm">
+                <div className="flex items-center gap-2">
+                    <Package className="h-8 w-8 text-primary" />
+                    <h1 className="text-3xl font-bold">Create Manual Job</h1>
+                </div>
+                <Button variant="outline" onClick={() => navigate("/")}>
+                    <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
                 </Button>
             </div>
-            <form onSubmit={handleSubmit}>
-                <Tabs defaultValue="jobInfo" className="space-y-4">
-                    <TabsList className="grid w-full grid-cols-2">
-                        <TabsTrigger value="jobInfo">Job Information</TabsTrigger>
-                        <TabsTrigger value="materialsTools">Materials & Tools</TabsTrigger>
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+                <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+                    <TabsList className="grid grid-cols-3 md:grid-cols-6 mb-6">
+                        {tabNames.map((tabName) => (
+                            <TabsTrigger 
+                                key={tabName} 
+                                value={tabName}
+                                className="capitalize"
+                            >
+                                {tabName.replace(/([A-Z])/g, ' $1').trim()}
+                            </TabsTrigger>
+                        ))}
                     </TabsList>
 
-                    <TabsContent value="jobInfo">
+                    {tabNames.map((tabName) => (
+                        <TabsContent key={tabName} value={tabName}>
                         <Card>
-                            <CardHeader><CardTitle>Job Information</CardTitle></CardHeader>
-                            <CardContent className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Label>Job Name</Label>
-                                    <Input value={formData.jobName} onChange={(e) => handleInputChange(e, 'jobName')} />
-                                </div>
-                                <div>
-                                    <Label>Department</Label>
-                                    <Input value={formData.department} onChange={(e) => handleInputChange(e, 'department')} />
-                                </div>
-                                <div>
-                                    <Label>Job Type</Label>
-                                    <select value={formData.jobType} onChange={(e) => handleInputChange(e, 'jobType')} className="w-full border p-2 rounded-md">
-                                        <option value="Process">Process</option>
-                                        <option value="Quality Check">Quality Check</option>
-                                        <option value="Packaging">Packaging</option>
-                                        <option value="Other">Other</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <Label>Expected Time Per Unit (mins)</Label>
-                                    <Input type="number" value={formData.expectedTimePerUnit} onChange={(e) => handleInputChange(e, 'expectedTimePerUnit')} />
-                                </div>
-                                <div className="col-span-2">
-                                    <Label>Job Description</Label>
-                                    <Input value={formData.jobDescription} onChange={(e) => handleInputChange(e, 'jobDescription')} />
-                                </div>
-                                <div>
-                                    <Label>Cost Type</Label>
-                                    <select value={formData.costType} onChange={(e) => handleInputChange(e, 'costType')} className="w-full border p-2 rounded-md">
-                                        <option value="Fixed">Fixed</option>
-                                        <option value="Per Unit">Per Unit</option>
-                                        <option value="Hourly">Hourly</option>
-                                    </select>
-                                </div>
-                            </CardContent>
+                                <CardHeader>
+                                    <CardTitle className="capitalize">{tabName.replace(/([A-Z])/g, ' $1').trim()}</CardTitle>
+                                </CardHeader>
+                                <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
+                                    {fieldGroups[tabName as keyof typeof fieldGroups].map((field) => renderField(field))}
+                                    
+                                    {tabName === "costing" && renderCostFields()}
+                                    
+                                    {tabName === "inputDetails" && renderRawMaterialsSection()}
+                                </CardContent>
+                                <CardFooter className="flex justify-end gap-4 p-6">
+                                    {isLastTab ? (
+                                        <Button type="submit" className="flex items-center gap-2">
+                                            <Save className="h-4 w-4" />
+                                            Save Manual Job
+                                        </Button>
+                                    ) : (
+                                        <Button 
+                                            type="button" 
+                                            onClick={handleNextTab}
+                                            className="flex items-center gap-2"
+                                        >
+                                            Next
+                                            <ArrowRight className="h-4 w-4" />
+                                        </Button>
+                                    )}
+                                </CardFooter>
                         </Card>
                     </TabsContent>
-
-                    <TabsContent value="materialsTools">
-                        <Card>
-                            <CardHeader><CardTitle>Raw Materials & Tools</CardTitle></CardHeader>
-                            <CardContent className="space-y-4">
-                                <Label>Select Raw Material</Label>
-                                <Select onValueChange={setSelectedRawMaterialId}>
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue placeholder="Choose a raw material" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {rawMaterialsList.map(mat => (
-                                            <SelectItem key={mat._id} value={mat._id}>
-                                                {mat.rawMaterialName} ({mat.rawMaterialCode})
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-
-                                <Button type="button" onClick={handleAddRawMaterial}>Add Raw Material</Button>
-
-                                {formData.rawMaterials.length > 0 && (
-                                    <ul className="list-disc list-inside mt-2">
-                                        {formData.rawMaterials.map((mat, idx) => (
-                                            <li key={idx}>{mat.rawMaterialName}</li>
-                                        ))}
-                                    </ul>
-                                )}
-
-                                <div className="pt-4">
-                                    <Label>Tool Requirement</Label>
-                                    <Input value={tool} onChange={(e) => setTool(e.target.value)} />
-                                    <Button type="button" onClick={handleAddTool} className="mt-2">Add Tool</Button>
-                                </div>
-
-                                {formData.toolRequirement.length > 0 && (
-                                    <ul className="list-disc list-inside mt-2">
-                                        {formData.toolRequirement.map((toolName, idx) => (
-                                            <li key={idx}>{toolName}</li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
+                    ))}
                 </Tabs>
-
-                <CardFooter className="flex justify-between mt-6">
-                    <Button variant="outline" onClick={() => navigate('/')}>Cancel</Button>
-                    <Button type="submit"> <Save className="mr-2 h-4 w-4" /> Save Job </Button>
-                </CardFooter>
             </form>
         </div>
     );

@@ -20,6 +20,12 @@ const ProductSchema = new mongoose.Schema(
             required: true,
             unique: true
         },
+        uom: {
+            type: String,
+            required: true,
+            enum: ['kg', 'g', 'L', 'ml', 'pieces', 'meters', 'packs', 'units', 'dozen', 'tons'], // Add more as needed
+            default: 'pieces'
+        },
         productVariant: {
             type: String
         },
@@ -106,6 +112,19 @@ const ProductSchema = new mongoose.Schema(
                 }
             }
         ],
+        semiFinishedComponents: [
+            {
+                productId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'SemiFinishedProduct', // self-reference
+                    required: true
+                },
+                quantity: {
+                    type: Number,
+                    required: true
+                }
+            }
+        ],
         machines: [
             {
                 machineId: {
@@ -115,6 +134,9 @@ const ProductSchema = new mongoose.Schema(
                 cycleTime: {
                     type: Number,
                     required: true
+                },
+                productsproducedinonecycletime: {
+                    type: Number
                 }
             }
         ],
@@ -125,23 +147,23 @@ const ProductSchema = new mongoose.Schema(
 
         manualJobs: [
             {
-                jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'Manualjob', required: true },
+                jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'ManualJob', required: true },
                 expectedTimePerUnit: { type: Number },
             }
         ],
 
-        productionWorkflow: [
-            {
-                type: {
-                    type: String,
-                    enum: ['machine', 'manual'],
-                    required: true
-                },
-                refId: { type: String, required: true }, // machineId or manualJobId
-                stepName: { type: String },
-                order: { type: Number, required: true }
-            }
-        ]
+        // productionWorkflow: [
+        //     {
+        //         type: {
+        //             type: String,
+        //             enum: ['machine', 'manual'],
+        //             required: true
+        //         },
+        //         refId: { type: String, required: true }, // machineId or manualJobId
+        //         stepName: { type: String },
+        //         order: { type: Number, required: true }
+        //     }
+        // ]
     },
     { timestamps: true }
 );

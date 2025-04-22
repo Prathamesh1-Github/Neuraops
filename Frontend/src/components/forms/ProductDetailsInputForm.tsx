@@ -10,20 +10,12 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { ArrowLeft, Save } from 'lucide-react';
 
-import { DndContext, closestCenter } from '@dnd-kit/core';
-import {
-    arrayMove,
-    SortableContext,
-    useSortable,
-    verticalListSortingStrategy
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-
 interface ProductForm {
     productId: string;
     productName: string;
     productCategory: string;
     productSKU: string;
+    uom: string;
     productVariant: string;
     sellingPrice: number;
     batchSize: number;
@@ -43,13 +35,18 @@ interface ProductForm {
     inspectionCriteria: string;
     defectTolerance: number;
     rawMaterials: { rawMaterialId: string; quantity: number }[];
-    machines: { machineId: string; cycleTime: number }[];
+    machines: {
+        machineId: string;
+        cycleTime: number;
+        productsProducedInOneCycleTime: number;
+    }[];
     cycleTime: number;
 
     manualJobs: { jobId: string; expectedTimePerUnit: number }[];
-    productionWorkflow: { type: 'machine' | 'manual'; refId: string; stepName: string; order: number }[];
 
+    semiFinishedComponents: { productId: string; quantity: number }[];
 }
+
 
 const fieldGroups = {
     productDetails: [
@@ -57,6 +54,7 @@ const fieldGroups = {
         { label: "Product Name", key: "productName", type: "string" },
         { label: "Product Category", key: "productCategory", type: "string" },
         { label: "Product SKU", key: "productSKU", type: "string" },
+        { label: "Product UOM", key: "uom", type: "string" },
         { label: "Product Variant", key: "productVariant", type: "string" },
         { label: "Selling Price (₹)", key: "sellingPrice", type: "number" },
         { label: "Production Batch Size", key: "batchSize", type: "number" },
@@ -92,6 +90,7 @@ export function ProductDetailsInputForm() {
         productName: '',
         productCategory: '',
         productSKU: '',
+        uom: '',
         productVariant: '',
         sellingPrice: 0,
         batchSize: 0,
@@ -115,16 +114,17 @@ export function ProductDetailsInputForm() {
         cycleTime: 0,
 
         manualJobs: [], // ✅ Add this
-        productionWorkflow: [], // ✅ Add this
+        semiFinishedComponents: [],
     });
 
     const [rawMaterials, setRawMaterials] = useState<any[]>([]);
     const [machines, setMachines] = useState<any[]>([]);
     const [selectedMaterial, setSelectedMaterial] = useState<string>('');
-    const [materialQuantity, setMaterialQuantity] = useState<number>(1);
+    const [materialQuantity, setMaterialQuantity] = useState<number>();
 
     const [selectedMachine, setSelectedMachine] = useState<string>('');
     const [machineCycleTime, setMachineCycleTime] = useState<number>(0);
+    const [productsProducedInOneCycleTime, setProductsProducedInOneCycleTime] = useState<number>();
 
     const [manualJobs, setManualJobs] = useState<any[]>([]);
 
@@ -133,77 +133,29 @@ export function ProductDetailsInputForm() {
     const [manualTimePerUnit, setManualTimePerUnit] = useState(0);
     const [workflowSteps, setWorkflowSteps] = useState<any[]>([]);
 
+    const [semiFinishedProducts, setSemiFinishedProducts] = useState<any[]>([]);
+    const [selectedSemiFinishedProduct, setSelectedSemiFinishedProduct] = useState<string>('');
+    const [selectedSemiFinishedProductQuantity, setSelectedSemiFinishedProductQuantity] = useState<number>();
 
     useEffect(() => {
         async function fetchData() {
             try {
-                const [rawRes, machineRes, manualRes] = await Promise.all([
+                const [rawRes, machineRes, manualRes, semiFinishedRes] = await Promise.all([
                     axios.get('http://localhost:3000/api/v1/rawmaterial'),
                     axios.get('http://localhost:3000/api/v1/machine'),
-                    axios.get('http://localhost:3000/api/v1/manualjob')
+                    axios.get('http://localhost:3000/api/v1/manualjob'),
+                    axios.get('http://localhost:3000/api/v1/semifinished')
                 ]);
                 setRawMaterials(rawRes.data.rawMaterials);
                 setMachines(machineRes.data.machines);
                 setManualJobs(manualRes.data.jobs);
+                setSemiFinishedProducts(semiFinishedRes.data.products);
             } catch (error) {
                 toast({ title: "Error fetching data", description: "Could not load data", variant: "destructive" });
             }
         }
         fetchData();
     }, [toast]);
-
-
-    function SortableItem({ id, stepName, index, onRemove }: any) {
-        const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id });
-
-        const style = {
-            transform: CSS.Transform.toString(transform),
-            transition,
-        };
-
-        return (
-            <li ref={setNodeRef} style={style} {...attributes} {...listeners} className="flex justify-between items-center p-2 border rounded">
-                <span>{stepName}</span>
-                <Button size="sm" variant="destructive" onClick={() => onRemove(index)}>Remove</Button>
-            </li>
-        );
-    }
-
-    const [totalWorkflowTime, setTotalWorkflowTime] = useState(0);
-
-    const handleRemoveWorkflowStep = (index: number) => {
-        setWorkflowSteps(prev => {
-            const updated = prev.filter((_, i) => i !== index).map((step, i) => ({ ...step, order: i + 1 }));
-            return updated;
-        });
-    };
-
-    const handleDragEnd = (event: any) => {
-        const { active, over } = event;
-        if (active.id !== over.id) {
-            setWorkflowSteps((prev) => {
-                const oldIndex = prev.findIndex(i => i.refId === active.id);
-                const newIndex = prev.findIndex(i => i.refId === over.id);
-                const newSteps = arrayMove(prev, oldIndex, newIndex).map((step, i) => ({ ...step, order: i + 1 }));
-                return newSteps;
-            });
-        }
-    };
-
-    useEffect(() => {
-        let totalTime = 0;
-        for (const step of workflowSteps) {
-            if (step.type === 'manual') {
-                const matched = formData.manualJobs?.find(j => j.jobId === step.refId);
-                if (matched) totalTime += matched.expectedTimePerUnit || 0;
-            }
-            if (step.type === 'machine') {
-                const matched = formData.machines?.find(m => m.machineId === step.refId || m === step.refId);
-                if (matched && matched.cycleTime) totalTime += matched.cycleTime;
-            }
-        }
-        setTotalWorkflowTime(totalTime);
-    }, [workflowSteps, formData.manualJobs, formData.machines]);
 
 
     const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof ProductForm) => {
@@ -229,10 +181,15 @@ export function ProductDetailsInputForm() {
         if (!selectedMachine) return;
         setFormData((prev) => ({
             ...prev,
-            machines: [...prev.machines, { machineId: selectedMachine, cycleTime: machineCycleTime }]
+            machines: [...prev.machines, {
+                machineId: selectedMachine,
+                cycleTime: machineCycleTime,
+                productsProducedInOneCycleTime: productsProducedInOneCycleTime
+            }]
         }));
         setSelectedMachine('');
         setMachineCycleTime(0);
+        setProductsProducedInOneCycleTime(1);
     };
 
 
@@ -260,7 +217,27 @@ export function ProductDetailsInputForm() {
         }]);
     };
 
+    const handleSemiFinishedProductChange = () => {
+        if (!selectedSemiFinishedProduct) return;
+        setFormData((prev) => ({
+            ...prev,
+            semiFinishedComponents: [...(prev.semiFinishedComponents || []), {
+                productId: selectedSemiFinishedProduct,
+                quantity: selectedSemiFinishedProductQuantity
+            }]
+        }));
+        setSelectedSemiFinishedProduct('');
+        setSelectedSemiFinishedProductQuantity(1);
+    };
 
+    const removeSemiFinishedProduct = (productId: string) => {
+        setFormData((prev) => ({
+            ...prev,
+            semiFinishedComponents: prev.semiFinishedComponents.filter(
+                (component) => component.productId !== productId
+            )
+        }));
+    };
 
     // Save with workflow
     const handleSubmit = async (e: FormEvent) => {
@@ -277,6 +254,8 @@ export function ProductDetailsInputForm() {
             toast({ title: "Error saving product", description: "Please try again.", variant: "destructive" });
         }
     };
+
+    const uomOptions = ["Kg", "g", "L", "ml", "units", "pcs"];
 
 
     return (
@@ -297,7 +276,8 @@ export function ProductDetailsInputForm() {
                         <TabsTrigger value="production">Production</TabsTrigger>
 
                         <TabsTrigger value="manualJobs">Manual Jobs</TabsTrigger>
-                        <TabsTrigger value="workflow">Production Workflow</TabsTrigger>
+                        <TabsTrigger value="semiFinished">Semi-Finished Components</TabsTrigger>
+                        {/* <TabsTrigger value="workflow">Production Workflow</TabsTrigger> */}
                     </TabsList>
 
                     {Object.entries(fieldGroups).map(([tabKey, fields]) => (
@@ -307,8 +287,26 @@ export function ProductDetailsInputForm() {
                                 <CardContent className="grid grid-cols-2 gap-4">
                                     {fields.map(({ label, key, type }) => (
                                         <div key={key}>
-                                            <Label>{label}</Label>
-                                            <Input type={type} value={formData[key]} onChange={(e) => handleInputChange(e, key)} />
+                                            <Label>
+                                                {label}
+                                                {tabKey === "inventoryDetails" && key !== "leadTime" && formData.uom && (
+                                                    <span className="text-muted-foreground"> ({formData.uom})</span>
+                                                )}
+                                            </Label>
+                                            {key === "uom" ? (
+                                                <select
+                                                    className="w-full rounded px-2 py-1"
+                                                    value={formData.uom}
+                                                    onChange={(e) => setFormData(prev => ({ ...prev, uom: e.target.value }))}
+                                                >
+                                                    <option value="">Select UOM</option>
+                                                    {uomOptions.map((option) => (
+                                                        <option key={option} value={option}>{option}</option>
+                                                    ))}
+                                                </select>
+                                            ) : (
+                                                <Input type={type} value={formData[key]} onChange={(e) => handleInputChange(e, key)} />
+                                            )}
                                         </div>
                                     ))}
                                 </CardContent>
@@ -329,7 +327,7 @@ export function ProductDetailsInputForm() {
                                                 const materialDetails = rawMaterials.find(m => m.rawMaterialCode === material.rawMaterialId);
                                                 return (
                                                     <li key={index} className="flex justify-between items-center p-2 rounded shadow">
-                                                        <span>{materialDetails ? materialDetails.rawMaterialName : "Unknown Material"} - {material.quantity} units</span>
+                                                        <span>{materialDetails ? materialDetails.rawMaterialName : "Unknown Material"} - {material.quantity} {materialDetails ? materialDetails.purchaseUOM : "Units"}</span>
                                                     </li>
                                                 );
                                             })}
@@ -352,8 +350,27 @@ export function ProductDetailsInputForm() {
                                     </SelectContent>
                                 </Select>
 
-                                <Label>Quantity</Label>
-                                <Input type="number" value={materialQuantity} onChange={(e) => setMaterialQuantity(Number(e.target.value))} />
+                                {/* <Label>Quantity</Label>
+                                <Input type="number" value={materialQuantity} onChange={(e) => setMaterialQuantity(Number(e.target.value))} /> */}
+
+                                <Label>
+                                    Quantity {selectedMaterial && (
+                                        <span className="text-muted-foreground">({rawMaterials.find(m => m.rawMaterialCode === selectedMaterial)?.purchaseUOM})</span>
+                                    )}
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        type="number"
+                                        value={materialQuantity}
+                                        onChange={(e) => setMaterialQuantity(Number(e.target.value))}
+                                        placeholder={
+                                            selectedMaterial
+                                                ? `Enter quantity in ${rawMaterials.find(m => m.rawMaterialCode === selectedMaterial)?.purchaseUOM}`
+                                                : "Enter quantity"
+                                        }
+                                        className="w-full"
+                                    />
+                                </div>
 
                                 <Button type='button' onClick={handleMaterialChange}>Add Material</Button>
                             </CardContent>
@@ -376,7 +393,11 @@ export function ProductDetailsInputForm() {
                                                 const machineDetails = machines.find(m => m.machineId === machine.machineId);
                                                 return (
                                                     <li key={index} className="flex justify-between items-center p-2 rounded shadow">
-                                                        <span>{machineDetails ? machineDetails.machineName : "Unknown Machine"} - {machine.cycleTime} mins</span>
+                                                        <span>
+                                                            {machineDetails ? machineDetails.machineName : "Unknown Machine"} -
+                                                            Cycle Time: {machine.cycleTime} mins,
+                                                            Products per Cycle: {machine.productsProducedInOneCycleTime}
+                                                        </span>
                                                     </li>
                                                 );
                                             })}
@@ -401,7 +422,40 @@ export function ProductDetailsInputForm() {
 
                                 {/* Cycle time input */}
                                 <Label>Cycle Time (mins)</Label>
-                                <Input type="number" value={machineCycleTime} onChange={(e) => setMachineCycleTime(Number(e.target.value))} />
+                                <Input
+                                    type="number"
+                                    value={machineCycleTime}
+                                    onChange={(e) => setMachineCycleTime(Number(e.target.value))}
+                                />
+
+                                {/* Products produced in one cycle time input */}
+                                {/* <Label>Products Produced in One Cycle</Label>
+                                <Input
+                                    type="number"
+                                    value={productsProducedInOneCycleTime}
+                                    onChange={(e) => setProductsProducedInOneCycleTime(Number(e.target.value))}
+                                /> */}
+
+                                <Label>
+                                    Products Produced in One Cycle{" "}
+                                    {formData.uom && (
+                                        <span className="text-muted-foreground">({formData.uom})</span>
+                                    )}
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        type="number"
+                                        value={productsProducedInOneCycleTime}
+                                        onChange={(e) => setProductsProducedInOneCycleTime(Number(e.target.value))}
+                                        placeholder={
+                                            formData.uom
+                                                ? `Enter quantity in ${formData.uom}`
+                                                : "Enter quantity"
+                                        }
+                                        className="w-full"
+                                    />
+                                </div>
+
 
                                 {/* Button to add machine */}
                                 <Button type="button" onClick={handleMachineChange}>Add Machine</Button>
@@ -424,7 +478,9 @@ export function ProductDetailsInputForm() {
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <Label>Expected Time Per Unit (mins)</Label>
+                                <Label>Expected Time Per {formData.uom && (
+                                    <span>{formData.uom}</span>
+                                )} (mins)</Label>
                                 <Input type="number" value={manualTimePerUnit} onChange={e => setManualTimePerUnit(Number(e.target.value))} />
                                 <Button type="button" onClick={handleAddManualJob}>Add Manual Job</Button>
 
@@ -448,64 +504,111 @@ export function ProductDetailsInputForm() {
                         </Card>
                     </TabsContent>
 
-                    <TabsContent value="workflow">
+                    <TabsContent value="semiFinished">
                         <Card>
-                            <CardHeader><CardTitle>Product Workflow</CardTitle></CardHeader>
-                            <CardContent className="space-y-4">
-                                <Label>Add Machine to Workflow</Label>
-                                <Select onValueChange={(val) => {
-                                    const machine = machines.find(m => m.machineId === val);
-                                    if (machine) handleAddToWorkflow('machine', val, machine.machineName);
-                                }}>
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue placeholder="Select machine" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {formData.machines?.map(machineObj => {
-                                            const machine = machines.find(m => m.machineId === machineObj.machineId || m.machineId === machineObj);
-                                            return machine ? <SelectItem key={machine.machineId} value={machine.machineId}>{machine.machineName}</SelectItem> : null;
-                                        })}
-                                    </SelectContent>
-                                </Select>
-
-                                <Label>Add Manual Job to Workflow</Label>
-                                <Select onValueChange={(val) => {
-                                    const job = manualJobs.find(j => j._id === val);
-                                    if (job) handleAddToWorkflow('manual', val, job.jobName);
-                                }}>
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue placeholder="Select manual job" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {formData.manualJobs?.map(manualJob => {
-                                            const job = manualJobs.find(j => j._id === manualJob.jobId);
-                                            return job ? <SelectItem key={job._id} value={job._id}>{job.jobName}</SelectItem> : null;
-                                        })}
-                                    </SelectContent>
-                                </Select>
-
-                                {workflowSteps.length > 0 && (
-                                    <div className="mt-4">
-                                        <h4 className="font-bold mb-2">Workflow Steps (Drag to Reorder):</h4>
-                                        <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                                            <SortableContext items={workflowSteps.map(s => s.refId)} strategy={verticalListSortingStrategy}>
-                                                <ol className="space-y-2">
-                                                    {workflowSteps.map((step, idx) => (
-                                                        <SortableItem
-                                                            key={step.refId}
-                                                            id={step.refId}
-                                                            stepName={`${step.stepName} (${step.type})`}
-                                                            index={idx}
-                                                            onRemove={handleRemoveWorkflowStep}
-                                                        />
+                            <CardHeader>
+                                <CardTitle>Semi-Finished Components</CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="grid gap-4">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="space-y-2">
+                                            <Label>Select Semi-Finished Product</Label>
+                                            <Select
+                                                value={selectedSemiFinishedProduct}
+                                                onValueChange={setSelectedSemiFinishedProduct}
+                                            >
+                                                <SelectTrigger>
+                                                    <SelectValue placeholder="Select a semi-finished product" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {semiFinishedProducts.map((product) => (
+                                                        <SelectItem key={product._id} value={product._id}>
+                                                            {product.productName} ({product.uom || 'N/A'})
+                                                        </SelectItem>
                                                     ))}
-                                                </ol>
-                                            </SortableContext>
-                                        </DndContext>
-                                        <div className="mt-4 font-medium">Estimated Total Workflow Time: {totalWorkflowTime} mins</div>
-                                    </div>
-                                )}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <div className="space-y-2">
+                                            {/* <Label>Quantity</Label>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                value={selectedSemiFinishedProductQuantity}
+                                                onChange={(e) => setSelectedSemiFinishedProductQuantity(Number(e.target.value))}
+                                            /> */}
+                                            <Label>
+                                                Quantity{" "}
+                                                {selectedSemiFinishedProduct && (
+                                                    <span className="text-muted-foreground">
+                                                        (
+                                                        {
+                                                            semiFinishedProducts.find(p => p._id === selectedSemiFinishedProduct)
+                                                                ?.uom || "Units"
+                                                        }
+                                                        )
+                                                    </span>
+                                                )}
+                                            </Label>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                value={selectedSemiFinishedProductQuantity}
+                                                onChange={(e) =>
+                                                    setSelectedSemiFinishedProductQuantity(Number(e.target.value))
+                                                }
+                                                placeholder={
+                                                    selectedSemiFinishedProduct
+                                                        ? `Enter quantity in ${semiFinishedProducts.find(p => p._id === selectedSemiFinishedProduct)
+                                                            ?.uom || "units"
+                                                        }`
+                                                        : "Enter quantity"
+                                                }
+                                            />
 
+                                        </div>
+                                    </div>
+                                    <Button type="button" onClick={handleSemiFinishedProductChange}>
+                                        Add Component
+                                    </Button>
+
+                                    <div className="border rounded-lg">
+                                        <table className="w-full">
+                                            <thead>
+                                                <tr>
+                                                    <th className="p-2 text-left">Product</th>
+                                                    <th className="p-2 text-left">Quantity</th>
+                                                    <th className="p-2 text-left">Actions</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {formData.semiFinishedComponents?.map((component) => {
+                                                    const product = semiFinishedProducts.find(p => p._id === component.productId);
+                                                    return (
+                                                        <tr key={component.productId}>
+                                                            <td className="p-2">{product?.productName || 'Unknown'}</td>
+                                                            <td className="p-2">
+                                                                {component.quantity}{" "}
+                                                                {semiFinishedProducts.find(p => p._id === component.productId)?.uom || ""}
+                                                            </td>
+
+                                                            <td className="p-2">
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={() => removeSemiFinishedProduct(component.productId)}
+                                                                >
+                                                                    Remove
+                                                                </Button>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
                             </CardContent>
                         </Card>
                     </TabsContent>

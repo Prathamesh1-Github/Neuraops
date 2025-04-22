@@ -7,45 +7,102 @@ const ManualJobSchema = new mongoose.Schema(
             required: true,
             trim: true,
         },
+
         department: {
             type: String,
             required: true,
-            trim: true, // e.g., "Finishing", "Assembly"
+            trim: true, // e.g., "Assembly", "Surface Finishing"
         },
+
         jobType: {
             type: String,
             enum: ['Process', 'Quality Check', 'Packaging', 'Other'],
             required: true,
         },
+
+        manualJobCategory: {
+            type: String,
+            enum: ['Assembly', 'Finishing', 'Surface Treatment', 'QC', 'Packaging', 'Logistics', 'Other'],
+            default: 'Other',
+        },
+
         jobDescription: {
             type: String,
+            trim: true,
         },
-        expectedTimePerUnit: {
-            type: Number, // in minutes
-            required: true,
+
+        estimatedDuration: {
+            type: Number,  // in minutes
+            required: true
         },
+
         rawMaterials: [
             {
-                rawMaterialId: { type: mongoose.Schema.Types.ObjectId,
-                                    ref: 'RawMaterial', 
-                                    required: true 
-                                }, 
-                rawMaterialName: { type: String, required: true }, 
-            }
+                rawMaterialId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'RawMaterial',
+                    required: true,
+                },
+                rawMaterialName: {
+                    type: String,
+                    required: true,
+                },
+            },
         ],
-        toolRequirement: {
-            type: [String], // e.g., ["Welding Torch", "Buffing Machine"]
-            default: []
+
+        scrapReasonSamples: {
+            type: [String], // e.g., ["Misalignment", "Surface Bubbles"]
+            default: [],
         },
+
+        toolRequirement: {
+            type: [String], // e.g., ["Welding Torch", "Buffing Pad"]
+            default: [],
+        },
+        
+        minimumWorkersRequired: {
+            type: Number,
+            default: 1
+        },
+
+        jobLinkedToMachineJob: {
+            type: Boolean,
+            default: false,
+        },
+
+        qualityCheckParameters: {
+            type: [String], // e.g., ["Joint Strength", "Alignment", "Finish Smoothness"]
+            default: [],
+        },
+
+        qualityCheckFrequency: {
+            type: String,
+            enum: ['Per Unit', 'Per Batch', 'Per Shift', 'Daily'],
+            default: 'Per Batch'
+        },
+        
         costType: {
             type: String,
             enum: ['Fixed', 'Per Unit', 'Hourly'],
             required: true,
-        }
+        },
+
+        costPerUnit: {
+            type: Number, // used if costType = 'Per Unit'
+        },
+
+        hourlyCostRate: {
+            type: Number, // used if costType = 'Hourly'
+        },
+
+        fixedCostPerDay: {
+            type: Number, // used if costType = 'Fixed'
+        },
+        
     },
     {
-        timestamps: true
+        timestamps: true,
     }
 );
 
-module.exports = mongoose.model('Manualjob', ManualJobSchema);
+module.exports = mongoose.model('ManualJob', ManualJobSchema);

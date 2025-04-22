@@ -180,7 +180,7 @@ export function RawMaterialStockInputForm() {
     };
 
     return (
-        <div className="space-y-6 w-screen p-6 max-w-7xl mx-auto">
+        <div className="space-y-6 w-screen p-6 = mx-auto">
             <div className="flex items-center justify-between bg-background p-4 rounded-lg shadow-sm">
                 <div className="flex items-center gap-2">
                     <Boxes className="h-8 w-8 text-primary" />
@@ -387,7 +387,6 @@ export function RawMaterialStockInputForm() {
                                             type="number"
                                             value={formData.totalCost}
                                             readOnly
-                                            className="bg-gray-50"
                                         />
                                     </div>
                                 </div>

@@ -63,6 +63,11 @@ export function OrderManagementPage() {
             creditPeriod: 0,
             advanceRequired: false,
             advancePercentage: 0
+        },
+        advancePayment: {
+            amount: 0,
+            mode: "UPI", // default to one valid value
+            transactionId: ""
         }
     });
 
@@ -149,7 +154,7 @@ export function OrderManagementPage() {
     };
 
     const calculateTotalValue = () => {
-        return formData.quantityOrdered * formData.sellingPrice + formData.deliveryCost;
+        return formData.quantityOrdered * formData.sellingPrice;
     };
 
     const handleSubmit = async (e: FormEvent) => {
@@ -216,8 +221,8 @@ export function OrderManagementPage() {
     );
 
     return (
-        <div className="space-y-6 w-screen p-6 max-w-7xl mx-auto">
-            <div className="flex items-center justify-between bg-white p-4 rounded-lg shadow-sm">
+        <div className="space-y-6 w-screen p-6mx-auto">
+            <div className="flex items-center justify-between   p-4 rounded-lg shadow-sm">
                 <div className="flex items-center gap-2">
                     <Package className="h-8 w-8 text-primary" />
                     <h1 className="text-3xl font-bold">New Order</h1>
@@ -351,8 +356,8 @@ export function OrderManagementPage() {
                                 </div>
 
                                 <div className="space-y-2">
-                                    <Label>Total Value</Label>
-                                    <div className="flex items-center space-x-2 h-10 px-3 border rounded-md bg-gray-50">
+                                    <Label className="flex items-center">Total Value</Label>
+                                    <div className="flex items-center space-x-2 h-10 px-3 border rounded-md   ">
                                         <IndianRupee className="h-4 w-4 text-gray-500" />
                                         <span className="font-medium">{calculateTotalValue().toLocaleString()}</span>
                                     </div>
@@ -380,12 +385,13 @@ export function OrderManagementPage() {
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="space-y-6">
-                                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                                <div className="flex items-center p-4 rounded-lg">
                                     <div className="flex items-center gap-2">
                                         <Receipt className="h-5 w-5 text-primary" />
                                         <Label>Advance Payment Required</Label>
                                     </div>
                                     <Switch
+                                        className="ml-20"
                                         checked={formData.paymentTerms.advanceRequired}
                                         onCheckedChange={(checked) => handlePaymentTermsChange('advanceRequired', checked)}
                                     />

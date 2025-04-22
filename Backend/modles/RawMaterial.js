@@ -23,7 +23,7 @@ const RawMaterialSchema = new mongoose.Schema({
     },
     purchaseUOM: {
         type: String,
-        enum: ['Kg', 'Liters', 'Meters', 'Pieces', 'Other'],
+        enum: ['kg', 'g', 'L', 'ml', 'pieces', 'meters', 'packs', 'units', 'dozen', 'tons'],
         required: true
     },
     leadTime: {

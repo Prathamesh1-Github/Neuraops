@@ -1,4 +1,6 @@
 const Product = require('../modles/Product');
+const RawMaterial = require('../modles/RawMaterial')
+const Machine = require('../modles/Machine')
 const { StatusCodes } = require('http-status-codes');
 
 // 🔹 Save a new product
@@ -46,8 +48,30 @@ const updateProductStock = async (req, res) => {
     }
 };
 
+// 🔹 Get products that have manual jobs
+const getProductsWithManualJobs = async (req, res) => {
+    try {
+        const products = await Product.find({ manualJobs: { $exists: true, $not: { $size: 0 } } })
+            .populate('manualJobs.jobId', 'jobName')
+            .populate('rawMaterials.rawMaterialId', 'rawMaterialName')
+            .populate('machines.machineId', 'machineName');
+
+        res.status(StatusCodes.OK).json({ products });
+    } catch (error) {
+        console.error('Error fetching products with manual jobs:', error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: 'Error fetching products with manual jobs',
+            error: error.message
+        });
+    }
+};
+
+
+
 module.exports = {
     saveProduct,
     getProducts,
-    updateProductStock
+    updateProductStock,
+    getProductsWithManualJobs
 };
+

@@ -28,6 +28,14 @@ const customerInsights = require('./routes/customerInsights')
 const financialRouter = require('./routes/financialRoutes')
 const getAllDashboardData = require('./routes/getAllDashboardData')
 const manualJobRouter = require('./routes/manualJob')
+const manualJobProductionRoutes = require('./routes/manualJobProductionRoutes')
+
+const productionPlanRouter = require('./routes/productionPlan')
+
+const productionOutputs = require('./routes/productionOutputs')
+const semiFinishedProduct = require('./routes/semiFinishedProductRoutes')
+
+
 
 app.use(express.json());
 
@@ -53,9 +61,15 @@ app.use("/api/v1/manualjob", manualJobRouter);
 app.use("/api/v1/", customerInsights);
 
 
+app.use("/api/v1/production-plan", productionPlanRouter);
 
 app.use("/api/v1/getalldatadashboard", getAllDashboardData);
 
+
+app.use("/api/v1/productionoutput", productionOutputs);
+app.use("/api/v1/semifinished", semiFinishedProduct);   
+
+app.use('/api/manual-job-productions', manualJobProductionRoutes);
 
 const port = process.env.PORT || 3000;
 

@@ -19,7 +19,6 @@ const RawMaterialStock = new mongoose.Schema({
     quantityReceived: {
         type: Number,
         required: true,
-        min: [1, "Quantity must be at least 1"],
     },
     unitOfMeasurement: {
         type: String,

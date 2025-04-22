@@ -162,7 +162,7 @@ export function PackagingRawMaterialForm() {
     useEffect(() => {
         const fetchProducts = async () => {
             try {
-                const response = await axios.get('http://localhost:3000/api/v1/products');
+                const response = await axios.get('http://localhost:3000/api/v1/product');
                 setProducts(response.data.products);
             } catch (error) {
                 toast({

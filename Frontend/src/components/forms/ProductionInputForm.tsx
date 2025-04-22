@@ -113,7 +113,7 @@ export function ProductionInputForm() {
         <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="container mx-auto py-8 px-4 max-w-7xl"
+            className="container mx-auto py-8 px-4 w-screen"
         >
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
                 <div className="space-y-2">
