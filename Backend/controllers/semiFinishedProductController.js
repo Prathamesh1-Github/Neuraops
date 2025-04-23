@@ -83,9 +83,30 @@ const getSemiFinishedProductsWithManualJobs = async (req, res) => {
 };
 
 
+// 🔹 Get semi-finished products that use machines
+const getSemiFinishedProductsWithMachines = async (req, res) => {
+    try {
+        const products = await SemiFinishedProduct.find({ machines: { $exists: true, $not: { $size: 0 } } })
+            .populate('machines.machineId', 'machineName')
+            .populate('manualJobs.jobId', 'jobName')
+            .populate('semiFinishedComponents.productId', 'productName productSKU')
+            .populate('rawMaterials.rawMaterialId', 'rawMaterialName');
+
+        res.status(StatusCodes.OK).json({ products });
+    } catch (error) {
+        console.error('Error fetching semi-finished products with machines:', error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: 'Error fetching semi-finished products with machines',
+            error: error.message
+        });
+    }
+};
+
+
 module.exports = {
     saveSemiFinishedProduct,
     getSemiFinishedProducts,
     updateSemiFinishedProductStock,
-    getSemiFinishedProductsWithManualJobs
+    getSemiFinishedProductsWithManualJobs,
+    getSemiFinishedProductsWithMachines
 };

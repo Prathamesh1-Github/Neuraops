@@ -37,11 +37,6 @@ const ProductionSchema = new mongoose.Schema({
         required: [true, 'Please provide Total Downtime'],
         description: 'Downtime in minutes or hours'
     },
-    totalTimeTaken: {
-        type: Number,
-        required: [true, 'Please provide Total Time Taken'],
-        description: 'Total time taken in minutes or hours'
-    },
     changeoverTime: {
         type: Number,
         required: [true, 'Please provide Time Taken for Changeover'],
@@ -51,16 +46,6 @@ const ProductionSchema = new mongoose.Schema({
         type: Number,
         required: [true, 'Please provide Actual Machine Run Time'],
         description: 'Actual machine run time in minutes or hours'
-    },
-    availableMachineTime: {
-        type: Number,
-        required: [true, 'Please provide Available Machine Time'],
-        description: 'Available machine time in minutes or hours'
-    },
-    maxProductionCapacity: {
-        type: Number,
-        required: [true, 'Please provide Maximum Production Capacity'],
-        description: 'Maximum production capacity in units per time'
     },
     machineId: {
         type: String,

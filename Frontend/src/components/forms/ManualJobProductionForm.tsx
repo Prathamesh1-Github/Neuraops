@@ -18,24 +18,14 @@ interface Product {
     productName: string;
     productType: 'Product' | 'SemiFinishedProduct';
     manualJobId: string;
-    rawMaterials: {
-        _id: string;
-        name: string;
-    }[];
     uom: string;
 }
 
-interface InputQuantity {
-    rawMaterialId: string;
-    rawMaterialName: string;
-    quantity: number;
-}
 
 interface FormData {
     productId: string;
     productType: 'Product' | 'SemiFinishedProduct';
     manualJobId: string;
-    inputQuantities: InputQuantity[];
     outputQuantity: number;
     reworkQuantity: number;
     scrapQuantity: number;
@@ -47,6 +37,7 @@ export default function ManualJobProductionForm() {
     const [formData, setFormData] = useState<{ [key: string]: FormData }>({});
     const { toast } = useToast();
 
+
     useEffect(() => {
         const fetchProductsWithManualJobs = async () => {
             try {
@@ -54,46 +45,40 @@ export default function ManualJobProductionForm() {
                     axios.get('http://localhost:3000/api/v1/product/with-manual-jobs'),
                     axios.get('http://localhost:3000/api/v1/semifinished/with-manual-jobs'),
                 ]);
-
-                console.log(semiFinishedRes)
-
-                const allItems = [
-                    ...productsRes.data.products,
-                    ...semiFinishedRes.data.products,
-                ];
-
-                const allProducts: Product[] = allItems.map((item) => ({
+    
+                const semiFinishedProducts: Product[] = semiFinishedRes.data.products.map((item) => ({
                     _id: item._id,
                     productName: item.productName,
-                    productType: item.productCategory === 'semiFinished' ? 'SemiFinishedProduct' : 'Product',
-                    manualJobId: item.manualJobs[0]?.jobId?._id, // Ensure it's getting the jobId from the first manual job
-                    rawMaterials: item.rawMaterials.map((rm) => ({
-                        _id: rm.rawMaterialId, // use rawMaterialId as the raw material's unique ID for input tracking
-                        name: rm.rawMaterialId, // use this as the display name in the form
-                    })),
+                    productType: 'SemiFinishedProduct',
+                    manualJobId: item.manualJobs[0]?.jobId?._id,
                     uom: item.uom
                 }));
-
+    
+                const finishedProducts: Product[] = productsRes.data.products.map((item) => ({
+                    _id: item._id,
+                    productName: item.productName,
+                    productType: 'Product',
+                    manualJobId: item.manualJobs[0]?.jobId?._id,
+                    uom: item.uom
+                }));
+    
+                const allProducts = [...semiFinishedProducts, ...finishedProducts];
+    
                 setProducts(allProducts);
-
+    
                 const initialFormData: { [key: string]: FormData } = {};
                 allProducts.forEach((product) => {
                     initialFormData[product._id] = {
                         productId: product._id,
                         productType: product.productType,
                         manualJobId: product.manualJobId,
-                        inputQuantities: product.rawMaterials.map((rm) => ({
-                            rawMaterialId: rm._id,
-                            rawMaterialName: rm.name,
-                            quantity: 0,
-                        })),
                         outputQuantity: 0,
                         reworkQuantity: 0,
                         scrapQuantity: 0,
                         actualTimeTaken: 0,
                     };
                 });
-
+    
                 setFormData(initialFormData);
             } catch (error) {
                 console.error('Error fetching manual job products:', error);
@@ -104,9 +89,10 @@ export default function ManualJobProductionForm() {
                 });
             }
         };
-
+    
         fetchProductsWithManualJobs();
     }, [toast]);
+
 
     const handleInputChange = (
         productId: string,
@@ -122,28 +108,12 @@ export default function ManualJobProductionForm() {
         }));
     };
 
-    const handleRawMaterialChange = (
-        productId: string,
-        rawMaterialId: string,
-        value: number
-    ) => {
-        setFormData((prev) => ({
-            ...prev,
-            [productId]: {
-                ...prev[productId],
-                inputQuantities: prev[productId].inputQuantities.map((iq) =>
-                    iq.rawMaterialId === rawMaterialId ? { ...iq, quantity: value } : iq
-                ),
-            },
-        }));
-    };
-
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
             for (const product of products) {
                 const data = formData[product._id];
-                await axios.post('http://localhost:3000/api/manual-job-productions', data);
+                await axios.post('http://localhost:3000/api/v1/manual-job-productions', data);
             }
             toast({
                 title: 'Success',
@@ -227,30 +197,6 @@ export default function ManualJobProductionForm() {
                                             />
                                         </div>
 
-                                        <div className="md:col-span-2">
-                                            <Card className="p-4">
-                                                <CardTitle className="text-md mb-4">Raw Materials Used</CardTitle>
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                                    {formData[product._id]?.inputQuantities.map((rm) => (
-                                                        <div key={rm.rawMaterialId} className="space-y-1">
-                                                            <Label>{rm.rawMaterialId}</Label>
-                                                            <Input
-                                                                type="number"
-                                                                min="0"
-                                                                value={rm.quantity}
-                                                                onChange={(e) =>
-                                                                    handleRawMaterialChange(
-                                                                        product._id,
-                                                                        rm.rawMaterialId,
-                                                                        Number(e.target.value)
-                                                                    )
-                                                                }
-                                                            />
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </Card>
-                                        </div>
                                     </CardContent>
                                 </Card>
                             </AccordionContent>

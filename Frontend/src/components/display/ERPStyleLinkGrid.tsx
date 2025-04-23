@@ -21,6 +21,7 @@ function ERPStyleLinkGrid() {
                 { name: "Product Production", path: "/productproduction-entry" },
                 { name: "Machine Entry", path: "/machine-entry" },
                 { name: "Machine Details", path: "/machines" },
+                { name: "Production Plan", path: "/productionplan" },
             ],
         },
         {
@@ -28,6 +29,8 @@ function ERPStyleLinkGrid() {
             links: [
                 { name: "Product Entry", path: "/product-entry" },
                 { name: "Product List", path: "/products" },
+                { name: "Semi-Finished Products", path: "/semi-finished" },
+                { name: "Create Semi-Finished Product", path: "/semi-finished/create" },
             ],
         },
         {
@@ -54,15 +57,17 @@ function ERPStyleLinkGrid() {
             ],
         },
         {
-            title: "Finance",
+            title: "Manual Jobs",
             links: [
-                { name: "Finance Entry", path: "/finance" },
+                { name: "Manual Job Entry", path: "/manualjob-entry" },
+                { name: "Manual Jobs List", path: "/manual-jobs" },
+                { name: "Manual Job Production", path: "/manualjob-production" },
             ],
         },
         {
-            title: "Utilities",
+            title: "Finance",
             links: [
-                { name: "Data Entry", path: "/data-entry" },
+                { name: "Finance Entry", path: "/finance" },
             ],
         },
         {
@@ -73,21 +78,11 @@ function ERPStyleLinkGrid() {
             ],
         },
         {
-            title: "Production Outputs", // ✅ NEW SECTION
+            title: "Utilities",
             links: [
-                { name: "Production Overview", path: "/production-overview" },
-                { name: "Machine Performance", path: "/machine-performance" },
-                { name: "Manual Operations", path: "/manual-operations" },
-                { name: "Defect Analysis", path: "/defect-analysis" },
-                { name: "OEE Analysis", path: "/oee-analysis" },
-                { name: "Production Costing", path: "/production-costing" },
-                { name: "Shift Productivity", path: "/shift-productivity" },
-                { name: "Maintenance Log", path: "/maintenance-log" },
-                { name: "Inventory Consumption", path: "/inventory-consumption" },
-                { name: "Order Dispatch", path: "/order-dispatch" },
+                { name: "Data Entry", path: "/data-entry" },
             ],
         },
-
     ];
 
     return (

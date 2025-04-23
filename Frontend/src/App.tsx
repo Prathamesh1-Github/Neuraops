@@ -35,20 +35,13 @@ import LedgerManagement from './components/Financial/LedgerManagement';
 import { ManualJobInputForm } from './components/forms/ManualJobInputForm';
 import ProductionPlanPage from './components/display/ProductionPlan/ProductionPlanPage';
 import { EditOrder } from './components/editForms/EditOrder';
-import { DefectAnalysis } from './components/display/ProductionOutputs/DefectAnalysis';
-import { EfficiencyOEE } from './components/display/ProductionOutputs/EfficiencyOEE';
-import { InventoryConsumption } from './components/display/ProductionOutputs/InventoryConsumption';
-import { MachinePerformance } from './components/display/ProductionOutputs/MachinePerformance';
-import { MaintenanceLog } from './components/display/ProductionOutputs/MaintenanceLog';
-import { ManualOperations } from './components/display/ProductionOutputs/ManualOperations';
-import { OrderDispatch } from './components/display/ProductionOutputs/OrderDispatch';
-import { ProductionCosting } from './components/display/ProductionOutputs/ProductionCosting';
-import { ProductionOverview } from './components/display/ProductionOutputs/ProductionOverview';
-import { ShiftProductivity } from './components/display/ProductionOutputs/ShiftProductivity';
 import ManualJobsPage from './pages/ManualJobsPage';
 import { SemiFinishedProductForm } from "@/components/forms/SemiFinishedProductForm";
 import { SemiFinishedProductList } from "@/components/SemiFinishedProductList";
 import ManualJobProductionForm from './components/forms/ManualJobProductionForm';
+import ProductProductionInsights from './components/display/ProductionOutputs/ProductProductionInsights';
+import MachineProductionInsights from './components/display/ProductionOutputs/MachineProductionInsights';
+import ManualJobProductionInsights from './components/display/ProductionOutputs/ManualJobProductionInsights';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -135,24 +128,18 @@ function App() {
 
                   <Route path="/editorder/:orderId" element={<EditOrder />} />
 
-
-                  <Route path="/defect-analysis" element={<DefectAnalysis />} />
-                  <Route path="/oee-analysis" element={<EfficiencyOEE />} />
-                  <Route path="/inventory-consumption" element={<InventoryConsumption />} />
-                  <Route path="/machine-performance" element={<MachinePerformance />} />
-                  <Route path="/maintenance-log" element={<MaintenanceLog />} />
-                  <Route path="/manual-operations" element={<ManualOperations />} />
-                  <Route path="/order-dispatch" element={<OrderDispatch />} />
-                  <Route path="/production-costing" element={<ProductionCosting />} />
-                  <Route path="/production-overview" element={<ProductionOverview />} />
-                  <Route path="/shift-productivity" element={<ShiftProductivity />} />
-
                   <Route path="/semi-finished" element={<SemiFinishedProductList />} />
                   <Route path="/semi-finished/create" element={<SemiFinishedProductForm />} />
                   <Route path="/semi-finished/edit/:id" element={<SemiFinishedProductForm />} />
 
 
                   <Route path="/manualjob-production" element={<ManualJobProductionForm />} />
+
+
+                  <Route path="/productproductioninsights" element={<ProductProductionInsights />} />
+                  <Route path="/machineproductioninsights" element={<MachineProductionInsights />} />
+                  <Route path="/manualjobproductioninsights" element={<ManualJobProductionInsights />} />
+
 
                 </Routes>
               </main>

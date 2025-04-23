@@ -22,9 +22,7 @@ const SemiFinishedProductSchema = new mongoose.Schema(
         },
         uom: {
             type: String,
-            required: true,
-            enum: ['kg', 'g', 'L', 'ml', 'pieces', 'meters', 'packs', 'units', 'dozen', 'tons'], // Add more as needed
-            default: 'pieces'
+            required: true
         },
         productVariant: {
             type: String

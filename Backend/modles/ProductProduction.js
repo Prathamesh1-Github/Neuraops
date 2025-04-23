@@ -19,7 +19,23 @@ const ProductProductionSchema = new mongoose.Schema({
         type: Map,
         of: Number,
         default: {}
+    },
+    estimatedSemiFinishedUsed: {
+        type: Map,
+        of: Number,
+        default: {}
+    },
+    actualSemiFinishedUsed: {
+        type: Map,
+        of: Number,
+        default: {}
+    },
+    productType: {
+        type: String,
+        enum: ['Product', 'SemiFinishedProduct'],
+        required: true
     }
+
 }, { timestamps: true });
 
 module.exports = mongoose.model('ProductProduction', ProductProductionSchema);

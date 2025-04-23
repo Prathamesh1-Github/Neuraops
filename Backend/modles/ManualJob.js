@@ -36,19 +36,6 @@ const ManualJobSchema = new mongoose.Schema(
             required: true
         },
 
-        rawMaterials: [
-            {
-                rawMaterialId: {
-                    type: mongoose.Schema.Types.ObjectId,
-                    ref: 'RawMaterial',
-                    required: true,
-                },
-                rawMaterialName: {
-                    type: String,
-                    required: true,
-                },
-            },
-        ],
 
         scrapReasonSamples: {
             type: [String], // e.g., ["Misalignment", "Surface Bubbles"]
@@ -63,11 +50,6 @@ const ManualJobSchema = new mongoose.Schema(
         minimumWorkersRequired: {
             type: Number,
             default: 1
-        },
-
-        jobLinkedToMachineJob: {
-            type: Boolean,
-            default: false,
         },
 
         qualityCheckParameters: {

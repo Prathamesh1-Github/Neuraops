@@ -2,15 +2,15 @@ import { useState, useEffect, ChangeEvent, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { motion, AnimatePresence } from "framer-motion";
-import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Separator } from "@/components/ui/separator";
-import { 
-    ArrowLeft, 
-    Plus, 
+import {
+    ArrowLeft,
+    Plus,
     Save,
     Timer,
     Clock,
@@ -25,6 +25,171 @@ import {
     Factory
 } from 'lucide-react';
 
+
+interface TimeInputProps {
+    label: string;
+    value: number | null; // Value in minutes
+    onChange: (valueInMinutes: number) => void;
+    icon?: React.ElementType;
+    required?: boolean;
+}
+
+export function TimeInput({
+    label,
+    value,
+    onChange,
+    icon: Icon = Clock,
+    required = false
+}: TimeInputProps) {
+    const [hours, setHours] = useState<number>(0);
+    const [minutes, setMinutes] = useState<number>(0);
+    const [seconds, setSeconds] = useState<number>(0);
+
+    // Convert minutes to h:m:s when value changes externally
+    useEffect(() => {
+        if (value === null) {
+            setHours(0);
+            setMinutes(0);
+            setSeconds(0);
+            return;
+        }
+
+        const totalMinutes = Math.max(0, value);
+        const calculatedHours = Math.floor(totalMinutes / 60);
+        const calculatedMinutes = Math.floor(totalMinutes % 60);
+        const calculatedSeconds = Math.round((totalMinutes % 1) * 60);
+
+        setHours(calculatedHours);
+        setMinutes(calculatedMinutes);
+        setSeconds(calculatedSeconds);
+    }, [value]);
+
+    // Convert h:m:s to minutes when any input changes
+    const handleTimeChange = (
+        newHours: number,
+        newMinutes: number,
+        newSeconds: number
+    ) => {
+        const totalMinutes =
+            newHours * 60 +
+            newMinutes +
+            newSeconds / 60;
+
+        onChange(totalMinutes);
+    };
+
+    return (
+        <div className="space-y-2">
+            <Label className="flex items-center gap-2">
+                <Icon className="h-4 w-4 text-muted-foreground" />
+                {label}
+                {required && <span className="text-destructive">*</span>}
+            </Label>
+
+            <div className="grid grid-cols-3 gap-2">
+                <div className="relative">
+                    <Input
+                        type="number"
+                        min="0"
+                        value={hours || ''}
+                        onChange={(e) => {
+                            const newValue = parseInt(e.target.value) || 0;
+                            setHours(newValue);
+                            handleTimeChange(newValue, minutes, seconds);
+                        }}
+                        className="pr-8 transition-all focus:ring-2 focus:ring-primary/20"
+                        placeholder="0"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                        hrs
+                    </span>
+                </div>
+
+                <div className="relative">
+                    <Input
+                        type="number"
+                        min="0"
+                        max="59"
+                        value={minutes || ''}
+                        onChange={(e) => {
+                            const newValue = parseInt(e.target.value) || 0;
+                            setMinutes(newValue);
+                            handleTimeChange(hours, newValue, seconds);
+                        }}
+                        className="pr-8 transition-all focus:ring-2 focus:ring-primary/20"
+                        placeholder="0"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                        min
+                    </span>
+                </div>
+
+                <div className="relative">
+                    <Input
+                        type="number"
+                        min="0"
+                        max="59"
+                        value={seconds || ''}
+                        onChange={(e) => {
+                            const newValue = parseInt(e.target.value) || 0;
+                            setSeconds(newValue);
+                            handleTimeChange(hours, minutes, newValue);
+                        }}
+                        className="pr-8 transition-all focus:ring-2 focus:ring-primary/20"
+                        placeholder="0"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                        sec
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Converts hours, minutes, and seconds to total minutes
+ */
+export function convertToMinutes(hours: number, minutes: number, seconds: number): number {
+    return hours * 60 + minutes + seconds / 60;
+}
+
+/**
+ * Converts total minutes to an object with hours, minutes, and seconds
+ */
+export function convertFromMinutes(totalMinutes: number): {
+    hours: number;
+    minutes: number;
+    seconds: number;
+} {
+    if (totalMinutes === null || isNaN(totalMinutes)) {
+        return { hours: 0, minutes: 0, seconds: 0 };
+    }
+
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = Math.floor(totalMinutes % 60);
+    const seconds = Math.round((totalMinutes % 1) * 60);
+
+    return { hours, minutes, seconds };
+}
+
+/**
+ * Determines if a field is a time-related field based on its key
+ */
+export function isTimeField(key: string): boolean {
+    const timeFields = [
+        'plannedProductionTime',
+        'actualProductionTime',
+        'totalDowntime',
+        'totalTimeTaken',
+        'changeoverTime',
+        'actualMachineRunTime',
+        'availableMachineTime'
+    ];
+
+    return timeFields.includes(key);
+}
+
 interface MachineData {
     machineId: number;
     machineName: string;
@@ -35,19 +200,16 @@ interface FormData {
 }
 
 const fieldMappings = [
-    { label: "Planned Production Time (Minutes/Hours)", key: "plannedProductionTime", icon: Timer },
-    { label: "Actual Production Time (Minutes/Hours)", key: "actualProductionTime", icon: Clock },
-    { label: "Total Units Produced (Units)", key: "totalUnitsProduced", icon: Box },
-    { label: "Good Units Produced (Units)", key: "goodUnitsProduced", icon: CheckCircle2 },
-    { label: "Good Units Without Rework (Units)", key: "goodUnitsWithoutRework", icon: CheckCircle2 },
-    { label: "Scrap Units (Units)", key: "scrapUnits", icon: XCircle },
+    { label: "Planned Production Time", key: "plannedProductionTime", icon: Timer },
+    { label: "Actual Production Time", key: "actualProductionTime", icon: Clock },
+    { label: "Total Quantity Produced (Units)", key: "totalUnitsProduced", icon: Box },
+    { label: "Good Quantity Produced (Units)", key: "goodUnitsProduced", icon: CheckCircle2 },
+    { label: "Good Quantity Without Rework (Units)", key: "goodUnitsWithoutRework", icon: CheckCircle2 },
+    { label: "Scrap Quantity (Units)", key: "scrapUnits", icon: XCircle },
     { label: "Ideal Cycle Time (Seconds per Unit)", key: "idealCycleTime", icon: Hourglass },
-    { label: "Total Downtime (Minutes/Hours)", key: "totalDowntime", icon: Timer },
-    { label: "Total Time Taken (Minutes/Hours)", key: "totalTimeTaken", icon: Clock },
-    { label: "Changeover Time (Minutes)", key: "changeoverTime", icon: Settings },
-    { label: "Actual Machine Run Time (Minutes/Hours)", key: "actualMachineRunTime", icon: Timer },
-    { label: "Available Machine Time (Minutes/Hours)", key: "availableMachineTime", icon: Clock },
-    { label: "Max Production Capacity (Units per Time)", key: "maxProductionCapacity", icon: Gauge }
+    { label: "Total Downtime", key: "totalDowntime", icon: Timer },
+    { label: "Changeover Time", key: "changeoverTime", icon: Settings },
+    { label: "Actual Machine Run Time", key: "actualMachineRunTime", icon: Timer },
 ];
 
 export function ProductionInputForm() {
@@ -90,10 +252,20 @@ export function ProductionInputForm() {
         }));
     };
 
+    const handleTimeInputChange = (machineId: number, key: keyof FormData, valueInMinutes: number) => {
+        setFormData((prev) => ({
+            ...prev,
+            [machineId]: {
+                ...prev[machineId],
+                [key]: valueInMinutes
+            }
+        }));
+    };
+
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         try {
-            await Promise.all(machines.map(machine => 
+            await Promise.all(machines.map(machine =>
                 axios.post(`http://localhost:3000/api/v1/production/`, formData[machine.machineId])
             ));
             toast({
@@ -177,20 +349,34 @@ export function ProductionInputForm() {
                                         <Card className="border-0 shadow-none">
                                             <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-6">
                                                 {fieldMappings.map(({ label, key, icon: Icon }) => (
-                                                    <div key={key} className="space-y-2">
-                                                        <Label className="flex items-center gap-2">
-                                                            <Icon className="h-4 w-4 text-muted-foreground" />
-                                                            {label}
-                                                            <span className="text-destructive">*</span>
-                                                        </Label>
-                                                        <div className="relative">
-                                                            <Input
-                                                                type="number"
-                                                                value={formData[machine.machineId]?.[key] ?? ''}
-                                                                onChange={(e) => handleInputChange(e, machine.machineId, key)}
-                                                                className="transition-all focus:ring-2 focus:ring-primary/20"
+                                                    <div key={key}>
+                                                        {isTimeField(key) ? (
+                                                            <TimeInput
+                                                                label={label}
+                                                                icon={Icon}
+                                                                value={formData[machine.machineId]?.[key] ?? null}
+                                                                onChange={(valueInMinutes) =>
+                                                                    handleTimeInputChange(machine.machineId, key, valueInMinutes)
+                                                                }
+                                                                required={true}
                                                             />
-                                                        </div>
+                                                        ) : (
+                                                            <div className="space-y-2">
+                                                                <Label className="flex items-center gap-2">
+                                                                    <Icon className="h-4 w-4 text-muted-foreground" />
+                                                                    {label}
+                                                                    <span className="text-destructive">*</span>
+                                                                </Label>
+                                                                <div className="relative">
+                                                                    <Input
+                                                                        type="number"
+                                                                        value={formData[machine.machineId]?.[key] ?? ''}
+                                                                        onChange={(e) => handleInputChange(e, machine.machineId, key)}
+                                                                        className="transition-all focus:ring-2 focus:ring-primary/20"
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 ))}
                                             </CardContent>

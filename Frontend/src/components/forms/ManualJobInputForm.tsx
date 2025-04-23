@@ -44,26 +44,16 @@ const manualJobSchema = z.object({
     jobType: z.enum(['Process', 'Quality Check', 'Packaging', 'Other']),
     manualJobCategory: z.enum(['Assembly', 'Finishing', 'Surface Treatment', 'QC', 'Packaging', 'Logistics', 'Other']),
     jobDescription: z.string().optional(),
-    inputType: z.enum(['Unit', 'Weight', 'Length', 'Area']),
-    inputPerUnit: z.number().min(0, "Input per unit must be positive"),
-    inputUnitOfMeasure: z.string().min(1, "Input unit of measure is required"),
-    requiresRawMaterials: z.boolean(),
-    rawMaterials: z.array(z.object({
-        rawMaterialId: z.string(),
-        rawMaterialName: z.string()
-    })),
+    estimatedDuration: z.number().min(0, "Estimated duration must be positive"),
     scrapReasonSamples: z.array(z.string()),
     toolRequirement: z.array(z.string()),
-    jobLinkedToMachineJob: z.boolean(),
+    minimumWorkersRequired: z.number().min(1, "Minimum workers required must be at least 1"),
     qualityCheckParameters: z.array(z.string()),
+    qualityCheckFrequency: z.enum(['Per Unit', 'Per Batch', 'Per Shift', 'Daily']),
     costType: z.enum(['Fixed', 'Per Unit', 'Hourly']),
     costPerUnit: z.number().optional(),
     hourlyCostRate: z.number().optional(),
     fixedCostPerDay: z.number().optional(),
-    jobOutputName: z.string().min(1, "Job output name is required"),
-    estimatedDuration: z.number().min(0, "Estimated duration must be positive"),
-    minimumWorkersRequired: z.number().min(1, "Minimum workers required must be at least 1"),
-    qualityCheckFrequency: z.enum(['Per Unit', 'Per Batch', 'Per Shift', 'Daily']),
 });
 
 type ManualJobForm = z.infer<typeof manualJobSchema>;
@@ -111,12 +101,10 @@ const fieldGroups = {
     qualityControl: [
         { label: "Quality Check Parameters", key: "qualityCheckParameters", type: "multiselect", icon: Shield },
         { label: "Quality Check Frequency", key: "qualityCheckFrequency", type: "select", icon: Shield, options: ['Per Unit', 'Per Batch', 'Per Shift', 'Daily'] },
+        { label: "Scrap Reason Samples", key: "scrapReasonSamples", type: "multiselect", icon: AlertCircle },
     ],
     costing: [
         { label: "Cost Type", key: "costType", type: "select", icon: DollarSign, options: ['Fixed', 'Per Unit', 'Hourly'] },
-    ],
-    output: [
-        { label: "Job Output Name", key: "jobOutputName", type: "text", icon: Package },
     ]
 };
 
@@ -133,23 +121,16 @@ export function ManualJobInputForm() {
         jobType: "Process",
         manualJobCategory: "Assembly",
         jobDescription: "",
-        inputType: "Unit",
-        inputPerUnit: 0,
-        inputUnitOfMeasure: "",
-        requiresRawMaterials: false,
-        rawMaterials: [],
+        estimatedDuration: 0,
         scrapReasonSamples: [],
         toolRequirement: [],
-        jobLinkedToMachineJob: false,
+        minimumWorkersRequired: 1,
         qualityCheckParameters: [],
+        qualityCheckFrequency: "Per Batch",
         costType: "Fixed",
         costPerUnit: 0,
         hourlyCostRate: 0,
-        fixedCostPerDay: 0,
-        jobOutputName: "",
-        estimatedDuration: 0,
-        minimumWorkersRequired: 1,
-        qualityCheckFrequency: "Per Batch"
+        fixedCostPerDay: 0
     });
 
     useEffect(() => {
@@ -548,7 +529,7 @@ export function ManualJobInputForm() {
 
                     {tabNames.map((tabName) => (
                         <TabsContent key={tabName} value={tabName}>
-                        <Card>
+                            <Card>
                                 <CardHeader>
                                     <CardTitle className="capitalize">{tabName.replace(/([A-Z])/g, ' $1').trim()}</CardTitle>
                                 </CardHeader>
@@ -576,8 +557,8 @@ export function ManualJobInputForm() {
                                         </Button>
                                     )}
                                 </CardFooter>
-                        </Card>
-                    </TabsContent>
+                            </Card>
+                        </TabsContent>
                     ))}
                 </Tabs>
             </form>

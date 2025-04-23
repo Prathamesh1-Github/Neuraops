@@ -11,9 +11,10 @@ type InventoryItem = {
 };
 
 export function InventoryChart() {
-  const [inventoryType, setInventoryType] = useState<'raw' | 'finished' | 'packaging'>('raw');
+  const [inventoryType, setInventoryType] = useState<'raw' | 'finished' | 'semifinished' | 'packaging'>('raw');
   const [rawMaterialsData, setRawMaterialsData] = useState<InventoryItem[]>([]);
   const [finishedGoodsData, setFinishedGoodsData] = useState<InventoryItem[]>([]);
+  const [semifinishedGoodsData, setSemiFinishedGoodsData] = useState<InventoryItem[]>([]);
   const [packagingMaterialsData, setPackagingMaterialsData] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -23,10 +24,12 @@ export function InventoryChart() {
         const rawRes = await fetch('http://localhost:3000/api/v1/rawmaterial');
         const productRes = await fetch('http://localhost:3000/api/v1/product');
         const packagingRes = await fetch('http://localhost:3000/api/v1/packaging-materials');
+        const semifinishedproductRes = await fetch('http://localhost:3000/api/v1/semifinished');
 
         const rawMaterials = await rawRes.json();
         const products = await productRes.json();
         const packaging = await packagingRes.json();
+        const semifinishedproducts = await semifinishedproductRes.json();
 
         setRawMaterialsData(
           rawMaterials.rawMaterials.map((item: any) => ({
@@ -39,6 +42,15 @@ export function InventoryChart() {
 
         setFinishedGoodsData(
           products.products.map((item: any) => ({
+            name: item.productName,
+            current: item.currentStock,
+            min: item.minimumStockLevel,
+            max: item.reorderPoint,
+          }))
+        );
+
+        setSemiFinishedGoodsData(
+          semifinishedproducts.products.map((item: any) => ({
             name: item.productName,
             current: item.currentStock,
             min: item.minimumStockLevel,
@@ -73,6 +85,8 @@ export function InventoryChart() {
       ? rawMaterialsData
       : inventoryType === 'finished'
       ? finishedGoodsData
+      : inventoryType === 'semifinished'
+      ? semifinishedGoodsData
       : packagingMaterialsData;
 
   return (
@@ -83,6 +97,7 @@ export function InventoryChart() {
             <TabsList>
               <TabsTrigger value="raw">Raw Materials</TabsTrigger>
               <TabsTrigger value="finished">Finished Goods</TabsTrigger>
+              <TabsTrigger value="semifinished">SemiFinished Goods</TabsTrigger>
               <TabsTrigger value="packaging">Packaging Materials</TabsTrigger>
             </TabsList>
           </div>

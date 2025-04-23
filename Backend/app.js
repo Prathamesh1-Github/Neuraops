@@ -35,6 +35,7 @@ const productionPlanRouter = require('./routes/productionPlan')
 const productionOutputs = require('./routes/productionOutputs')
 const semiFinishedProduct = require('./routes/semiFinishedProductRoutes')
 
+const productionInsights = require('./routes/productionInsights')
 
 
 app.use(express.json());
@@ -69,7 +70,10 @@ app.use("/api/v1/getalldatadashboard", getAllDashboardData);
 app.use("/api/v1/productionoutput", productionOutputs);
 app.use("/api/v1/semifinished", semiFinishedProduct);   
 
-app.use('/api/manual-job-productions', manualJobProductionRoutes);
+app.use('/api/v1/manual-job-productions', manualJobProductionRoutes);
+
+app.use('/api/v1/production-insights', productionInsights);
+
 
 const port = process.env.PORT || 3000;
 

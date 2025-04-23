@@ -1,73 +1,78 @@
 const ProductProduction = require('../modles/ProductProduction');
 const Product = require('../modles/Product');
 const RawMaterial = require('../modles/RawMaterial');
+const SemiFinishedProduct = require('../modles/SemiFinishedProduct');
 const { StatusCodes } = require('http-status-codes');
-
-// const saveProductProduction = async (req, res) => {
-//     try {
-//         const productionData = await ProductProduction.create(req.body);
-
-//         // Get the product details to adjust stock
-//         const product = await Product.findById(req.body.productId);
-//         if (!product) {
-//             return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
-//         }
-
-//         // Reduce raw material stock
-//         for (const material of product.rawMaterials) {
-//             const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: material.rawMaterialId });
-//             console.log(rawMaterial)
-//             if (rawMaterial) {
-//                 rawMaterial.currentStockLevel -= material.quantity * req.body.goodUnitsProduced; // Adjust stock based on production
-//                 await rawMaterial.save();
-//             }
-//         }
-
-//         // Increase product stock
-//         product.currentStock += req.body.goodUnitsProduced;
-//         await product.save();
-
-//         res.status(StatusCodes.CREATED).json({ message: "Production data saved and inventory updated successfully", productionData });
-//     } catch (error) {
-//         console.error("Error saving production data:", error);
-//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error saving production data.", error: error.message });
-//     }
-// };
 
 const saveProductProduction = async (req, res) => {
     try {
-        const productionData = await ProductProduction.create(req.body);
-        console.log(productionData);
+        const productionData = req.body;
 
-        const product = await Product.findById(req.body.productId);
+        // Save the production entry
+        const savedProduction = await ProductProduction.create(productionData);
+
+        // Try to find in finished or semi-finished
+        let product = await Product.findById(productionData.productId);
+        let isSemiFinished = false;
+        
+        if (!product) {
+            product = await SemiFinishedProduct.findById(productionData.productId);
+            isSemiFinished = true;
+        }
+
         if (!product) {
             return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
         }
 
-        // 🔁 Use actualMaterialUsed instead of estimated
-        const actualMaterialUsed = req.body.actualMaterialUsed || {};
+        // Handle raw materials and semi-finished products from actualMaterialUsed
+        if (productionData.actualMaterialUsed) {
+            for (const [materialId, quantity] of Object.entries(productionData.actualMaterialUsed)) {
+                if (!quantity || quantity <= 0) continue;
 
-        for (const [rawMaterialId, qtyUsed] of Object.entries(actualMaterialUsed)) {
-            const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: rawMaterialId });
-            if (rawMaterial) {
-                rawMaterial.currentStockLevel -= qtyUsed;
-                await rawMaterial.save();
+                // First try to find as raw material
+                const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: materialId });
+                if (rawMaterial) {
+                    // Update raw material stock using updateOne to avoid validation
+                    await RawMaterial.updateOne(
+                        { rawMaterialCode: materialId },
+                        { $inc: { currentStockLevel: -quantity } }
+                    );
+                    continue;
+                }
+
+                // If not a raw material, try to find as semi-finished product
+                const semiFinishedProduct = await SemiFinishedProduct.findById(materialId);
+                if (semiFinishedProduct) {
+                    semiFinishedProduct.currentStock -= quantity;
+                    await semiFinishedProduct.save();
+                }
             }
         }
 
-        // ✅ Increase product stock based on good units produced
-        product.currentStock += req.body.goodUnitsProduced;
-        await product.save();
+        // Update the produced product's stock
+        if (isSemiFinished) {
+            // Update semi-finished product stock
+            await SemiFinishedProduct.updateOne(
+                { _id: productionData.productId },
+                { $inc: { currentStock: productionData.goodUnitsProduced } }
+            );
+        } else {
+            // Update finished product stock
+            await Product.updateOne(
+                { _id: productionData.productId },
+                { $inc: { currentStock: productionData.goodUnitsProduced } }
+            );
+        }
 
-        res.status(StatusCodes.CREATED).json({ 
-            message: "Production data saved and inventory updated successfully", 
-            productionData 
+        return res.status(StatusCodes.CREATED).json({ 
+            message: "Production data saved successfully", 
+            savedProduction 
         });
 
     } catch (error) {
-        console.error("Error saving production data:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error saving production data.", 
+        console.error("Error saving production:", error);
+        return res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
+            message: "Failed to save production data",
             error: error.message 
         });
     }
@@ -156,25 +161,47 @@ const getProductProductionUsage = async (req, res) => {
 // CONTROLLER: Estimate material usage from production input (without saving)
 const getEstimatedMaterialUsage = async (req, res) => {
     try {
-        const productionData = req.body; // Array of product production entries
-        const usage = {};
+        const productionData = req.body;
+        const materialUsage = {};
+        const semiFinishedUsage = {};
 
         for (const data of productionData) {
-            const product = await Product.findById(data.productId);
+            // Find the product (either finished or semi-finished)
+            let product = await Product.findById(data.productId);
+            if (!product) {
+                product = await SemiFinishedProduct.findById(data.productId);
+            }
+
             if (!product) continue;
 
-            for (const mat of product.rawMaterials) {
-                const requiredQty = mat.quantity * (data.goodUnitsProduced+data.scrapUnits);
+            const multiplier = data.totalUnitsProduced;
 
-                if (!usage[mat.rawMaterialId]) usage[mat.rawMaterialId] = 0;
-                usage[mat.rawMaterialId] += requiredQty;
+            // Calculate raw material usage
+            if (product.rawMaterials && Array.isArray(product.rawMaterials)) {
+                for (const mat of product.rawMaterials) {
+                    const qty = mat.quantity * multiplier;
+                    if (!materialUsage[mat.rawMaterialId]) materialUsage[mat.rawMaterialId] = 0;
+                    materialUsage[mat.rawMaterialId] += qty;
+                }
+            }
+
+            // Calculate semi-finished product usage
+            if (product.semiFinishedComponents && Array.isArray(product.semiFinishedComponents)) {
+                for (const semi of product.semiFinishedComponents) {
+                    const qty = semi.quantity * multiplier;
+                    if (!semiFinishedUsage[semi.productId]) semiFinishedUsage[semi.productId] = 0;
+                    semiFinishedUsage[semi.productId] += qty;
+                }
             }
         }
 
-        res.status(StatusCodes.OK).json({ estimatedMaterialUsage: usage });
+        res.status(200).json({
+            estimatedMaterialUsage: materialUsage,
+            estimatedSemiFinishedUsage: semiFinishedUsage
+        });
     } catch (error) {
-        console.error("Error estimating material usage:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error calculating estimated usage." });
+        console.error("Error estimating usage:", error);
+        res.status(500).json({ message: "Error calculating estimated usage." });
     }
 };
 

@@ -1,7 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const {
-    createManualJobProduction
+    createManualJobProduction,
+    getManualJobProduction
 } = require("../controllers/manualJobProductionController");
 
 
@@ -9,5 +10,6 @@ const {
 router
     .route("/")
     .post(createManualJobProduction)
+    .get(getManualJobProduction)
 
 module.exports = router;

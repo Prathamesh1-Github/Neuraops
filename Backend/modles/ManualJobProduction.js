@@ -19,22 +19,6 @@ const ManualJobProductionSchema = new mongoose.Schema({
         ref: 'ManualJob',
         required: true
     },
-    // Input quantities of raw materials used
-    inputQuantities: [{
-        rawMaterialId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'RawMaterial',
-            required: true
-        },
-        rawMaterialName: {
-            type: String,
-            required: true
-        },
-        quantity: {
-            type: Number,
-            required: true
-        }
-    }],
     // Output quantity of the product/semi-finished product
     outputQuantity: {
         type: Number,

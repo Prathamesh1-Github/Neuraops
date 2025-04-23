@@ -67,11 +67,31 @@ const getProductsWithManualJobs = async (req, res) => {
 };
 
 
+// 🔹 Get products that use machines
+const getProductsWithMachines = async (req, res) => {
+    try {
+        const products = await Product.find({ machines: { $exists: true, $not: { $size: 0 } } })
+            .populate('machines.machineId', 'machineName')
+            .populate('rawMaterials.rawMaterialId', 'rawMaterialName')
+            .populate('manualJobs.jobId', 'jobName');
+
+        res.status(StatusCodes.OK).json({ products });
+    } catch (error) {
+        console.error('Error fetching products with machines:', error);
+        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
+            message: 'Error fetching products with machines',
+            error: error.message
+        });
+    }
+};
+
+
 
 module.exports = {
     saveProduct,
     getProducts,
     updateProductStock,
-    getProductsWithManualJobs
+    getProductsWithManualJobs,
+    getProductsWithMachines
 };
 
