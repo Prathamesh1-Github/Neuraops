@@ -6,13 +6,16 @@ ERP for a plastics injection-moulding plant (PET preforms, closures, bottles): p
 
 ## Run it
 
+Requires Node.js ≥ 20.19 and PostgreSQL.
+
 ```bash
-# 1. Backend (port 3000)
+# 1. Backend — NestJS + Prisma + PostgreSQL (port 3000)
 cd Backend
-cp .env.example .env        # set MONGO_URI
+cp .env.example .env        # set DATABASE_URL
 npm install
+npm run db:migrate          # create the database schema
 npm run seed -- --yes       # optional: wipes ERP data and loads 45 days of demo activity
-npm run dev
+npm run start:dev           # API at /api/v1, Swagger UI at http://localhost:3000/api/docs
 
 # 2. Frontend (Vite)
 cd Frontend
@@ -20,7 +23,9 @@ npm install
 npm run dev                 # VITE_API_URL defaults to http://localhost:3000/api/v1
 ```
 
-`npm run seed` deletes the ERP collections in the database named by `MONGO_URI` before loading demo data. It asks for `--yes`.
+`npm run seed` deletes the ERP data in the database named by `DATABASE_URL` before loading demo data. It asks for `--yes`.
+
+Coming from the MongoDB version? `npm run migrate:mongo` copies and verifies the existing data — see [MIGRATION.md](MIGRATION.md). Backend details: [Backend/README.md](Backend/README.md); API reference: [API_DOCUMENTATION.md](API_DOCUMENTATION.md).
 
 ## How the pieces connect
 
@@ -34,7 +39,7 @@ npm run dev                 # VITE_API_URL defaults to http://localhost:3000/api
 | **Payment / credit note** | Recorded on the order and the sales ledger together; invoices are marked paid when settled. |
 | **Monthly finance** | COGS, gross/net profit, break-even and inventory turnover are calculated. "Fill from system data" pre-fills revenue, volumes, material cost, inventory and cash flow. |
 
-Every calculation lives on the server (`Backend/models`, `Backend/services`); forms show the same formulas live so users can check numbers before saving. Multi-step updates run in a MongoDB transaction when the server supports it (Atlas / replica set).
+Every calculation lives on the server (`Backend/src/modules`); forms show the same formulas live so users can check numbers before saving. Every multi-step update runs in a single PostgreSQL transaction, and stock is locked while it moves, so two users can't oversell the same units.
 
 ## Forms
 

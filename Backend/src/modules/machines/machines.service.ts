@@ -1,0 +1,55 @@
+import { Injectable } from '@nestjs/common';
+import { withUniqueGuard } from '../../common/errors/prisma-errors';
+import type { JsonObject } from '../../common/serialization/json';
+import type { Machine } from '../../generated/prisma/client';
+import { PrismaService, type Tx } from '../../database/prisma.service';
+import { MasterCrudService } from '../masters/master-crud.service';
+import type { MachineDto } from './machine.dto';
+import { machineToDraft, serializeMachine, validateMachine } from './machine.rules';
+
+@Injectable()
+export class MachinesService extends MasterCrudService<Machine, MachineDto> {
+  protected readonly names = { label: 'Machine', listKey: 'machines', itemKey: 'machine' };
+
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected findAll(): Promise<Machine[]> {
+    return this.prisma.machine.findMany({ orderBy: { machineId: 'asc' } });
+  }
+
+  protected findById(id: string, db: Tx = this.prisma): Promise<Machine | null> {
+    return db.machine.findUnique({ where: { id } });
+  }
+
+  protected toDraft(row: Machine): MachineDto {
+    return machineToDraft(row);
+  }
+
+  protected async write(tx: Tx, id: string | null, draft: MachineDto): Promise<string> {
+    const data = validateMachine(draft);
+    return withUniqueGuard(data, async () =>
+      id ? (await tx.machine.update({ where: { id }, data })).id : (await tx.machine.create({ data })).id,
+    );
+  }
+
+  protected serialize(row: Machine): JsonObject {
+    return serializeMachine(row);
+  }
+
+  protected override async beforeDelete(m: Machine): Promise<void> {
+    await MasterCrudService.blockIf(
+      this.prisma.production.count({ where: { machineId: m.machineId } }),
+      `${m.machineName} has production records and cannot be deleted. Set its status to Idle instead.`,
+    );
+    await MasterCrudService.blockIf(
+      this.prisma.productMachine.count({ where: { machineId: m.machineId } }),
+      `${m.machineName} is used in a product routing. Remove it from those products first.`,
+    );
+  }
+
+  protected async deleteRow(id: string): Promise<void> {
+    await this.prisma.machine.delete({ where: { id } });
+  }
+}

@@ -1,0 +1,86 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
+import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
+import { DaysQueryDto, ProductionBatchDto, ProductionDto, ProductionQueryDto } from './production.dto';
+import { ProductionService } from './production.service';
+
+@ApiTags('Machine production (OEE)')
+@Controller('production')
+export class ProductionController {
+  constructor(private readonly production: ProductionService) {}
+
+  @Get('summary')
+  @ApiOp(
+    'Production summary',
+    'Daily OEE trend, per-machine aggregates, latest vs previous production day. Default window 14 days.',
+  )
+  @ApiOkResponse({ description: '{ days, overall, trend, perMachine, latest, previous }' })
+  summary(@Query() q: DaysQueryDto) {
+    return this.production.summary(q.days);
+  }
+
+  @Get('latest')
+  @ApiOp('Entries from the most recent production day')
+  @ApiOkResponse({ description: '{ latestProductions }' })
+  latest() {
+    return this.production.latest();
+  }
+
+  @Get('machineaverage')
+  @ApiOp('All-time aggregated OEE per machine', 'Response is a bare array.')
+  @ApiOkResponse({ description: '[{ machineId, entries, availability, performance, quality, oee, … }]' })
+  machineAverage() {
+    return this.production.machineAverage();
+  }
+
+  @Post('batch')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOp(
+    'Save a shift for several machines',
+    'All entries are saved in one transaction — if any fails, nothing is saved.',
+  )
+  @ApiCreatedResponse({ description: '{ message, productions }' })
+  @ApiValidationErrors()
+  createBatch(@Body() body: ProductionBatchDto) {
+    return this.production.createBatch(body.entries);
+  }
+
+  @Get()
+  @ApiOp('List production entries', 'Newest first. Product is populated (productName, productId).')
+  @ApiOkResponse({ description: '{ productions }' })
+  list(@Query() q: ProductionQueryDto) {
+    return this.production.list(q);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOp(
+    'Save one production entry',
+    'Run time, good units, availability, performance, quality, OEE and capacity are calculated.',
+  )
+  @ApiCreatedResponse({ description: '{ message: "Production entry saved", productionData }' })
+  @ApiValidationErrors()
+  create(@Body() body: ProductionDto) {
+    return this.production.create(body);
+  }
+
+  @Put(':id')
+  @ApiOp('Update a production entry')
+  @ApiIdParam()
+  @ApiOkResponse({ description: '{ message: "Production entry updated", productionData }' })
+  @ApiValidationErrors()
+  @ApiNotFound('Production entry')
+  update(@Param('id', ObjectIdPipe) id: string, @Body() body: ProductionDto) {
+    return this.production.update(id, body);
+  }
+
+  @Delete(':id')
+  @ApiOp('Delete a production entry')
+  @ApiIdParam()
+  @ApiOkResponse({ description: '{ message: "Production entry deleted" }' })
+  @ApiNotFound('Production entry')
+  remove(@Param('id', ObjectIdPipe) id: string) {
+    return this.production.remove(id);
+  }
+}

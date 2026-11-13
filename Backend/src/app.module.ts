@@ -1,0 +1,49 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { configuration, validateEnv, type AppConfig } from './config/configuration';
+import { PrismaModule } from './database/prisma.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { FinanceModule } from './modules/finance/finance.module';
+import { HealthController } from './modules/health/health.controller';
+import { CustomersModule } from './modules/customers/customers.module';
+import { LedgersModule } from './modules/ledgers/ledgers.module';
+import { MachinesModule } from './modules/machines/machines.module';
+import { ManualJobsModule } from './modules/manual-jobs/manual-jobs.module';
+import { MaterialsModule } from './modules/materials/materials.module';
+import { OrdersModule } from './modules/orders/orders.module';
+import { ProductProductionModule } from './modules/product-production/product-production.module';
+import { ProductionModule } from './modules/production/production.module';
+import { ProductsModule } from './modules/products/products.module';
+import { StockIntakeModule } from './modules/stock-intake/stock-intake.module';
+import { SuppliersModule } from './modules/suppliers/suppliers.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, cache: true, load: [configuration], validate: validateEnv }),
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppConfig, true>) => [
+        { ttl: config.get('rateLimit', { infer: true }).ttlMs, limit: config.get('rateLimit', { infer: true }).limit },
+      ],
+    }),
+    PrismaModule,
+    MachinesModule,
+    MaterialsModule,
+    SuppliersModule,
+    CustomersModule,
+    ManualJobsModule,
+    ProductsModule,
+    ProductionModule,
+    ProductProductionModule,
+    StockIntakeModule,
+    OrdersModule,
+    LedgersModule,
+    FinanceModule,
+    DashboardModule,
+  ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+})
+export class AppModule {}
