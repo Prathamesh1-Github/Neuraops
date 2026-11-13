@@ -1,229 +1,356 @@
-import { useState, useEffect, ChangeEvent, FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import axios from 'axios';
-import { motion, AnimatePresence } from "framer-motion";
-import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { useToast } from '@/hooks/use-toast';
-import { Separator } from "@/components/ui/separator";
-import { 
-    ArrowLeft, 
-    Plus, 
-    Save,
-    Timer,
-    Clock,
-    Box,
-    CheckCircle2,
-    XCircle,
-    Hourglass,
-    Settings,
-    Gauge,
-    ChevronDown,
-    ChevronUp,
-    Factory
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Factory, CalendarDays, ChevronDown, AlertTriangle } from 'lucide-react';
+import { api } from '@/lib/api';
+import { num, pct, today } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { useDraftForm, type Errors } from '@/hooks/useDraftForm';
+import { useFetch } from '@/hooks/useFetch';
+import { Switch } from '@/components/ui/switch';
+import { FormShell, FormSection } from '@/components/form/FormShell';
+import { Field, FieldGrid, NumberInput, Combobox, PlainSelect, DateField } from '@/components/form/fields';
+import { useSubmit } from '@/components/form/useSubmit';
+import { StatusBadge } from '@/components/common/ui';
+import { SHIFTS, type Machine, type Product, type Production } from '@/types';
 
-interface MachineData {
-    machineId: number;
-    machineName: string;
+type Entry = {
+  ran: boolean;
+  productId: string;
+  operatorName: string;
+  availableMachineTime: number | null;
+  plannedProductionTime: number | null;
+  totalDowntime: number | null;
+  changeoverTime: number | null;
+  idealCycleTime: number | null;
+  totalUnitsProduced: number | null;
+  scrapUnits: number | null;
+  reworkUnits: number | null;
+};
+
+type Values = { productionDate: string; shift: string; entries: Record<string, Entry> };
+
+/** Same maths as Backend/models/Production.js — shown live so supervisors can sanity-check. */
+function calcOee(e: Partial<Entry>) {
+  const planned = e.plannedProductionTime ?? 0;
+  const run = Math.max(planned - (e.totalDowntime ?? 0) - (e.changeoverTime ?? 0), 0);
+  const total = e.totalUnitsProduced ?? 0;
+  const good = Math.max(total - (e.scrapUnits ?? 0), 0);
+  const ideal = e.idealCycleTime ?? 0;
+  const availability = planned > 0 ? run / planned : 0;
+  const performance = run > 0 && ideal > 0 ? Math.min((ideal * total) / (run * 60), 1) : 0;
+  const rawPerformance = run > 0 && ideal > 0 ? (ideal * total) / (run * 60) : 0;
+  const quality = total > 0 ? good / total : 0;
+  return {
+    run, good, firstPass: Math.max(good - (e.reworkUnits ?? 0), 0),
+    capacity: ideal > 0 ? Math.floor((planned * 60) / ideal) : 0,
+    availability: availability * 100, performance: performance * 100, quality: quality * 100,
+    oee: availability * performance * quality * 100, overSpeed: rawPerformance > 1.02,
+  };
 }
 
-interface FormData {
-    [key: string]: number | null;
+const oeeTone = (v: number) => (v >= 85 ? 'text-success' : v >= 65 ? 'text-foreground' : 'text-destructive');
+
+const shiftMinutes = (shift: string, m?: Machine) => (shift === 'General' ? Math.min(Math.round((m?.availableMachineTime ?? 8) * 60), 1440) : 720);
+
+function blankEntry(m: Machine, shift: string, productId: string): Entry {
+  const available = shiftMinutes(shift, m);
+  return {
+    ran: m.status === 'Running',
+    productId,
+    operatorName: '',
+    availableMachineTime: available,
+    plannedProductionTime: Math.max(available - 30, 0),
+    totalDowntime: null,
+    changeoverTime: 0,
+    idealCycleTime: m.idealCycleTime ?? null,
+    totalUnitsProduced: null,
+    scrapUnits: null,
+    reworkUnits: 0,
+  };
 }
 
-const fieldMappings = [
-    { label: "Planned Production Time (Minutes/Hours)", key: "plannedProductionTime", icon: Timer },
-    { label: "Actual Production Time (Minutes/Hours)", key: "actualProductionTime", icon: Clock },
-    { label: "Total Units Produced (Units)", key: "totalUnitsProduced", icon: Box },
-    { label: "Good Units Produced (Units)", key: "goodUnitsProduced", icon: CheckCircle2 },
-    { label: "Good Units Without Rework (Units)", key: "goodUnitsWithoutRework", icon: CheckCircle2 },
-    { label: "Scrap Units (Units)", key: "scrapUnits", icon: XCircle },
-    { label: "Ideal Cycle Time (Seconds per Unit)", key: "idealCycleTime", icon: Hourglass },
-    { label: "Total Downtime (Minutes/Hours)", key: "totalDowntime", icon: Timer },
-    { label: "Total Time Taken (Minutes/Hours)", key: "totalTimeTaken", icon: Clock },
-    { label: "Changeover Time (Minutes)", key: "changeoverTime", icon: Settings },
-    { label: "Actual Machine Run Time (Minutes/Hours)", key: "actualMachineRunTime", icon: Timer },
-    { label: "Available Machine Time (Minutes/Hours)", key: "availableMachineTime", icon: Clock },
-    { label: "Max Production Capacity (Units per Time)", key: "maxProductionCapacity", icon: Gauge }
-];
+const validate = (v: Values): Errors => {
+  const e: Errors = {};
+  const ran = Object.entries(v.entries).filter(([, x]) => x.ran);
+  if (!v.productionDate) e.productionDate = 'Choose the production date';
+  else if (v.productionDate > today()) e.productionDate = 'Production date cannot be in the future';
+  if (!ran.length) e.entries = 'Switch on at least one machine that ran this shift';
+  for (const [id, x] of ran) {
+    const k = (f: string) => `${id}.${f}`;
+    const need = (f: keyof Entry, label: string) => {
+      if (x[f] === null || x[f] === undefined || x[f] === '') e[k(f)] = `${label} is required`;
+    };
+    need('availableMachineTime', 'Available time');
+    need('plannedProductionTime', 'Planned time');
+    need('totalDowntime', 'Downtime');
+    need('totalUnitsProduced', 'Units produced');
+    need('scrapUnits', 'Scrap');
+    if (!(Number(x.idealCycleTime) > 0)) e[k('idealCycleTime')] = 'Ideal cycle time must be above 0';
+    if ((x.plannedProductionTime ?? 0) > (x.availableMachineTime ?? 0)) e[k('plannedProductionTime')] = 'Cannot exceed available time';
+    if ((x.totalDowntime ?? 0) + (x.changeoverTime ?? 0) > (x.plannedProductionTime ?? 0)) e[k('totalDowntime')] = 'Downtime + changeover exceed planned time';
+    if ((x.scrapUnits ?? 0) > (x.totalUnitsProduced ?? 0)) e[k('scrapUnits')] = 'Scrap cannot exceed units produced';
+    if ((x.reworkUnits ?? 0) > (x.totalUnitsProduced ?? 0) - (x.scrapUnits ?? 0)) e[k('reworkUnits')] = 'Rework cannot exceed good units';
+  }
+  return e;
+};
 
 export function ProductionInputForm() {
-    const [machines, setMachines] = useState<MachineData[]>([]);
-    const [formData, setFormData] = useState<{ [key: number]: FormData }>({});
-    const [expandedMachine, setExpandedMachine] = useState<number | null>(null);
-    const { toast } = useToast();
+  const navigate = useNavigate();
+  const machines = useFetch<Machine[]>('/machine', (r) => r.machines);
+  const products = useFetch<Product[]>('/product', (r) => r.products);
+  const form = useDraftForm<Values>({ key: 'machine-production:daily', initial: { productionDate: today(), shift: 'Day', entries: {} }, validate });
+  const v = form.values;
+  const existing = useFetch<Production[]>(v.productionDate ? `/production?from=${v.productionDate}&to=${v.productionDate}` : null, (r) => r.productions);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
-    useEffect(() => {
-        axios.get('http://localhost:3000/api/v1/machine')
-            .then(response => {
-                setMachines(response.data.machines);
-                const initialFormData: { [key: number]: FormData } = {};
-                response.data.machines.forEach((machine: MachineData) => {
-                    initialFormData[machine.machineId] = fieldMappings.reduce((acc, field) => ({
-                        ...acc,
-                        [field.key]: null
-                    }), {});
-                    initialFormData[machine.machineId].machineId = machine.machineId;
-                });
-                setFormData(initialFormData);
-            })
-            .catch(error => {
-                toast({
-                    title: "Error fetching machines",
-                    description: "Could not load machines. Please try again.",
-                    variant: "destructive"
-                });
-            });
-    }, [toast]);
+  // Products each machine can make (from product routes).
+  const productsFor = useMemo(() => {
+    const map: Record<string, Product[]> = {};
+    for (const p of products.data ?? []) for (const m of p.machines ?? []) (map[m.machineId] ||= []).push(p);
+    return map;
+  }, [products.data]);
 
-    const handleInputChange = (e: ChangeEvent<HTMLInputElement>, machineId: number, key: keyof FormData) => {
-        const { value } = e.target;
-        setFormData((prev) => ({
-            ...prev,
-            [machineId]: {
-                ...prev[machineId],
-                [key]: Number(value) || 0
-            }
-        }));
-    };
+  // Make sure every machine has an entry (keeps drafted values).
+  useEffect(() => {
+    if (!machines.data || !products.data) return;
+    const missing = machines.data.filter((m) => !v.entries[m.machineId]);
+    if (!missing.length) return;
+    if (!form.restored) {
+      // Fresh form: pre-fill without marking it as edited (so no "restored draft" banner next time).
+      form.hydrate({
+        productionDate: today(),
+        shift: 'Day',
+        entries: Object.fromEntries(machines.data.map((m) => [m.machineId, blankEntry(m, 'Day', productsFor[m.machineId]?.[0]?._id ?? '')])),
+      });
+      return;
+    }
+    form.setValues((prev) => ({
+      ...prev,
+      entries: {
+        ...prev.entries,
+        ...Object.fromEntries(missing.map((m) => [m.machineId, blankEntry(m, prev.shift, productsFor[m.machineId]?.[0]?._id ?? '')])),
+      },
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machines.data, products.data]);
 
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        try {
-            await Promise.all(machines.map(machine => 
-                axios.post(`http://localhost:3000/api/v1/production/`, formData[machine.machineId])
-            ));
-            toast({
-                title: "Success!",
-                description: "Production data for all machines has been stored."
-            });
-        } catch (error) {
-            toast({
-                title: "Error saving data",
-                description: "There was an issue saving the data. Please try again.",
-                variant: "destructive"
-            });
-        }
-    };
+  const setEntry = (id: string, patch: Partial<Entry>) => {
+    form.setValues((prev) => ({ ...prev, entries: { ...prev.entries, [id]: { ...prev.entries[id], ...patch } } }));
+    const keys = Object.keys(patch).map((f) => `${id}.${f}`);
+    if (keys.some((k) => form.errors[k])) form.setErrors({ ...form.errors, ...Object.fromEntries(keys.map((k) => [k, undefined])) });
+  };
 
-    return (
-        <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="container mx-auto py-8 px-4 max-w-7xl"
-        >
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-                <div className="space-y-2">
-                    <div className="flex items-center gap-3">
-                        <Factory className="h-8 w-8 text-primary" />
-                        <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
-                            Machine Production Data Entry
-                        </h1>
+  const changeShift = (shift: string) => {
+    form.setValues((prev) => ({
+      ...prev,
+      shift,
+      entries: Object.fromEntries(Object.entries(prev.entries).map(([id, e]) => {
+        const m = machines.data?.find((x) => x.machineId === id);
+        const available = shiftMinutes(shift, m);
+        return [id, { ...e, availableMachineTime: available, plannedProductionTime: Math.min(e.plannedProductionTime ?? available - 30, available) }];
+      })),
+    }));
+  };
+
+  const alreadyRecorded = (id: string) => (existing.data ?? []).filter((p) => p.machineId === id && p.shift === v.shift);
+
+  const ranEntries = Object.entries(v.entries).filter(([, e]) => e.ran);
+  const totals = ranEntries.reduce(
+    (a, [, e]) => {
+      const c = calcOee(e);
+      a.planned += e.plannedProductionTime ?? 0;
+      a.run += c.run;
+      a.ideal += (e.idealCycleTime ?? 0) * (e.totalUnitsProduced ?? 0);
+      a.total += e.totalUnitsProduced ?? 0;
+      a.good += c.good;
+      return a;
+    },
+    { planned: 0, run: 0, ideal: 0, total: 0, good: 0 }
+  );
+  const A = totals.planned ? totals.run / totals.planned : 0;
+  const P = totals.run ? Math.min(totals.ideal / (totals.run * 60), 1) : 0;
+  const Q = totals.total ? totals.good / totals.total : 0;
+
+  const submit = useSubmit(form, {
+    save: async (vals) =>
+      api.post('/production/batch', {
+        entries: Object.entries(vals.entries)
+          .filter(([, e]) => e.ran)
+          .map(([machineId, e]) => ({
+            machineId,
+            productId: e.productId || undefined,
+            productionDate: vals.productionDate,
+            shift: vals.shift,
+            operatorName: e.operatorName,
+            availableMachineTime: e.availableMachineTime,
+            plannedProductionTime: e.plannedProductionTime,
+            totalDowntime: e.totalDowntime,
+            changeoverTime: e.changeoverTime ?? 0,
+            idealCycleTime: e.idealCycleTime,
+            totalUnitsProduced: e.totalUnitsProduced,
+            scrapUnits: e.scrapUnits,
+            reworkUnits: e.reworkUnits ?? 0,
+          })),
+      }).then((r) => r.data as { message: string }),
+    success: (r) => ({ title: r.message, description: `Shift OEE ${pct(A * P * Q * 100)} — next, record what each product made.` }),
+    onDone: () => navigate('/productproduction-entry'),
+  });
+
+  return (
+    <FormShell
+      title="Machine daily entry"
+      description="Times in minutes, output in units. OEE = availability × performance × quality, calculated as you type."
+      icon={Factory}
+      loading={machines.loading || products.loading}
+      draft={form}
+      onSubmit={submit}
+      submitLabel="Save shift"
+      cancelTo="/production"
+      sections={[
+        { id: 'shift', title: 'Date & shift', complete: !!v.productionDate, hasError: !!form.errors.productionDate },
+        ...(machines.data ?? []).map((m) => {
+          const e = v.entries[m.machineId];
+          const errs = Object.keys(form.errors).some((k) => k.startsWith(`${m.machineId}.`) && form.errors[k]);
+          return { id: m.machineId, title: m.machineName, complete: !!e && (!e.ran || (e.totalUnitsProduced ?? 0) > 0), hasError: errs };
+        }),
+      ]}
+      aside={
+        <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
+          <div className="text-xs text-muted-foreground">Shift OEE · {ranEntries.length} machine{ranEntries.length === 1 ? '' : 's'}</div>
+          <div className={cn('figure text-[34px] leading-none', totals.total ? oeeTone(A * P * Q * 100) : 'text-muted-foreground')}>{totals.total ? pct(A * P * Q * 100) : '—'}</div>
+          <div className="grid grid-cols-3 gap-1 pt-1 text-center text-xs">
+            <div><div className="text-muted-foreground">Avail.</div><div className="font-semibold tabular-nums">{pct(A * 100, 0)}</div></div>
+            <div><div className="text-muted-foreground">Perf.</div><div className="font-semibold tabular-nums">{pct(P * 100, 0)}</div></div>
+            <div><div className="text-muted-foreground">Quality</div><div className="font-semibold tabular-nums">{pct(Q * 100, 1)}</div></div>
+          </div>
+          <div className="border-t pt-2 text-xs text-muted-foreground">{num(totals.total)} units · {num(totals.good)} good</div>
+        </div>
+      }
+    >
+      <FormSection id="shift" title="Date & shift" icon={CalendarDays}>
+        <FieldGrid>
+          <DateField form={form} name="productionDate" label="Production date" required max={today()} />
+          <Field label="Shift" required>
+            <PlainSelect value={v.shift} onChange={changeShift} options={[...SHIFTS].map((s) => ({ value: s, label: s === 'General' ? 'General (full day)' : `${s} shift (12 h)` }))} />
+          </Field>
+        </FieldGrid>
+        {form.errors.entries && <p className="mt-3 text-xs font-medium text-destructive" data-field-error="true">{form.errors.entries}</p>}
+      </FormSection>
+
+      {(machines.data ?? []).map((m) => {
+        const e = v.entries[m.machineId];
+        if (!e) return null;
+        const c = calcOee(e);
+        const err = (f: string) => form.errors[`${m.machineId}.${f}`];
+        const dup = alreadyRecorded(m.machineId);
+        const expanded = open[m.machineId] ?? e.ran;
+        const num_ = (f: keyof Entry, label: string, suffix: string, opts: { integer?: boolean; hint?: string } = {}) => (
+          <Field label={label} error={err(f)} hint={opts.hint} required={f !== 'reworkUnits' && f !== 'changeoverTime'}>
+            <NumberInput value={e[f] as number | null} onChange={(val) => setEntry(m.machineId, { [f]: val } as Partial<Entry>)} suffix={suffix} integer={opts.integer} invalid={!!err(f)} aria-label={label} />
+          </Field>
+        );
+        return (
+          <section key={m.machineId} id={`section-${m.machineId}`} className={cn('scroll-mt-4 rounded-lg border bg-card shadow-sm', !e.ran && 'bg-muted/30')}>
+            <header className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+              <Switch checked={e.ran} onCheckedChange={(ran) => { setEntry(m.machineId, { ran }); setOpen((o) => ({ ...o, [m.machineId]: ran })); }} aria-label={`${m.machineName} ran this shift`} />
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setOpen((o) => ({ ...o, [m.machineId]: !expanded }))}>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-semibold">{m.machineName}</span>
+                    <span className="text-xs text-muted-foreground">{m.machineId}</span>
+                    <StatusBadge status={m.status} />
+                  </div>
+                  <div className="text-xs text-muted-foreground">{e.ran ? `${m.machineType} · ideal ${m.idealCycleTime ?? '—'} s/unit` : 'Did not run this shift'}</div>
+                </div>
+                {e.ran && (
+                  (e.totalUnitsProduced ?? 0) > 0
+                    ? <span className={cn('figure ml-auto text-2xl', oeeTone(c.oee))} title="OEE">{pct(c.oee)}</span>
+                    : <span className="ml-auto text-xs text-muted-foreground">Enter output to see OEE</span>
+                )}
+                <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-180', !e.ran && 'ml-auto')} />
+              </button>
+            </header>
+            {dup.length > 0 && (
+              <div className="mx-5 mb-3 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+                Already recorded for this date and shift ({num(dup.reduce((s, d) => s + d.totalUnitsProduced, 0))} units). Saving again adds another entry — switch this machine off if it's a repeat.
+              </div>
+            )}
+            {e.ran && expanded && (
+              <div className="space-y-5 border-t px-5 py-5">
+                <FieldGrid cols={3}>
+                  <Field label="Product made">
+                    <Combobox
+                      value={e.productId}
+                      onChange={(val) => setEntry(m.machineId, { productId: val })}
+                      options={(productsFor[m.machineId]?.length ? productsFor[m.machineId] : products.data ?? []).map((p) => ({ value: p._id, label: p.productName, hint: p.productId }))}
+                      placeholder="Choose product"
+                    />
+                  </Field>
+                  <Field label="Operator">
+                    <input
+                      className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      value={e.operatorName}
+                      onChange={(ev) => setEntry(m.machineId, { operatorName: ev.target.value })}
+                      placeholder="Name"
+                    />
+                  </Field>
+                  {num_('idealCycleTime', 'Ideal time per unit', 'sec', { hint: 'From the machine master' })}
+                </FieldGrid>
+
+                <div>
+                  <div className="mb-2 text-sm font-medium">Time <span className="font-normal text-muted-foreground">— minutes</span></div>
+                  <FieldGrid cols={4}>
+                    {num_('availableMachineTime', 'Available', 'min', { integer: true })}
+                    {num_('plannedProductionTime', 'Planned production', 'min', { integer: true, hint: 'Available minus breaks' })}
+                    {num_('totalDowntime', 'Breakdown / stops', 'min', { integer: true })}
+                    {num_('changeoverTime', 'Mould / colour change', 'min', { integer: true })}
+                  </FieldGrid>
+                </div>
+
+                <div>
+                  <div className="mb-2 text-sm font-medium">Output <span className="font-normal text-muted-foreground">— units</span></div>
+                  <FieldGrid cols={4}>
+                    {num_('totalUnitsProduced', 'Total produced', 'units', { integer: true, hint: c.capacity ? `Ideal max ${num(c.capacity)}` : undefined })}
+                    {num_('scrapUnits', 'Scrap / rejects', 'units', { integer: true })}
+                    {num_('reworkUnits', 'Reworked', 'units', { integer: true, hint: 'Good after rework' })}
+                    <div className="rounded-md border border-dashed bg-muted/40 px-3 py-2">
+                      <div className="text-xs text-muted-foreground">Good units</div>
+                      <div className="figure text-lg">{num(c.good)}</div>
+                      <div className="text-[11px] text-muted-foreground">{num(c.firstPass)} right first time</div>
                     </div>
-                    <p className="text-muted-foreground">
-                        Enter daily production metrics for each machine
-                    </p>
+                  </FieldGrid>
                 </div>
-                <Link to="/add-machine">
-                    <Button variant="outline" className="shadow-sm hover:shadow-md transition-all">
-                        <Plus className="mr-2 h-4 w-4" /> Add Machine
-                    </Button>
-                </Link>
-            </div>
 
-            <Separator className="my-6" />
-
-            <form onSubmit={handleSubmit} className="space-y-6">
-                <AnimatePresence>
-                    {machines.map((machine, index) => (
-                        <motion.div
-                            key={machine.machineId}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -20 }}
-                            transition={{ duration: 0.2, delay: index * 0.1 }}
-                            className="border-2 rounded-lg shadow-lg overflow-hidden"
-                        >
-                            <div
-                                className="p-4 bg-card hover:bg-accent/50 transition-colors cursor-pointer"
-                                onClick={() => setExpandedMachine(expandedMachine === index ? null : index)}
-                            >
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-3">
-                                        <Factory className="h-6 w-6 text-primary" />
-                                        <h2 className="text-2xl font-semibold">
-                                            {machine.machineName || "Unnamed Machine"}
-                                        </h2>
-                                    </div>
-                                    {expandedMachine === index ? (
-                                        <ChevronUp className="h-5 w-5 text-muted-foreground" />
-                                    ) : (
-                                        <ChevronDown className="h-5 w-5 text-muted-foreground" />
-                                    )}
-                                </div>
-                            </div>
-
-                            <AnimatePresence>
-                                {expandedMachine === index && (
-                                    <motion.div
-                                        initial={{ height: 0, opacity: 0 }}
-                                        animate={{ height: "auto", opacity: 1 }}
-                                        exit={{ height: 0, opacity: 0 }}
-                                        transition={{ duration: 0.2 }}
-                                    >
-                                        <Card className="border-0 shadow-none">
-                                            <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-6">
-                                                {fieldMappings.map(({ label, key, icon: Icon }) => (
-                                                    <div key={key} className="space-y-2">
-                                                        <Label className="flex items-center gap-2">
-                                                            <Icon className="h-4 w-4 text-muted-foreground" />
-                                                            {label}
-                                                            <span className="text-destructive">*</span>
-                                                        </Label>
-                                                        <div className="relative">
-                                                            <Input
-                                                                type="number"
-                                                                value={formData[machine.machineId]?.[key] ?? ''}
-                                                                onChange={(e) => handleInputChange(e, machine.machineId, key)}
-                                                                className="transition-all focus:ring-2 focus:ring-primary/20"
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </CardContent>
-                                        </Card>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
-                        </motion.div>
-                    ))}
-                </AnimatePresence>
-
-                <div className="flex justify-between items-center pt-6">
-                    <Link to="/">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="lg"
-                            className="hover:bg-secondary/80 transition-colors"
-                        >
-                            <ArrowLeft className="mr-2 h-5 w-5" /> Back
-                        </Button>
-                    </Link>
-                    <Button
-                        type="submit"
-                        size="lg"
-                        className="shadow-lg hover:shadow-xl transition-all bg-primary hover:bg-primary/90"
-                    >
-                        <Save className="mr-2 h-5 w-5" /> Save Data
-                    </Button>
+                <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/40 p-3 text-center sm:grid-cols-5">
+                  <Metric label="Run time" value={`${num(c.run)} min`} />
+                  <Metric label="Availability" value={pct(c.availability)} sub="run ÷ planned" />
+                  <Metric label="Performance" value={pct(c.performance)} sub="ideal × units ÷ run" />
+                  <Metric label="Quality" value={pct(c.quality)} sub="good ÷ total" />
+                  <Metric label="OEE" value={(e.totalUnitsProduced ?? 0) > 0 ? pct(c.oee) : '—'} sub="A × P × Q" tone={(e.totalUnitsProduced ?? 0) > 0 ? oeeTone(c.oee) : undefined} />
                 </div>
-            </form>
-        </motion.div>
-    );
+                {c.overSpeed && (
+                  <p className="flex items-center gap-1.5 text-xs text-warning">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Output is faster than the ideal cycle allows — check the units or the ideal cycle time. Performance is capped at 100%.
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </FormShell>
+  );
+}
+
+function Metric({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div>
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className={cn('figure text-lg', tone)}>{value}</div>
+      {sub && <div className="text-[10px] text-muted-foreground">{sub}</div>}
+    </div>
+  );
 }
 
 export default ProductionInputForm;

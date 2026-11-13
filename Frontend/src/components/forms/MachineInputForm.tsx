@@ -1,464 +1,213 @@
-import { useState, ChangeEvent, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { z } from 'zod';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useToast } from '@/hooks/use-toast';
-import { Progress } from "@/components/ui/progress";
-import { ArrowLeft, ArrowRight, Save, AlertCircle, Wrench, Settings, Gauge, Power, Zap, Timer, Maximize2, Clock, Thermometer, Wind, Snowflake, Calendar, PenTool as Tool, Clock3, Clock4, PhoneCall, BarChart, AlertTriangle, PieChart, DollarSign, Battery, Calculator, Package, FileText, Building2 } from 'lucide-react';
+import { useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Cog, Gauge, Wrench, IndianRupee, Activity } from 'lucide-react';
+import { api } from '@/lib/api';
+import { inr, num, toInputDate, relativeDays } from '@/lib/format';
+import { useDraftForm } from '@/hooks/useDraftForm';
+import { useFetch } from '@/hooks/useFetch';
+import { FormShell, FormSection } from '@/components/form/FormShell';
+import { FieldGrid, TextField, TextAreaField, SelectField, NumberField, DateField, SwitchField, Computed } from '@/components/form/fields';
+import { useSubmit, sectionState, rules, collect } from '@/components/form/useSubmit';
+import { MACHINE_STATUS, type Machine } from '@/types';
 
-// Zod schema for form validation
-const machineSchema = z.object({
-    machineId: z.string().min(1, "Machine ID is required"),
-    machineName: z.string().min(1, "Machine name is required"),
-    machineType: z.string().min(1, "Machine type is required"),
-    manufacturer: z.string().min(1, "Manufacturer is required"),
-    modelNumber: z.string().min(1, "Model number is required"),
-    yearOfManufacture: z.number().min(1900, "Invalid year").nullable(),
-    machineLocation: z.string().min(1, "Location is required"),
-    powerRequirement: z.number().min(0, "Must be a positive number").nullable(),
-    voltagePhase: z.string().min(1, "Voltage/Phase is required"),
-    operatingPressure: z.number().min(0, "Must be a positive number").nullable(),
-    idealCycleTime: z.number().min(0, "Must be a positive number").nullable(),
-    maxProductionCapacity: z.number().min(0, "Must be a positive number").nullable(),
-    availableMachineTime: z.number().min(0, "Must be a positive number").nullable(),
-    chillerRequirement: z.number().min(0, "Must be a positive number").nullable(),
-    compressedAirRequirement: z.number().min(0, "Must be a positive number").nullable(),
-    coolingSystemType: z.string().min(1, "Cooling system type is required"),
-    lastMaintenanceDate: z.string().min(1, "Last maintenance date is required"),
-    nextScheduledMaintenanceDate: z.string().min(1, "Next maintenance date is required"),
-    maintenanceFrequency: z.string().min(1, "Maintenance frequency is required"),
-    mtbf: z.number().min(0, "Must be a positive number").nullable(),
-    mttr: z.number().min(0, "Must be a positive number").nullable(),
-    supplierContact: z.string().min(1, "Supplier contact is required"),
-    oee: z.number().min(0, "Must be a positive number").max(100, "Cannot exceed 100%").nullable(),
-    machineDowntime: z.number().min(0, "Must be a positive number").nullable(),
-    unplannedDowntime: z.number().min(0, "Must be a positive number").nullable(),
-    predictiveMaintenanceSystem: z.boolean(),
-    initialMachineCost: z.number().min(0, "Must be a positive number").nullable(),
-    annualMaintenanceCost: z.number().min(0, "Must be a positive number").nullable(),
-    energyConsumptionPerUnit: z.number().min(0, "Must be a positive number").nullable(),
-    totalEnergyCostPerMonth: z.number().min(0, "Must be a positive number").nullable(),
-    materialCostPerUnit: z.number().min(0, "Must be a positive number").nullable(),
-    additionalNotes: z.string()
-});
+type Values = {
+  machineId: string;
+  machineName: string;
+  machineType: string;
+  manufacturer: string;
+  modelNumber: string;
+  yearOfManufacture: number | null;
+  machineLocation: string;
+  status: string;
+  powerRequirement: number | null;
+  voltagePhase: string;
+  operatingPressure: number | null;
+  numberOfCavities: number | null;
+  shotCycleTime: number | null; // form-only: seconds per shot / cycle
+  availableMachineTime: number | null;
+  chillerRequirement: number | null;
+  compressedAirRequirement: number | null;
+  coolingSystemType: string;
+  lastMaintenanceDate: string;
+  nextScheduledMaintenanceDate: string;
+  maintenanceFrequency: string;
+  mtbf: number | null;
+  mttr: number | null;
+  supplierContact: string;
+  oee: number | null;
+  machineDowntime: number | null;
+  unplannedDowntime: number | null;
+  predictiveMaintenanceSystem: boolean;
+  initialMachineCost: number | null;
+  annualMaintenanceCost: number | null;
+  energyConsumptionPerUnit: number | null;
+  totalEnergyCostPerMonth: number | null;
+  materialCostPerUnit: number | null;
+  additionalNotes: string;
+};
 
-type MachineForm = z.infer<typeof machineSchema>;
+const EMPTY: Values = {
+  machineId: '', machineName: '', machineType: '', manufacturer: '', modelNumber: '', yearOfManufacture: null, machineLocation: '', status: 'Running',
+  powerRequirement: null, voltagePhase: '415 V / 3-phase', operatingPressure: null, numberOfCavities: 1, shotCycleTime: null, availableMachineTime: 22,
+  chillerRequirement: null, compressedAirRequirement: null, coolingSystemType: '', lastMaintenanceDate: '', nextScheduledMaintenanceDate: '',
+  maintenanceFrequency: '', mtbf: null, mttr: null, supplierContact: '', oee: null, machineDowntime: null, unplannedDowntime: null,
+  predictiveMaintenanceSystem: false, initialMachineCost: null, annualMaintenanceCost: null, energyConsumptionPerUnit: null,
+  totalEnergyCostPerMonth: null, materialCostPerUnit: null, additionalNotes: '',
+};
 
-interface ValidationError {
-    [key: string]: string[];
-}
-
-const generalMachineInfo = [
-    { label: "Machine ID / Code", key: "machineId", type: "text", icon: Wrench, placeholder: "Enter machine ID" },
-    { label: "Machine Name", key: "machineName", type: "text", icon: Settings, placeholder: "Enter machine name" },
-    { label: "Machine Type", key: "machineType", type: "text", icon: Gauge, placeholder: "Enter machine type" },
-    { label: "Manufacturer", key: "manufacturer", type: "text", icon: Building2, placeholder: "Enter manufacturer name" },
-    { label: "Model Number", key: "modelNumber", type: "text", icon: FileText, placeholder: "Enter model number" },
-    { label: "Year of Manufacture", key: "yearOfManufacture", type: "number", icon: Calendar, placeholder: "Enter manufacture year" },
-    { label: "Machine Location", key: "machineLocation", type: "text", icon: Package, placeholder: "Enter machine location" }
-];
-
-const machineSpecifications = [
-    { label: "Power Requirement (kW)", key: "powerRequirement", type: "number", icon: Power, placeholder: "Enter power requirement" },
-    { label: "Voltage & Phase", key: "voltagePhase", type: "text", icon: Zap, placeholder: "Enter voltage and phase" },
-    { label: "Operating Pressure (bar/psi)", key: "operatingPressure", type: "number", icon: Gauge, placeholder: "Enter operating pressure" },
-    { label: "Ideal Cycle Time (sec/unit)", key: "idealCycleTime", type: "number", icon: Timer, placeholder: "Enter cycle time" },
-    { label: "Max Production Capacity", key: "maxProductionCapacity", type: "number", icon: Maximize2, placeholder: "Enter max capacity" },
-    { label: "Available Machine Time (hrs/day)", key: "availableMachineTime", type: "number", icon: Clock, placeholder: "Enter available time" },
-    { label: "Chiller Requirement (Tons)", key: "chillerRequirement", type: "number", icon: Thermometer, placeholder: "Enter chiller requirement" },
-    { label: "Compressed Air (CFM)", key: "compressedAirRequirement", type: "number", icon: Wind, placeholder: "Enter air requirement" },
-    { label: "Cooling System Type", key: "coolingSystemType", type: "text", icon: Snowflake, placeholder: "Enter cooling system type" }
-];
-
-const maintenanceServiceDetails = [
-    { label: "Last Maintenance Date", key: "lastMaintenanceDate", type: "date", icon: Calendar, placeholder: "Select last maintenance date" },
-    { label: "Next Scheduled Maintenance", key: "nextScheduledMaintenanceDate", type: "date", icon: Calendar, placeholder: "Select next maintenance date" },
-    { label: "Maintenance Frequency", key: "maintenanceFrequency", type: "text", icon: Tool, placeholder: "Enter maintenance frequency" },
-    { label: "MTBF (Hours)", key: "mtbf", type: "number", icon: Clock3, placeholder: "Enter MTBF" },
-    { label: "MTTR (Hours)", key: "mttr", type: "number", icon: Clock4, placeholder: "Enter MTTR" },
-    { label: "Service Provider Contact", key: "supplierContact", type: "text", icon: PhoneCall, placeholder: "Enter service provider contact" }
-];
-
-const machineUtilizationMetrics = [
-    { label: "OEE (%)", key: "oee", type: "number", icon: BarChart, placeholder: "Enter OEE percentage" },
-    { label: "Machine Downtime (hrs/month)", key: "machineDowntime", type: "number", icon: AlertTriangle, placeholder: "Enter downtime" },
-    { label: "Unplanned Downtime (hrs/month)", key: "unplannedDowntime", type: "number", icon: PieChart, placeholder: "Enter unplanned downtime" }
-];
-
-const costingFinancialInputs = [
-    { label: "Initial Machine Cost ($)", key: "initialMachineCost", type: "number", icon: DollarSign, placeholder: "Enter initial cost" },
-    { label: "Annual Maintenance Cost ($)", key: "annualMaintenanceCost", type: "number", icon: Tool, placeholder: "Enter maintenance cost" },
-    { label: "Energy Consumption (kWh/Unit)", key: "energyConsumptionPerUnit", type: "number", icon: Battery, placeholder: "Enter energy consumption" },
-    { label: "Monthly Energy Cost ($)", key: "totalEnergyCostPerMonth", type: "number", icon: Calculator, placeholder: "Enter energy cost" },
-    { label: "Material Cost per Unit ($)", key: "materialCostPerUnit", type: "number", icon: Package, placeholder: "Enter material cost" }
-];
+const validate = (v: Values) =>
+  collect({
+    machineId: rules.required(v.machineId, 'Machine ID'),
+    machineName: rules.required(v.machineName, 'Machine name'),
+    machineType: rules.required(v.machineType, 'Machine type'),
+    manufacturer: rules.required(v.manufacturer, 'Manufacturer'),
+    modelNumber: rules.required(v.modelNumber, 'Model number'),
+    machineLocation: rules.required(v.machineLocation, 'Location'),
+    yearOfManufacture: v.yearOfManufacture && (v.yearOfManufacture < 1950 || v.yearOfManufacture > new Date().getFullYear()) ? 'Enter a valid year' : undefined,
+    voltagePhase: rules.required(v.voltagePhase, 'Voltage / phase'),
+    numberOfCavities: rules.positive(v.numberOfCavities, 'Cavities'),
+    shotCycleTime: rules.positive(v.shotCycleTime, 'Cycle time'),
+    availableMachineTime: rules.positive(v.availableMachineTime, 'Available time') ?? (Number(v.availableMachineTime) > 24 ? 'A day has 24 hours' : undefined),
+    coolingSystemType: rules.required(v.coolingSystemType, 'Cooling system'),
+    lastMaintenanceDate: rules.required(v.lastMaintenanceDate, 'Last maintenance date'),
+    nextScheduledMaintenanceDate: rules.required(v.nextScheduledMaintenanceDate, 'Next maintenance date') ??
+      (v.lastMaintenanceDate && v.nextScheduledMaintenanceDate < v.lastMaintenanceDate ? 'Must be after the last maintenance date' : undefined),
+    maintenanceFrequency: rules.required(v.maintenanceFrequency, 'Maintenance frequency'),
+    supplierContact: rules.required(v.supplierContact, 'Service contact'),
+    oee: v.oee !== null && (v.oee < 0 || v.oee > 100) ? 'OEE is a percentage between 0 and 100' : undefined,
+    unplannedDowntime: v.unplannedDowntime !== null && v.machineDowntime !== null && v.unplannedDowntime > v.machineDowntime ? 'Cannot exceed total downtime' : undefined,
+  });
 
 export function MachineInputForm() {
-    const navigate = useNavigate();
-    const { toast } = useToast();
-    const [activeTab, setActiveTab] = useState("generalMachineInfo");
-    const [errors, setErrors] = useState<ValidationError>({});
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const form = useDraftForm<Values>({ key: `machine:${id ?? 'new'}`, initial: EMPTY, validate });
+  const existing = useFetch<Machine>(id ? `/machine/${id}` : null, (r) => r.machine);
 
-    const [formData, setFormData] = useState<MachineForm>({
-        machineId: '',
-        machineName: '',
-        machineType: '',
-        manufacturer: '',
-        modelNumber: '',
-        yearOfManufacture: null,
-        machineLocation: '',
-        powerRequirement: null,
-        voltagePhase: '',
-        operatingPressure: null,
-        idealCycleTime: null,
-        maxProductionCapacity: null,
-        availableMachineTime: null,
-        chillerRequirement: null,
-        compressedAirRequirement: null,
-        coolingSystemType: '',
-        lastMaintenanceDate: '',
-        nextScheduledMaintenanceDate: '',
-        maintenanceFrequency: '',
-        mtbf: null,
-        mttr: null,
-        supplierContact: '',
-        oee: null,
-        machineDowntime: null,
-        unplannedDowntime: null,
-        predictiveMaintenanceSystem: false,
-        initialMachineCost: null,
-        annualMaintenanceCost: null,
-        energyConsumptionPerUnit: null,
-        totalEnergyCostPerMonth: null,
-        materialCostPerUnit: null,
-        additionalNotes: ''
-    });
+  useEffect(() => {
+    const m = existing.data;
+    if (!m) return;
+    const cav = m.numberOfCavities || 1;
+    form.hydrate({
+      ...EMPTY,
+      ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (m as unknown as Record<string, unknown>)[k] ?? (EMPTY as Record<string, unknown>)[k]])),
+      shotCycleTime: m.idealCycleTime ? Math.round(m.idealCycleTime * cav * 1000) / 1000 : null,
+      lastMaintenanceDate: toInputDate(m.lastMaintenanceDate),
+      nextScheduledMaintenanceDate: toInputDate(m.nextScheduledMaintenanceDate),
+      additionalNotes: m.additionalNotes ?? '',
+    } as Values);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing.data]);
 
-    const validateField = (field: keyof MachineForm, value: any) => {
-        try {
-            const schema = machineSchema.shape[field];
-            schema.parse(value);
-            setErrors(prev => {
-                const newErrors = { ...prev };
-                delete newErrors[field];
-                return newErrors;
-            });
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                setErrors(prev => ({
-                    ...prev,
-                    [field]: error.errors.map(e => e.message)
-                }));
-            }
-        }
-    };
+  const v = form.values;
+  const ideal = v.shotCycleTime && v.numberOfCavities ? v.shotCycleTime / v.numberOfCavities : 0;
+  const capacityDay = ideal > 0 && v.availableMachineTime ? Math.floor((v.availableMachineTime * 3600) / ideal) : 0;
+  const unitsHour = ideal > 0 ? Math.floor(3600 / ideal) : 0;
+  const annualOwnership = (v.initialMachineCost ? v.initialMachineCost / 10 : 0) + (v.annualMaintenanceCost ?? 0) + (v.totalEnergyCostPerMonth ?? 0) * 12;
 
-    const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof MachineForm) => {
-        const { value, type } = e.target;
-        const newValue = type === "number" ? (value ? Number(value) : null) : value;
-        setFormData(prev => ({
-            ...prev,
-            [key]: newValue
-        }));
-        validateField(key, newValue);
-    };
+  const submit = useSubmit(form, {
+    save: async (vals) => {
+      const { shotCycleTime, ...rest } = vals;
+      const body = { ...rest, idealCycleTime: shotCycleTime && vals.numberOfCavities ? Math.round((shotCycleTime / vals.numberOfCavities) * 10000) / 10000 : null };
+      return (id ? api.put(`/machine/${id}`, body) : api.post('/machine', body)).then((r) => r.data);
+    },
+    success: () => ({ title: id ? 'Machine updated' : 'Machine added', description: `${v.machineName} (${v.machineId})` }),
+    onDone: () => navigate('/machines'),
+  });
 
-    const calculateProgress = () => {
-        const totalFields = Object.keys(machineSchema.shape).length;
-        const filledFields = Object.entries(formData).filter(([key, value]) => {
-            if (value === null || value === '') return false;
-            if (typeof value === 'string' && value.trim() === '') return false;
-            return true;
-        }).length;
-        return (filledFields / totalFields) * 100;
-    };
-
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        try {
-            const validatedData = machineSchema.parse(formData);
-            await axios.post('http://localhost:3000/api/v1/machine', validatedData);
-            toast({
-                title: "Success!",
-                description: "Machine data has been saved successfully.",
-            });
-            navigate('/');
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                const newErrors: ValidationError = {};
-                error.errors.forEach(err => {
-                    const path = err.path[0] as string;
-                    if (!newErrors[path]) {
-                        newErrors[path] = [];
-                    }
-                    newErrors[path].push(err.message);
-                });
-                setErrors(newErrors);
-                toast({
-                    title: "Validation Error",
-                    description: "Please check all fields for errors.",
-                    variant: "destructive"
-                });
-            } else {
-                toast({
-                    title: "Error",
-                    description: "Failed to save machine data. Please try again.",
-                    variant: "destructive"
-                });
-            }
-        }
-    };
-
-    const renderError = (field: keyof MachineForm) => {
-        if (errors[field]) {
-            return (
-                <div className="text-destructive text-sm mt-1 flex items-center gap-1">
-                    <AlertCircle className="h-4 w-4" />
-                    {errors[field][0]}
-                </div>
-            );
-        }
-        return null;
-    };
-
-    const renderFields = (fields: any[], showDividers = false) => (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {fields.map(({ label, key, type, icon: Icon, placeholder }, index) => (
-                <div key={index} className={`space-y-2 ${showDividers && index !== fields.length - 1 ? 'border-b pb-4' : ''}`}>
-                    <Label className="flex items-center gap-2 text-muted-foreground">
-                        <Icon className="h-4 w-4 text-primary" />
-                        {label}
-                    </Label>
-                    <Input
-                        type={type}
-                        placeholder={placeholder}
-                        value={formData[key as keyof MachineForm] || ''}
-                        onChange={(e) => handleInputChange(e, key as keyof MachineForm)}
-                        className={errors[key as keyof MachineForm] ? 'border-destructive' : ''}
-                    />
-                    {renderError(key as keyof MachineForm)}
-                </div>
-            ))}
+  return (
+    <FormShell
+      title={id ? 'Edit machine' : 'Add machine'}
+      description="Moulding and blowing machines. The ideal cycle time you set here is used to calculate performance and OEE in daily entries."
+      icon={Cog}
+      loading={!!id && existing.loading}
+      draft={form}
+      onSubmit={submit}
+      submitLabel={id ? 'Save changes' : 'Add machine'}
+      cancelTo="/machines"
+      sections={[
+        { id: 'general', title: 'General', ...sectionState(form, ['machineId', 'machineName', 'machineType', 'manufacturer', 'modelNumber', 'machineLocation']) },
+        { id: 'specs', title: 'Specifications', ...sectionState(form, ['numberOfCavities', 'shotCycleTime', 'availableMachineTime', 'voltagePhase', 'coolingSystemType']) },
+        { id: 'maintenance', title: 'Maintenance', ...sectionState(form, ['lastMaintenanceDate', 'nextScheduledMaintenanceDate', 'maintenanceFrequency', 'supplierContact']) },
+        { id: 'performance', title: 'Performance', ...sectionState(form, [], ['oee', 'machineDowntime', 'unplannedDowntime']) },
+        { id: 'costing', title: 'Costing', ...sectionState(form, []) },
+      ]}
+      aside={
+        <div className="space-y-3 rounded-lg border bg-card p-3">
+          <div>
+            <div className="text-xs text-muted-foreground">Rated output</div>
+            <div className="figure text-2xl">{unitsHour ? num(unitsHour) : '—'} <span className="text-sm font-normal text-muted-foreground">units / hr</span></div>
+          </div>
+          <div>
+            <div className="text-xs text-muted-foreground">Capacity per day</div>
+            <div className="figure text-xl">{capacityDay ? num(capacityDay) : '—'}</div>
+          </div>
         </div>
-    );
+      }
+    >
+      <FormSection id="general" title="General" icon={Cog}>
+        <FieldGrid cols={3}>
+          <TextField form={form} name="machineId" label="Machine ID" required uppercase autoFocus placeholder="IMM-04" disabled={!!id} hint={id ? 'Used in production records' : 'Short code used in daily entries'} />
+          <TextField form={form} name="machineName" label="Machine name" required placeholder="Preform Injection Line 3" />
+          <TextField form={form} name="machineType" label="Machine type" required placeholder="Injection moulding — preform" />
+          <TextField form={form} name="manufacturer" label="Manufacturer" required />
+          <TextField form={form} name="modelNumber" label="Model number" required />
+          <NumberField form={form} name="yearOfManufacture" label="Year of manufacture" integer placeholder="2021" />
+          <TextField form={form} name="machineLocation" label="Location" required placeholder="Hall A, Bay 3" />
+          <SelectField form={form} name="status" label="Current status" required options={[...MACHINE_STATUS]} />
+        </FieldGrid>
+      </FormSection>
 
-    return (
-        <div className="w-screen min-h-screen bg-background/95 p-6">
-            <div className="max-w-7xl mx-auto space-y-6">
-                <div className="flex items-center justify-between bg-card p-6 rounded-lg shadow-lg border border-border/50">
-                    <div className="flex items-center gap-4">
-                        <div className="p-3 bg-primary/10 rounded-full">
-                            <Settings className="h-8 w-8 text-primary" />
-                        </div>
-                        <div>
-                            <h1 className="text-3xl font-bold text-foreground">Machine Details Entry</h1>
-                            <p className="text-muted-foreground">Configure and manage your machine specifications</p>
-                        </div>
-                    </div>
-                    <Button variant="outline" onClick={() => navigate('/')} className="gap-2">
-                        <ArrowLeft className="h-4 w-4" /> Back to Dashboard
-                    </Button>
-                </div>
+      <FormSection id="specs" title="Specifications" description="Cycle time and cavities set the machine's ideal speed." icon={Gauge}>
+        <FieldGrid cols={3}>
+          <NumberField form={form} name="numberOfCavities" label="Mould cavities" required integer hint="Parts made per shot" />
+          <NumberField form={form} name="shotCycleTime" label="Cycle time per shot" required suffix="sec" hint="Best sustainable shot cycle" />
+          <Computed label="Ideal time per unit" value={ideal ? `${ideal.toFixed(4)} sec` : '—'} formula="cycle time ÷ cavities" />
+          <NumberField form={form} name="availableMachineTime" label="Available time" required suffix="hrs/day" hint="Hours the machine can run per day" />
+          <Computed label="Max capacity" value={capacityDay ? `${num(capacityDay)} / day` : '—'} formula="available hours × 3,600 ÷ ideal sec per unit" />
+          <NumberField form={form} name="powerRequirement" label="Connected load" suffix="kW" />
+          <TextField form={form} name="voltagePhase" label="Voltage & phase" required />
+          <NumberField form={form} name="operatingPressure" label="Operating pressure" suffix="bar" />
+          <NumberField form={form} name="chillerRequirement" label="Chiller" suffix="TR" />
+          <NumberField form={form} name="compressedAirRequirement" label="Compressed air" suffix="CFM" />
+          <TextField form={form} name="coolingSystemType" label="Cooling system" required placeholder="Chilled water (8 °C)" className="sm:col-span-2" />
+        </FieldGrid>
+      </FormSection>
 
-                <div className="bg-card p-4 rounded-lg shadow-lg border border-border/50">
-                    <div className="space-y-2 mb-4">
-                        <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Form completion</span>
-                            <span className="text-primary font-medium">{Math.round(calculateProgress())}%</span>
-                        </div>
-                        <Progress value={calculateProgress()} className="h-2" />
-                    </div>
+      <FormSection id="maintenance" title="Maintenance" icon={Wrench}>
+        <FieldGrid cols={3}>
+          <DateField form={form} name="lastMaintenanceDate" label="Last maintenance" required />
+          <DateField form={form} name="nextScheduledMaintenanceDate" label="Next maintenance" required min={v.lastMaintenanceDate || undefined} hint={v.nextScheduledMaintenanceDate ? `Due ${relativeDays(v.nextScheduledMaintenanceDate)}` : undefined} />
+          <SelectField form={form} name="maintenanceFrequency" label="Frequency" required options={['Every 30 days', 'Every 60 days', 'Every 90 days', 'Every 180 days', 'Yearly']} />
+          <NumberField form={form} name="mtbf" label="MTBF" suffix="hrs" hint="Mean time between failures" />
+          <NumberField form={form} name="mttr" label="MTTR" suffix="hrs" hint="Mean time to repair" />
+          <Computed label="Inherent availability" value={v.mtbf && v.mttr ? `${((v.mtbf / (v.mtbf + v.mttr)) * 100).toFixed(1)}%` : '—'} formula="MTBF ÷ (MTBF + MTTR)" />
+          <TextField form={form} name="supplierContact" label="Service contact" required className="sm:col-span-2" placeholder="Name, phone" />
+          <SwitchField form={form} name="predictiveMaintenanceSystem" label="Predictive maintenance" hint="Sensors / condition monitoring fitted" />
+        </FieldGrid>
+      </FormSection>
 
-                    <form onSubmit={handleSubmit}>
-                        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-                            <TabsList className="grid w-full grid-cols-4 h-14">
-                                <TabsTrigger value="generalMachineInfo" className="data-[state=active]:bg-primary/10">
-                                    <Settings className="mr-2 h-5 w-5" />
-                                    <div className="text-left">
-                                        <div className="font-medium">General Info</div>
-                                        <span className="text-xs text-muted-foreground">Basic machine details</span>
-                                    </div>
-                                </TabsTrigger>
-                                <TabsTrigger value="machineSpecifications" className="data-[state=active]:bg-primary/10">
-                                    <Gauge className="mr-2 h-5 w-5" />
-                                    <div className="text-left">
-                                        <div className="font-medium">Specifications</div>
-                                        <span className="text-xs text-muted-foreground">Technical details</span>
-                                    </div>
-                                </TabsTrigger>
-                                <TabsTrigger value="maintenanceServiceDetails" className="data-[state=active]:bg-primary/10">
-                                    <Tool className="mr-2 h-5 w-5" />
-                                    <div className="text-left">
-                                        <div className="font-medium">Maintenance</div>
-                                        <span className="text-xs text-muted-foreground">Service information</span>
-                                    </div>
-                                </TabsTrigger>
-                                <TabsTrigger value="costingFinancialInputs" className="data-[state=active]:bg-primary/10">
-                                    <DollarSign className="mr-2 h-5 w-5" />
-                                    <div className="text-left">
-                                        <div className="font-medium">Costing</div>
-                                        <span className="text-xs text-muted-foreground">Financial details</span>
-                                    </div>
-                                </TabsTrigger>
-                            </TabsList>
+      <FormSection id="performance" title="Performance baseline" description="Optional — your daily entries calculate live OEE." icon={Activity}>
+        <FieldGrid cols={3}>
+          <NumberField form={form} name="oee" label="Target / historical OEE" suffix="%" />
+          <NumberField form={form} name="machineDowntime" label="Downtime" suffix="hrs/month" />
+          <NumberField form={form} name="unplannedDowntime" label="Unplanned downtime" suffix="hrs/month" />
+        </FieldGrid>
+      </FormSection>
 
-                            <TabsContent value="generalMachineInfo">
-                                <Card>
-                                    <CardHeader className="border-b">
-                                        <CardTitle className="flex items-center gap-2">
-                                            <Settings className="h-5 w-5 text-primary" />
-                                            General Machine Information
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="p-6">
-                                        {renderFields(generalMachineInfo)}
-                                    </CardContent>
-                                    <CardFooter className="border-t p-6">
-                                        <Button
-                                            type="button"
-                                            onClick={() => setActiveTab("machineSpecifications")}
-                                            className="ml-auto gap-2"
-                                        >
-                                            Next: Specifications
-                                            <ArrowRight className="h-4 w-4" />
-                                        </Button>
-                                    </CardFooter>
-                                </Card>
-                            </TabsContent>
-
-                            <TabsContent value="machineSpecifications">
-                                <Card>
-                                    <CardHeader className="border-b">
-                                        <CardTitle className="flex items-center gap-2">
-                                            <Gauge className="h-5 w-5 text-primary" />
-                                            Machine Specifications
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="p-6">
-                                        {renderFields(machineSpecifications)}
-                                    </CardContent>
-                                    <CardFooter className="border-t p-6 flex justify-between">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => setActiveTab("generalMachineInfo")}
-                                            className="gap-2"
-                                        >
-                                            <ArrowLeft className="h-4 w-4" />
-                                            Back to General Info
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            onClick={() => setActiveTab("maintenanceServiceDetails")}
-                                            className="gap-2"
-                                        >
-                                            Next: Maintenance
-                                            <ArrowRight className="h-4 w-4" />
-                                        </Button>
-                                    </CardFooter>
-                                </Card>
-                            </TabsContent>
-
-                            <TabsContent value="maintenanceServiceDetails">
-                                <Card>
-                                    <CardHeader className="border-b">
-                                        <CardTitle className="flex items-center gap-2">
-                                            <Tool className="h-5 w-5 text-primary" />
-                                            Maintenance & Service Details
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="p-6">
-                                        {renderFields(maintenanceServiceDetails)}
-                                        {renderFields(machineUtilizationMetrics)}
-                                        <div className="mt-6">
-                                            <Label className="flex items-center gap-2 text-muted-foreground">
-                                                <Settings className="h-4 w-4 text-primary" />
-                                                Predictive Maintenance System
-                                            </Label>
-                                            <Select
-                                                value={formData.predictiveMaintenanceSystem ? "yes" : "no"}
-                                                onValueChange={(value) => {
-                                                    setFormData(prev => ({
-                                                        ...prev,
-                                                        predictiveMaintenanceSystem: value === "yes"
-                                                    }));
-                                                }}
-                                            >
-                                                <SelectTrigger>
-                                                    <SelectValue placeholder="Select option" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="yes">Yes</SelectItem>
-                                                    <SelectItem value="no">No</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </CardContent>
-                                    <CardFooter className="border-t p-6 flex justify-between">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => setActiveTab("machineSpecifications")}
-                                            className="gap-2"
-                                        >
-                                            <ArrowLeft className="h-4 w-4" />
-                                            Back to Specifications
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            onClick={() => setActiveTab("costingFinancialInputs")}
-                                            className="gap-2"
-                                        >
-                                            Next: Costing
-                                            <ArrowRight className="h-4 w-4" />
-                                        </Button>
-                                    </CardFooter>
-                                </Card>
-                            </TabsContent>
-
-                            <TabsContent value="costingFinancialInputs">
-                                <Card>
-                                    <CardHeader className="border-b">
-                                        <CardTitle className="flex items-center gap-2">
-                                            <DollarSign className="h-5 w-5 text-primary" />
-                                            Machine Costing Details
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="p-6">
-                                        {renderFields(costingFinancialInputs)}
-                                    </CardContent>
-                                    <CardFooter className="border-t p-6 flex justify-between">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => setActiveTab("maintenanceServiceDetails")}
-                                            className="gap-2"
-                                        >
-                                            <ArrowLeft className="h-4 w-4" />
-                                            Back to Maintenance
-                                        </Button>
-                                        <Button
-                                            type="submit"
-                                            className="gap-2 bg-primary hover:bg-primary/90"
-                                        >
-                                            <Save className="h-4 w-4" />
-                                            Save Machine Data
-                                        </Button>
-                                    </CardFooter>
-                                </Card>
-                            </TabsContent>
-                        </Tabs>
-                    </form>
-                </div>
-            </div>
-        </div>
-    );
+      <FormSection id="costing" title="Costing" icon={IndianRupee}>
+        <FieldGrid cols={3}>
+          <NumberField form={form} name="initialMachineCost" label="Purchase cost" prefix="₹" />
+          <NumberField form={form} name="annualMaintenanceCost" label="Annual maintenance" prefix="₹" />
+          <NumberField form={form} name="totalEnergyCostPerMonth" label="Energy cost" prefix="₹" suffix="/ month" />
+          <NumberField form={form} name="energyConsumptionPerUnit" label="Energy per unit" suffix="kWh" />
+          <NumberField form={form} name="materialCostPerUnit" label="Material cost per unit" prefix="₹" />
+          <Computed label="Annual cost of ownership" value={annualOwnership ? inr(annualOwnership) : '—'} formula="purchase ÷ 10 yrs + maintenance + energy × 12" />
+          <TextAreaField form={form} name="additionalNotes" label="Notes" className="sm:col-span-3" rows={2} placeholder="Mould details, known issues, spares…" />
+        </FieldGrid>
+      </FormSection>
+    </FormShell>
+  );
 }
 
 export default MachineInputForm;

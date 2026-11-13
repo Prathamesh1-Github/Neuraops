@@ -1,539 +1,248 @@
-import { useState, useEffect, ChangeEvent, FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { z } from "zod";
-import {
-    Card,
-    CardContent,
-    CardFooter,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Save, Building2, Package, Calendar, IndianRupee, Truck, CreditCard, AlertCircle, ArrowRight, Ban as Bank, Receipt, ChevronRight } from "lucide-react";
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ShoppingCart, Truck, CreditCard, StickyNote, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { api } from '@/lib/api';
+import { addDaysISO } from '@/lib/dates';
+import { date, inr2, inrUnit, num, today } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { useDraftForm } from '@/hooks/useDraftForm';
+import { useFetch } from '@/hooks/useFetch';
+import { FormShell, FormSection } from '@/components/form/FormShell';
+import { FieldGrid, TextField, TextAreaField, NumberField, DateField, SwitchField, Computed, ComboField, PlainSelect, Field } from '@/components/form/fields';
+import { useSubmit, sectionState, rules, collect } from '@/components/form/useSubmit';
+import { PAYMENT_MODES, type Customer, type Order, type Product } from '@/types';
 
-// Zod schema for order validation
-const orderSchema = z.object({
-    customerId: z.string().min(1, "Customer is required"),
-    productId: z.string().min(1, "Product is required"),
-    quantityOrdered: z.number().min(1, "Quantity must be at least 1"),
-    
-    deliveryDate: z.string().min(1, "Delivery date is required"),
-    sellingPrice: z.number().min(1, "Selling price must be greater than 0"),
-    deliveryCost: z.number(),
-    paymentTerms: z.object({
-        creditPeriod: z.number().min(0),
-        advanceRequired: z.boolean(),
-        advancePercentage: z.number().min(0).max(100)
-    }),
-    advancePayment: z.object({
-        amount: z.number(),
-        transactionId: z.string().optional(),
-        mode: z.enum(['UPI', 'NEFT', 'RTGS', 'Cash', 'Cheque'])
-    }).optional()
-});
+type Values = {
+  customerId: string;
+  productId: string;
+  quantityOrdered: number | null;
+  sellingPrice: number | null;
+  gstRate: string;
+  orderDate: string;
+  deliveryDate: string;
+  deliveryCost: number | null;
+  creditPeriod: number | null;
+  advanceRequired: boolean;
+  advancePercentage: number | null;
+  advanceReceived: boolean;
+  advanceMode: string;
+  advanceTransactionId: string;
+  notes: string;
+};
 
-type OrderFormData = z.infer<typeof orderSchema>;
-type ValidationErrors = { [key: string]: string[] };
+const EMPTY: Values = {
+  customerId: '', productId: '', quantityOrdered: null, sellingPrice: null, gstRate: '18', orderDate: today(), deliveryDate: '', deliveryCost: 0,
+  creditPeriod: null, advanceRequired: false, advancePercentage: null, advanceReceived: true, advanceMode: 'NEFT', advanceTransactionId: '', notes: '',
+};
+
+const validate = (v: Values) =>
+  collect({
+    customerId: rules.required(v.customerId, 'Customer'),
+    productId: rules.required(v.productId, 'Product'),
+    quantityOrdered: rules.positive(v.quantityOrdered, 'Quantity') ?? (!Number.isInteger(v.quantityOrdered) ? 'Quantity must be a whole number' : undefined),
+    sellingPrice: rules.positive(v.sellingPrice, 'Price'),
+    orderDate: rules.required(v.orderDate, 'Order date'),
+    deliveryDate: rules.required(v.deliveryDate, 'Delivery date') ?? (v.deliveryDate < v.orderDate ? 'Delivery date cannot be before the order date' : undefined),
+    deliveryCost: rules.nonNegative(v.deliveryCost, 'Delivery charge'),
+    creditPeriod: rules.nonNegative(v.creditPeriod, 'Credit period'),
+    advancePercentage: v.advanceRequired
+      ? rules.positive(v.advancePercentage, 'Advance %') ?? (Number(v.advancePercentage) > 100 ? 'Advance cannot be more than 100%' : undefined)
+      : undefined,
+  });
 
 export function OrderManagementPage() {
-    const navigate = useNavigate();
-    const { toast } = useToast();
-    const [activeTab, setActiveTab] = useState("basic");
-    const [errors, setErrors] = useState<ValidationErrors>({});
-    
-    const [formData, setFormData] = useState<OrderFormData>({
-        customerId: "",
-        productId: "",
-        quantityOrdered: 0,
-        quantityDelivered: 0,
-        remainingQuantity: 0,
-        orderDate: new Date().toISOString().split('T')[0],
-        deliveryDate: "",
-        status: "In Progress",
-        sellingPrice: 0,
-        deliveryCost: 0,
-        paymentTerms: {
-            creditPeriod: 0,
-            advanceRequired: false,
-            advancePercentage: 0
-        }
-    });
+  const navigate = useNavigate();
+  const form = useDraftForm<Values>({ key: 'order:new', initial: EMPTY, validate });
+  const customers = useFetch<Customer[]>('/businessCustomer', (r) => r.customers);
+  const products = useFetch<Product[]>('/product', (r) => r.products);
 
-    const [isDeliveryByUs, setIsDeliveryByUs] = useState<"Yes" | "No">("No");
-    const [customers, setCustomers] = useState<any[]>([]);
-    const [products, setProducts] = useState<any[]>([]);
-    const [showAdvancePayment, setShowAdvancePayment] = useState(false);
+  const v = form.values;
+  const customer = customers.data?.find((c) => c._id === v.customerId);
+  const product = products.data?.find((p) => p._id === v.productId);
 
-    useEffect(() => {
-        async function fetchData() {
-            try {
-                const [customerRes, productRes] = await Promise.all([
-                    axios.get("http://localhost:3000/api/v1/businessCustomer"),
-                    axios.get("http://localhost:3000/api/v1/product"),
-                ]);
-                setCustomers(customerRes.data.customers);
-                setProducts(productRes.data.products);
-            } catch (error) {
-                toast({
-                    title: "Error fetching data",
-                    description: "Could not load data",
-                    variant: "destructive",
-                });
-            }
-        }
-        fetchData();
-    }, [toast]);
+  // ---- Calculations (same as the server's Order model) ----
+  const qty = v.quantityOrdered ?? 0;
+  const price = v.sellingPrice ?? 0;
+  const subtotal = qty * price;
+  const gst = (subtotal * Number(v.gstRate || 0)) / 100;
+  const total = subtotal + gst + (v.deliveryCost ?? 0);
+  const advance = v.advanceRequired ? Math.round(((total * (v.advancePercentage ?? 0)) / 100) * 100) / 100 : 0;
+  const balance = total - (v.advanceRequired && v.advanceReceived ? advance : 0);
+  const margin = product && price ? ((price - product.totalProductionCost) / price) * 100 : null;
+  const paymentDue = v.deliveryDate ? addDaysISO(v.deliveryDate, v.creditPeriod ?? 0) : null;
+  const shortBy = product ? Math.max(qty - product.currentStock, 0) : 0;
 
-    const validateField = (field: keyof OrderFormData, value: any) => {
-        try {
-            const schema = orderSchema.shape[field];
-            schema.parse(value);
-            setErrors(prev => {
-                const newErrors = { ...prev };
-                delete newErrors[field];
-                return newErrors;
-            });
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                setErrors(prev => ({
-                    ...prev,
-                    [field]: error.errors.map(e => e.message)
-                }));
-            }
-        }
-    };
+  const pickCustomer = (id: string) => {
+    const c = customers.data?.find((x) => x._id === id);
+    if (!c) return;
+    const usual = c.productsOrdered?.[0];
+    const p = usual && products.data?.find((x) => x._id === String(usual.productId));
+    const advanceTerms = c.preferredPaymentTerms === 'Advance Payment';
+    form.setValues((prev) => ({
+      ...prev,
+      customerId: id,
+      creditPeriod: c.creditDays ?? 0,
+      advanceRequired: advanceTerms,
+      advancePercentage: advanceTerms ? prev.advancePercentage ?? 50 : prev.advancePercentage,
+      ...(p && !prev.productId ? { productId: p._id, sellingPrice: p.sellingPrice, quantityOrdered: prev.quantityOrdered ?? usual!.averageQuantity } : {}),
+    }));
+  };
 
-    const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof OrderFormData) => {
-        const { value, type } = e.target;
-        const newValue = type === "number" ? (value ? Number(value) : 0) : value;
-        setFormData(prev => ({
-            ...prev,
-            [key]: newValue,
-            remainingQuantity: key === "quantityOrdered" ? Number(value) : prev.remainingQuantity,
-        }));
-        validateField(key, newValue);
-    };
+  const pickProduct = (id: string) => {
+    const p = products.data?.find((x) => x._id === id);
+    if (!p) return;
+    const usual = customer?.productsOrdered?.find((x) => String(x.productId) === id);
+    form.setValues((prev) => ({
+      ...prev,
+      productId: id,
+      sellingPrice: p.sellingPrice,
+      quantityOrdered: prev.quantityOrdered ?? usual?.averageQuantity ?? null,
+      deliveryDate: prev.deliveryDate || addDaysISO(prev.orderDate || today(), Math.max(p.leadTime || 0, 3)),
+    }));
+  };
 
-    const handlePaymentTermsChange = (field: keyof typeof formData.paymentTerms, value: number | boolean) => {
-        const newPaymentTerms = {
-            ...formData.paymentTerms,
-            [field]: value
-        };
-        setFormData(prev => ({
-            ...prev,
-            paymentTerms: newPaymentTerms
-        }));
-        validateField('paymentTerms', newPaymentTerms);
+  const submit = useSubmit(form, {
+    save: async (vals) =>
+      api.post('/orders', {
+        customerId: vals.customerId,
+        productId: vals.productId,
+        quantityOrdered: vals.quantityOrdered,
+        sellingPrice: vals.sellingPrice,
+        gstRate: Number(vals.gstRate),
+        orderDate: vals.orderDate,
+        deliveryDate: vals.deliveryDate,
+        deliveryCost: vals.deliveryCost ?? 0,
+        notes: vals.notes,
+        paymentTerms: { creditPeriod: vals.creditPeriod ?? 0, advanceRequired: vals.advanceRequired, advancePercentage: vals.advanceRequired ? vals.advancePercentage : 0 },
+        advancePayment: vals.advanceRequired && vals.advanceReceived && advance > 0
+          ? { amount: advance, mode: vals.advanceMode, transactionId: vals.advanceTransactionId, date: vals.orderDate }
+          : undefined,
+      }).then((r) => r.data as { order: Order; message: string }),
+    success: (r) => ({ title: r.message, description: `${customer?.customerName} · ${num(qty)} × ${product?.productName} · ${inr2(total)}` }),
+    onDone: (r) => navigate(`/orders/${r.order._id}`),
+  });
 
-        if (field === 'advanceRequired') {
-            setShowAdvancePayment(value as boolean);
-        }
-    };
-
-    const handleAdvancePaymentChange = (field: keyof NonNullable<OrderFormData['advancePayment']>, value: string) => {
-        const newAdvancePayment = {
-            ...formData.advancePayment,
-            [field]: field === 'amount' ? Number(value) : value
-        };
-        setFormData(prev => ({
-            ...prev,
-            advancePayment: newAdvancePayment
-        }));
-    };
-
-    const calculateTotalValue = () => {
-        return formData.quantityOrdered * formData.sellingPrice + formData.deliveryCost;
-    };
-
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        try {
-            const validatedData = orderSchema.parse(formData);
-            
-            if (formData.paymentTerms.advanceRequired && formData.paymentTerms.advancePercentage > 0) {
-                const totalValue = calculateTotalValue();
-                const advanceAmount = (totalValue * formData.paymentTerms.advancePercentage) / 100;
-                validatedData.advancePayment = {
-                    ...formData.advancePayment!,
-                    amount: advanceAmount,
-                    date: new Date().toISOString()
-                };
-            }
-
-            await axios.post("http://localhost:3000/api/v1/orders", validatedData);
-            toast({ 
-                title: "Success!", 
-                description: "Order has been created successfully.",
-            });
-            navigate("/");
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                const newErrors: ValidationErrors = {};
-                error.errors.forEach(err => {
-                    const path = err.path[0] as string;
-                    if (!newErrors[path]) {
-                        newErrors[path] = [];
-                    }
-                    newErrors[path].push(err.message);
-                });
-                setErrors(newErrors);
-                toast({
-                    title: "Validation Error",
-                    description: "Please check the form for errors.",
-                    variant: "destructive",
-                });
-            } else {
-                toast({
-                    title: "Error",
-                    description: "Failed to create order. Please try again.",
-                    variant: "destructive",
-                });
-            }
-        }
-    };
-
-    const renderError = (field: string) => {
-        if (errors[field]) {
-            return (
-                <div className="text-red-500 text-sm mt-1 flex items-center gap-1">
-                    <AlertCircle className="h-4 w-4" />
-                    {errors[field][0]}
-                </div>
-            );
-        }
-        return null;
-    };
-
-    const renderRequiredAsterisk = () => (
-        <span className="text-red-500 ml-1">*</span>
-    );
-
-    return (
-        <div className="space-y-6 w-screen p-6 max-w-7xl mx-auto">
-            <div className="flex items-center justify-between bg-white p-4 rounded-lg shadow-sm">
-                <div className="flex items-center gap-2">
-                    <Package className="h-8 w-8 text-primary" />
-                    <h1 className="text-3xl font-bold">New Order</h1>
-                </div>
-                <Button variant="outline" onClick={() => navigate("/")}>
-                    <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
-                </Button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-6">
-                <Tabs value={activeTab} onValueChange={setActiveTab}>
-                    <TabsList className="grid w-full grid-cols-3 mb-6">
-                        <TabsTrigger value="basic" className="flex items-center gap-2">
-                            <Package className="h-4 w-4" />
-                            Basic Details
-                        </TabsTrigger>
-                        <TabsTrigger value="payment" className="flex items-center gap-2">
-                            <CreditCard className="h-4 w-4" />
-                            Payment Terms
-                        </TabsTrigger>
-                        <TabsTrigger value="delivery" className="flex items-center gap-2">
-                            <Truck className="h-4 w-4" />
-                            Delivery Details
-                        </TabsTrigger>
-                    </TabsList>
-
-                    <TabsContent value="basic">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Building2 className="h-5 w-5 text-primary" />
-                                    Order Information
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <Label className="flex items-center">
-                                        Customer {renderRequiredAsterisk()}
-                                    </Label>
-                                    <Select 
-                                        value={formData.customerId}
-                                        onValueChange={(value) => {
-                                            setFormData(prev => ({ ...prev, customerId: value }));
-                                            validateField("customerId", value);
-                                        }}
-                                    >
-                                        <SelectTrigger className={errors.customerId ? "border-red-500" : ""}>
-                                            <SelectValue placeholder="Select customer" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {customers.map((customer) => (
-                                                <SelectItem key={customer._id} value={customer._id}>
-                                                    {customer.customerName}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    {renderError("customerId")}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center">
-                                        Product {renderRequiredAsterisk()}
-                                    </Label>
-                                    <Select 
-                                        value={formData.productId}
-                                        onValueChange={(value) => {
-                                            setFormData(prev => ({ ...prev, productId: value }));
-                                            validateField("productId", value);
-                                        }}
-                                    >
-                                        <SelectTrigger className={errors.productId ? "border-red-500" : ""}>
-                                            <SelectValue placeholder="Select product" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {products.map((product) => (
-                                                <SelectItem key={product._id} value={product._id}>
-                                                    {product.productName}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    {renderError("productId")}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center">
-                                        Quantity {renderRequiredAsterisk()}
-                                    </Label>
-                                    <Input 
-                                        type="number"
-                                        min="1"
-                                        placeholder="Enter quantity"
-                                        value={formData.quantityOrdered || ''} 
-                                        onChange={(e) => handleInputChange(e, "quantityOrdered")}
-                                        className={errors.quantityOrdered ? "border-red-500" : ""}
-                                    />
-                                    {renderError("quantityOrdered")}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center">
-                                        Delivery Date {renderRequiredAsterisk()}
-                                    </Label>
-                                    <Input 
-                                        type="date"
-                                        value={formData.deliveryDate} 
-                                        onChange={(e) => handleInputChange(e, "deliveryDate")}
-                                        min={new Date().toISOString().split('T')[0]}
-                                        className={errors.deliveryDate ? "border-red-500" : ""}
-                                    />
-                                    {renderError("deliveryDate")}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center">
-                                        Selling Price (per unit) {renderRequiredAsterisk()}
-                                    </Label>
-                                    <div className="relative">
-                                        <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            placeholder="0.00"
-                                            value={formData.sellingPrice || ''} 
-                                            onChange={(e) => handleInputChange(e, "sellingPrice")}
-                                            className={`pl-9 ${errors.sellingPrice ? "border-red-500" : ""}`}
-                                        />
-                                    </div>
-                                    {renderError("sellingPrice")}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label>Total Value</Label>
-                                    <div className="flex items-center space-x-2 h-10 px-3 border rounded-md bg-gray-50">
-                                        <IndianRupee className="h-4 w-4 text-gray-500" />
-                                        <span className="font-medium">{calculateTotalValue().toLocaleString()}</span>
-                                    </div>
-                                </div>
-                            </CardContent>
-                            <CardFooter className="flex justify-end border-t p-6">
-                                <Button 
-                                    type="button"
-                                    onClick={() => setActiveTab("payment")}
-                                    className="flex items-center gap-2"
-                                >
-                                    Next: Payment Terms
-                                    <ChevronRight className="h-4 w-4" />
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    </TabsContent>
-
-                    <TabsContent value="payment">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Bank className="h-5 w-5 text-primary" />
-                                    Payment Terms
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-6">
-                                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                                    <div className="flex items-center gap-2">
-                                        <Receipt className="h-5 w-5 text-primary" />
-                                        <Label>Advance Payment Required</Label>
-                                    </div>
-                                    <Switch
-                                        checked={formData.paymentTerms.advanceRequired}
-                                        onCheckedChange={(checked) => handlePaymentTermsChange('advanceRequired', checked)}
-                                    />
-                                </div>
-
-                                {formData.paymentTerms.advanceRequired && (
-                                    <div className="space-y-4 p-4 border rounded-lg">
-                                        <div className="space-y-2">
-                                            <Label>Advance Percentage {renderRequiredAsterisk()}</Label>
-                                            <Input
-                                                type="number"
-                                                value={formData.paymentTerms.advancePercentage || ''}
-                                                onChange={(e) => handlePaymentTermsChange('advancePercentage', Number(e.target.value))}
-                                                min="0"
-                                                max="100"
-                                                placeholder="Enter percentage"
-                                                className={errors['paymentTerms.advancePercentage'] ? "border-red-500" : ""}
-                                            />
-                                            {renderError('paymentTerms.advancePercentage')}
-                                        </div>
-
-                                        <div className="space-y-2">
-                                            <Label>Payment Mode {renderRequiredAsterisk()}</Label>
-                                            <Select 
-                                                value={formData.advancePayment?.mode}
-                                                onValueChange={(value: 'UPI' | 'NEFT' | 'RTGS' | 'Cash' | 'Cheque') => 
-                                                    handleAdvancePaymentChange('mode', value)
-                                                }
-                                            >
-                                                <SelectTrigger>
-                                                    <SelectValue placeholder="Select payment mode" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="UPI">UPI</SelectItem>
-                                                    <SelectItem value="NEFT">NEFT</SelectItem>
-                                                    <SelectItem value="RTGS">RTGS</SelectItem>
-                                                    <SelectItem value="Cash">Cash</SelectItem>
-                                                    <SelectItem value="Cheque">Cheque</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-
-                                        <div className="space-y-2">
-                                            <Label>Transaction ID</Label>
-                                            <Input
-                                                type="text"
-                                                placeholder="Enter transaction ID"
-                                                onChange={(e) => handleAdvancePaymentChange('transactionId', e.target.value)}
-                                            />
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="space-y-2">
-                                    <Label>Credit Period (Days)</Label>
-                                    <Input
-                                        type="number"
-                                        value={formData.paymentTerms.creditPeriod || ''}
-                                        onChange={(e) => handlePaymentTermsChange('creditPeriod', Number(e.target.value))}
-                                        min="0"
-                                        placeholder="Enter credit period"
-                                    />
-                                </div>
-                            </CardContent>
-                            <CardFooter className="flex justify-between border-t p-6">
-                                <Button 
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setActiveTab("basic")}
-                                    className="flex items-center gap-2"
-                                >
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Back: Basic Details
-                                </Button>
-                                <Button 
-                                    type="button"
-                                    onClick={() => setActiveTab("delivery")}
-                                    className="flex items-center gap-2"
-                                >
-                                    Next: Delivery Details
-                                    <ChevronRight className="h-4 w-4" />
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    </TabsContent>
-
-                    <TabsContent value="delivery">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Truck className="h-5 w-5 text-primary" />
-                                    Delivery Information
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-6">
-                                <div className="space-y-2">
-                                    <Label>Is Delivery By Us?</Label>
-                                    <Select value={isDeliveryByUs} onValueChange={setIsDeliveryByUs}>
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Select an option" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="Yes">Yes</SelectItem>
-                                            <SelectItem value="No">No</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-
-                                {isDeliveryByUs === "Yes" && (
-                                    <div className="space-y-2">
-                                        <Label>Delivery Cost</Label>
-                                        <div className="relative">
-                                            <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
-                                            <Input
-                                                type="number"
-                                                value={formData.deliveryCost || ''}
-                                                onChange={(e) => handleInputChange(e, "deliveryCost")}
-                                                className="pl-9"
-                                                placeholder="0.00"
-                                            />
-                                        </div>
-                                    </div>
-                                )}
-                            </CardContent>
-                            <CardFooter className="flex justify-between border-t p-6">
-                                <Button 
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setActiveTab("payment")}
-                                    className="flex items-center gap-2"
-                                >
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Back: Payment Terms
-                                </Button>
-                                <Button 
-                                    type="submit"
-                                    className="flex items-center gap-2"
-                                >
-                                    <Save className="h-4 w-4" />
-                                    Create Order
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    </TabsContent>
-                </Tabs>
-            </form>
+  return (
+    <FormShell
+      title="New sales order"
+      description="Book an order. A receivable opens in the sales ledger; invoices are raised automatically as you deliver."
+      icon={ShoppingCart}
+      draft={form}
+      onSubmit={submit}
+      submitLabel="Create order"
+      cancelTo="/in-progressorders"
+      sections={[
+        { id: 'order', title: 'Customer & product', ...sectionState(form, ['customerId', 'productId', 'quantityOrdered', 'sellingPrice']) },
+        { id: 'delivery', title: 'Delivery', ...sectionState(form, ['orderDate', 'deliveryDate'], ['orderDate', 'deliveryDate', 'deliveryCost']) },
+        { id: 'payment', title: 'Payment terms', ...sectionState(form, ['creditPeriod'], ['creditPeriod', 'advancePercentage']) },
+        { id: 'notes', title: 'Notes', ...sectionState(form, []) },
+      ]}
+      aside={
+        <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
+          <div className="text-xs text-muted-foreground">Order value</div>
+          <Line label={`${num(qty)} × ${inrUnit(price)}`} value={inr2(subtotal)} />
+          <Line label={`GST ${v.gstRate}%`} value={inr2(gst)} />
+          <Line label="Delivery" value={inr2(v.deliveryCost ?? 0)} />
+          <div className="flex items-baseline justify-between border-t pt-2">
+            <span className="font-medium">Total</span>
+            <span className="figure text-xl">{inr2(total)}</span>
+          </div>
+          {v.advanceRequired && <Line label={`Advance ${v.advancePercentage ?? 0}%`} value={`− ${inr2(v.advanceReceived ? advance : 0)}`} />}
+          <Line label="Balance due" value={<span className="font-semibold">{inr2(balance)}</span>} />
+          {paymentDue && <div className="text-xs text-muted-foreground">Payment due by {date(paymentDue)}</div>}
         </div>
-    );
+      }
+    >
+      <FormSection id="order" title="Customer & product" icon={ShoppingCart}>
+        <FieldGrid>
+          <ComboField
+            form={form}
+            name="customerId"
+            label="Customer"
+            required
+            placeholder="Choose customer"
+            options={(customers.data ?? []).map((c) => ({ value: c._id, label: c.customerName, hint: `${c.preferredPaymentTerms} · ${c.orderFrequency}` }))}
+            onPicked={pickCustomer}
+            hint={customer ? `${customer.contactPerson} · ${customer.phoneNumber} · ${customer.preferredPaymentTerms}` : undefined}
+          />
+          <ComboField
+            form={form}
+            name="productId"
+            label="Product"
+            required
+            placeholder="Choose product"
+            options={(products.data ?? []).map((p) => ({ value: p._id, label: p.productName, hint: `${p.productId} · ${num(p.currentStock)} in stock · list ${inrUnit(p.sellingPrice)}` }))}
+            onPicked={pickProduct}
+          />
+          <NumberField form={form} name="quantityOrdered" label="Quantity" required suffix="units" integer />
+          <NumberField form={form} name="sellingPrice" label="Price per unit" required prefix="₹" hint={product ? `List price ${inrUnit(product.sellingPrice)} · cost ${inrUnit(product.totalProductionCost)}` : 'Ex-GST'} />
+          <Field label="GST rate" required>
+            <PlainSelect value={v.gstRate} onChange={(g) => form.set('gstRate', g)} options={['0', '5', '12', '18', '28'].map((g) => ({ value: g, label: `${g}%` }))} />
+          </Field>
+          <Computed
+            label="Margin on this price"
+            tone={margin === null ? 'default' : margin < 0 ? 'bad' : margin < 8 ? 'warn' : 'good'}
+            value={margin === null ? '—' : `${margin.toFixed(1)}% · ${inr2((price - (product?.totalProductionCost ?? 0)) * qty)} on the order`}
+            formula="(price − production cost) ÷ price"
+          />
+        </FieldGrid>
+        {product && qty > 0 && (
+          <div className={cn('mt-4 flex items-start gap-2 rounded-md border px-3 py-2 text-sm', shortBy ? 'border-warning/40 bg-warning/10' : 'border-success/30 bg-success/5')}>
+            {shortBy ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />}
+            <span>
+              {num(product.currentStock)} {product.productName} in stock.{' '}
+              {shortBy ? `${num(shortBy)} more need to be produced before this order can be fully delivered.` : 'Enough stock to deliver the full order now.'}
+            </span>
+          </div>
+        )}
+      </FormSection>
+
+      <FormSection id="delivery" title="Delivery" icon={Truck}>
+        <FieldGrid cols={3}>
+          <DateField form={form} name="orderDate" label="Order date" required />
+          <DateField form={form} name="deliveryDate" label="Promised delivery" required min={v.orderDate} />
+          <NumberField form={form} name="deliveryCost" label="Delivery charge" prefix="₹" hint="Billed on the final invoice" />
+        </FieldGrid>
+      </FormSection>
+
+      <FormSection id="payment" title="Payment terms" icon={CreditCard}>
+        <FieldGrid cols={3}>
+          <NumberField form={form} name="creditPeriod" label="Credit period" required suffix="days" integer hint={customer ? `Customer terms: ${customer.preferredPaymentTerms}` : 'Days after delivery'} />
+          <Computed label="Payment due" value={paymentDue ? date(paymentDue) : '—'} formula="delivery date + credit period" />
+          <div />
+          <SwitchField form={form} name="advanceRequired" label="Advance required" hint="Customer pays part of the order up front" className="sm:col-span-3" />
+          {v.advanceRequired && (
+            <>
+              <NumberField form={form} name="advancePercentage" label="Advance" required suffix="%" />
+              <Computed label="Advance amount" value={inr2(advance)} formula="order total × advance %" />
+              <SwitchField form={form} name="advanceReceived" label="Advance received now" hint="Records the payment against this order" />
+              {v.advanceReceived && (
+                <>
+                  <Field label="Payment mode" required>
+                    <PlainSelect value={v.advanceMode} onChange={(m) => form.set('advanceMode', m)} options={[...PAYMENT_MODES]} />
+                  </Field>
+                  <TextField form={form} name="advanceTransactionId" label="UTR / cheque no." className="sm:col-span-2" />
+                </>
+              )}
+            </>
+          )}
+        </FieldGrid>
+      </FormSection>
+
+      <FormSection id="notes" title="Notes" icon={StickyNote}>
+        <TextAreaField form={form} name="notes" label="Order notes" rows={2} placeholder="PO number, special packing, delivery instructions…" />
+      </FormSection>
+    </FormShell>
+  );
 }
 
-export default OrderManagementPage
+function Line({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+export default OrderManagementPage;

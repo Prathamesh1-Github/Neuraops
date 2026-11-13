@@ -1,546 +1,193 @@
-import { useState, useEffect, ChangeEvent, FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { z } from "zod";
-import {
-    Card,
-    CardContent,
-    CardFooter,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
-import { 
-    ArrowLeft, 
-    Save, 
-    Trash2, 
-    Building2, 
-    User, 
-    Phone, 
-    Mail, 
-    MapPin, 
-    Receipt, 
-    Utensils, 
-    Building, 
-    CreditCard, 
-    Calendar, 
-    Clock,
-    Plus,
-    Package,
-    ShoppingCart,
-    AlertCircle
-} from "lucide-react";
+import { useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Handshake, Contact, Receipt, Package, Plus, Trash2 } from 'lucide-react';
+import { api } from '@/lib/api';
+import { num } from '@/lib/format';
+import { useDraftForm } from '@/hooks/useDraftForm';
+import { useFetch } from '@/hooks/useFetch';
+import { Button } from '@/components/ui/button';
+import { FormShell, FormSection } from '@/components/form/FormShell';
+import { FieldGrid, TextField, TextAreaField, SelectField, Combobox, NumberInput, Computed, Field, PlainSelect } from '@/components/form/fields';
+import { useSubmit, sectionState, rules, collect } from '@/components/form/useSubmit';
+import { PAYMENT_TERMS, TERM_DAYS, type Customer, type Product } from '@/types';
 
-const businessCustomerSchema = z.object({
-    customerName: z.string().min(1, "Company name is required"),
-    contactPerson: z.string().min(1, "Contact person is required"),
-    phoneNumber: z.string().min(10, "Phone number must be at least 10 digits"),
-    email: z.string().email("Invalid email address"),
-    companyAddress: z.string().min(1, "Company address is required"),
-    gstNumber: z.string().min(15, "GST number must be 15 characters").max(15),
-    fssaiNumber: z.string().min(14, "FSSAI number must be 14 characters"),
-    cinNumber: z.string().min(21, "CIN number must be 21 characters"),
-    preferredPaymentTerms: z.string().min(1, "Payment terms are required"),
-    creditOfPayment: z.string().min(1, "Credit terms are required"),
-    orderFrequency: z.string().min(1, "Order frequency is required"),
-    productsOrdered: z.array(z.object({
-        productId: z.string(),
-        productName: z.string(),
-        averageQuantity: z.number().min(1, "Quantity must be at least 1")
-    })).min(1, "At least one product must be selected")
-});
+type Line = { productId: string; averageQuantity: number | null };
+type Values = {
+  customerName: string;
+  contactPerson: string;
+  phoneNumber: string;
+  email: string;
+  companyAddress: string;
+  gstNumber: string;
+  fssaiNumber: string;
+  cinNumber: string;
+  preferredPaymentTerms: string;
+  creditOfPayment: string;
+  orderFrequency: string;
+  productsOrdered: Line[];
+};
 
-type BusinessCustomerForm = z.infer<typeof businessCustomerSchema>;
+const EMPTY: Values = {
+  customerName: '', contactPerson: '', phoneNumber: '', email: '', companyAddress: '', gstNumber: '', fssaiNumber: '', cinNumber: '',
+  preferredPaymentTerms: '', creditOfPayment: '', orderFrequency: '', productsOrdered: [],
+};
 
-interface ValidationError {
-    [key: string]: string[];
-}
+const CREDIT_FOR_TERMS: Record<string, string> = {
+  'Advance Payment': 'In Advance', COD: 'In Advance', 'Net 15': 'Within 15 Days', 'Net 30': 'Within 30 Days', 'Net 45': 'Within 45 Days', 'Net 60': 'Within 60 Days',
+};
+
+const validate = (v: Values) =>
+  collect({
+    customerName: rules.required(v.customerName, 'Company name'),
+    contactPerson: rules.required(v.contactPerson, 'Contact person'),
+    phoneNumber: rules.phone(v.phoneNumber),
+    email: rules.email(v.email),
+    companyAddress: rules.required(v.companyAddress, 'Address'),
+    gstNumber: rules.gst(v.gstNumber),
+    fssaiNumber: v.fssaiNumber && !/^\d{14}$/.test(v.fssaiNumber) ? 'FSSAI licence number is 14 digits' : undefined,
+    cinNumber: v.cinNumber && !/^[A-Z0-9]{21}$/i.test(v.cinNumber) ? 'CIN is 21 characters, e.g. U15549MH2014PTC253318' : undefined,
+    preferredPaymentTerms: rules.required(v.preferredPaymentTerms, 'Payment terms'),
+    creditOfPayment: rules.required(v.creditOfPayment, 'Credit of payment'),
+    orderFrequency: rules.required(v.orderFrequency, 'Order frequency'),
+    productsOrdered: v.productsOrdered.some((l) => !l.productId || !(Number(l.averageQuantity) > 0))
+      ? 'Choose a product and an average quantity on every line, or remove the empty line'
+      : undefined,
+  });
 
 export function BusinessCustomerInputForm() {
-    const navigate = useNavigate();
-    const { toast } = useToast();
-    
-    const [formData, setFormData] = useState<BusinessCustomerForm>({
-        customerName: "",
-        contactPerson: "",
-        phoneNumber: "",
-        email: "",
-        companyAddress: "",
-        gstNumber: "",
-        fssaiNumber: "",
-        cinNumber: "",
-        preferredPaymentTerms: "",
-        creditOfPayment: "",
-        orderFrequency: "",
-        productsOrdered: [],
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const form = useDraftForm<Values>({ key: `customer:${id ?? 'new'}`, initial: EMPTY, validate });
+  const existing = useFetch<Customer>(id ? `/businessCustomer/${id}` : null, (r) => r.customer);
+  const products = useFetch<Product[]>('/product', (r) => r.products);
+
+  useEffect(() => {
+    const c = existing.data;
+    if (!c) return;
+    form.hydrate({
+      customerName: c.customerName, contactPerson: c.contactPerson, phoneNumber: c.phoneNumber, email: c.email, companyAddress: c.companyAddress,
+      gstNumber: c.gstNumber, fssaiNumber: c.fssaiNumber ?? '', cinNumber: c.cinNumber ?? '', preferredPaymentTerms: c.preferredPaymentTerms,
+      creditOfPayment: c.creditOfPayment, orderFrequency: c.orderFrequency,
+      productsOrdered: (c.productsOrdered ?? []).map((p) => ({ productId: String(p.productId), averageQuantity: p.averageQuantity })),
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing.data]);
 
-    const [errors, setErrors] = useState<ValidationError>({});
-    const [activeTab, setActiveTab] = useState("customerDetails");
-    const [products, setProducts] = useState<any[]>([]);
-    const [selectedProduct, setSelectedProduct] = useState<string>("");
-    const [productQuantity, setProductQuantity] = useState<number>(1);
+  const productOptions = (products.data ?? []).map((p) => ({ value: p._id, label: p.productName, hint: `${p.productId} · ${p.productCategory}` }));
+  const lines = form.values.productsOrdered;
+  const setLine = (i: number, patch: Partial<Line>) => form.set('productsOrdered', lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
-    useEffect(() => {
-        async function fetchData() {
-            try {
-                const productRes = await axios.get("http://localhost:3000/api/v1/product");
-                setProducts(productRes.data.products);
-            } catch (error) {
-                toast({
-                    title: "Error fetching data",
-                    description: "Could not load products",
-                    variant: "destructive",
-                });
-            }
+  const submit = useSubmit(form, {
+    save: async (v) => {
+      const body = {
+        ...v,
+        productsOrdered: v.productsOrdered.map((l) => ({
+          productId: l.productId,
+          productName: products.data?.find((p) => p._id === l.productId)?.productName,
+          averageQuantity: l.averageQuantity,
+        })),
+      };
+      return (id ? api.put(`/businessCustomer/${id}`, body) : api.post('/businessCustomer', body)).then((r) => r.data);
+    },
+    success: () => ({ title: id ? 'Customer updated' : 'Customer added', description: form.values.customerName }),
+    onDone: () => navigate('/businesscustomers'),
+  });
+
+  return (
+    <FormShell
+      title={id ? 'Edit customer' : 'Add customer'}
+      description="Business customers you sell preforms, caps and bottles to. Payment terms become the default credit period on their orders."
+      icon={Handshake}
+      loading={!!id && existing.loading}
+      draft={form}
+      onSubmit={submit}
+      submitLabel={id ? 'Save changes' : 'Add customer'}
+      cancelTo="/businesscustomers"
+      sections={[
+        { id: 'company', title: 'Company & registration', ...sectionState(form, ['customerName', 'gstNumber', 'companyAddress'], ['customerName', 'gstNumber', 'companyAddress', 'fssaiNumber', 'cinNumber']) },
+        { id: 'contact', title: 'Contact', ...sectionState(form, ['contactPerson', 'phoneNumber', 'email']) },
+        { id: 'terms', title: 'Payment terms', ...sectionState(form, ['preferredPaymentTerms', 'creditOfPayment', 'orderFrequency']) },
+        { id: 'products', title: 'Products ordered', complete: lines.length > 0 && !form.errors.productsOrdered, hasError: !!form.errors.productsOrdered },
+      ]}
+    >
+      <FormSection id="company" title="Company & registration" icon={Handshake}>
+        <FieldGrid>
+          <TextField form={form} name="customerName" label="Company name" required autoFocus placeholder="e.g. AquaPure Beverages Pvt Ltd" />
+          <TextField form={form} name="gstNumber" label="GSTIN" required uppercase placeholder="27AAECA5521R1ZD" />
+          <TextField form={form} name="fssaiNumber" label="FSSAI licence" placeholder="14 digits" hint="Only for food & beverage customers" />
+          <TextField form={form} name="cinNumber" label="CIN" uppercase placeholder="21 characters" hint="Optional — from the MCA registration" />
+          <TextAreaField form={form} name="companyAddress" label="Billing address" required className="sm:col-span-2" rows={2} />
+        </FieldGrid>
+      </FormSection>
+
+      <FormSection id="contact" title="Contact" icon={Contact}>
+        <FieldGrid cols={3}>
+          <TextField form={form} name="contactPerson" label="Contact person" required />
+          <TextField form={form} name="phoneNumber" label="Phone" type="tel" required placeholder="+91 98xxx xxxxx" />
+          <TextField form={form} name="email" label="Email" type="email" required />
+        </FieldGrid>
+      </FormSection>
+
+      <FormSection id="terms" title="Payment terms" icon={Receipt}>
+        <FieldGrid cols={3}>
+          <Field label="Payment terms" required error={form.errors.preferredPaymentTerms}>
+            <PlainSelect
+              value={form.values.preferredPaymentTerms}
+              onChange={(v) => {
+                form.set('preferredPaymentTerms', v);
+                form.set('creditOfPayment', CREDIT_FOR_TERMS[v] ?? form.values.creditOfPayment);
+              }}
+              options={[...PAYMENT_TERMS]}
+            />
+          </Field>
+          <SelectField form={form} name="creditOfPayment" label="Credit of payment" required options={['In Advance', 'Within 15 Days', 'Within 30 Days', 'Within 45 Days', 'Within 60 Days', 'Custom']} hint="Filled from the payment terms" />
+          <SelectField form={form} name="orderFrequency" label="Order frequency" required options={['Weekly', 'Fortnightly', 'Monthly', 'Quarterly', 'Yearly']} />
+          <Computed
+            className="sm:col-span-3"
+            label="Default credit period on new orders"
+            value={form.values.preferredPaymentTerms ? `${TERM_DAYS[form.values.preferredPaymentTerms] ?? 0} days after delivery` : '—'}
+          />
+        </FieldGrid>
+      </FormSection>
+
+      <FormSection
+        id="products"
+        title="Products usually ordered"
+        description="Used to pre-select the product on new orders and for demand planning."
+        icon={Package}
+        actions={
+          <Button type="button" size="sm" variant="outline" onClick={() => form.set('productsOrdered', [...lines, { productId: '', averageQuantity: null }])}>
+            <Plus className="mr-1 h-4 w-4" /> Add product
+          </Button>
         }
-        fetchData();
-    }, [toast]);
-
-    const validateField = (field: keyof BusinessCustomerForm, value: any) => {
-        try {
-            const schema = businessCustomerSchema.shape[field];
-            schema.parse(value);
-            setErrors(prev => {
-                const newErrors = { ...prev };
-                delete newErrors[field];
-                return newErrors;
-            });
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                setErrors(prev => ({
-                    ...prev,
-                    [field]: error.errors.map(e => e.message)
-                }));
-            }
-        }
-    };
-
-    const handleInputChange = (e: ChangeEvent<HTMLInputElement>, key: keyof BusinessCustomerForm) => {
-        const { value, type } = e.target;
-        const newValue = type === "number" ? (value ? Number(value) : 0) : value;
-        setFormData(prev => ({
-            ...prev,
-            [key]: newValue
-        }));
-        validateField(key, newValue);
-    };
-
-    const handleProductAdd = () => {
-        if (!selectedProduct) return;
-        const productDetails = products.find((p) => p.productId === selectedProduct);
-        const newProducts = [
-            ...formData.productsOrdered,
-            { 
-                productId: selectedProduct, 
-                productName: productDetails.productName, 
-                averageQuantity: productQuantity 
-            }
-        ];
-        setFormData(prev => ({
-            ...prev,
-            productsOrdered: newProducts
-        }));
-        validateField('productsOrdered', newProducts);
-        setSelectedProduct("");
-        setProductQuantity(1);
-    };
-
-    const handleProductRemove = (index: number) => {
-        const newProducts = formData.productsOrdered.filter((_, i) => i !== index);
-        setFormData(prev => ({
-            ...prev,
-            productsOrdered: newProducts
-        }));
-        validateField('productsOrdered', newProducts);
-    };
-
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        try {
-            const validatedData = businessCustomerSchema.parse(formData);
-            await axios.post("http://localhost:3000/api/v1/businessCustomer", validatedData);
-            toast({
-                title: "Business Customer saved successfully",
-                description: "Customer data has been stored.",
-            });
-            navigate("/");
-        } catch (error) {
-            if (error instanceof z.ZodError) {
-                const newErrors: ValidationError = {};
-                error.errors.forEach(err => {
-                    const path = err.path[0] as string;
-                    if (!newErrors[path]) {
-                        newErrors[path] = [];
-                    }
-                    newErrors[path].push(err.message);
-                });
-                setErrors(newErrors);
-                toast({
-                    title: "Validation Error",
-                    description: "Please check the form for errors.",
-                    variant: "destructive",
-                });
-            } else {
-                toast({
-                    title: "Error saving customer",
-                    description: "Please try again.",
-                    variant: "destructive",
-                });
-            }
-        }
-    };
-
-    const renderError = (field: keyof BusinessCustomerForm) => {
-        if (errors[field]) {
-            return (
-                <div className="text-red-500 text-sm mt-1 flex items-center gap-1">
-                    <AlertCircle className="h-4 w-4" />
-                    {errors[field][0]}
-                </div>
-            );
-        }
-        return null;
-    };
-
-    return (
-        <div className="space-y-6 w-screen p-6 max-w-7xl mx-auto dark">
-            <div className="flex items-center justify-between bg-background p-4 rounded-lg shadow-sm">
-                <div className="flex items-center gap-2">
-                    <Building2 className="h-8 w-8 text-primary" />
-                    <h1 className="text-3xl font-bold">Business Customer Entry</h1>
-                </div>
-                <Button variant="outline" onClick={() => navigate("/")}>
-                    <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
-                </Button>
+      >
+        {lines.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No products yet. Add the products this customer usually buys.</p>
+        ) : (
+          <div className="space-y-2">
+            <div className="hidden grid-cols-[1fr_180px_40px] gap-3 px-1 text-xs text-muted-foreground sm:grid">
+              <span>Product</span>
+              <span>Average quantity per order</span>
+              <span />
             </div>
-
-            <form onSubmit={handleSubmit} className="bg-background rounded-lg shadow-sm">
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-                    <TabsList className="grid w-full grid-cols-2 p-1">
-                        <TabsTrigger value="customerDetails">
-                            <User className="mr-2 h-4 w-4" />
-                            Customer Details
-                        </TabsTrigger>
-                        <TabsTrigger value="orderPreferences">
-                            <ShoppingCart className="mr-2 h-4 w-4" />
-                            Order Preferences
-                        </TabsTrigger>
-                    </TabsList>
-
-                    {/* Customer Details */}
-                    <TabsContent value="customerDetails">
-                        <Card>
-                            <CardHeader className="border-b">
-                                <CardTitle>Basic Information</CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid grid-cols-2 gap-6 p-6">
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Building2 className="h-4 w-4 text-primary" />
-                                        Company Name
-                                    </Label>
-                                    <Input 
-                                        type="text" 
-                                        placeholder="Enter company name"
-                                        value={formData.customerName} 
-                                        onChange={(e) => handleInputChange(e, "customerName")} 
-                                    />
-                                    {renderError("customerName")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <User className="h-4 w-4 text-primary" />
-                                        Contact Person
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter contact person name" 
-                                        value={formData.contactPerson} 
-                                        onChange={(e) => handleInputChange(e, "contactPerson")} 
-                                    />
-                                    {renderError("contactPerson")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Phone className="h-4 w-4 text-primary" />
-                                        Phone Number
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter phone number"
-                                        value={formData.phoneNumber} 
-                                        onChange={(e) => handleInputChange(e, "phoneNumber")} 
-                                    />
-                                    {renderError("phoneNumber")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Mail className="h-4 w-4 text-primary" />
-                                        Email
-                                    </Label>
-                                    <Input 
-                                        type="email"
-                                        placeholder="Enter email address"
-                                        value={formData.email} 
-                                        onChange={(e) => handleInputChange(e, "email")} 
-                                    />
-                                    {renderError("email")}
-                                </div>
-                                <div className="space-y-2 col-span-2">
-                                    <Label className="flex items-center gap-2">
-                                        <MapPin className="h-4 w-4 text-primary" />
-                                        Company Address
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter complete company address"
-                                        value={formData.companyAddress} 
-                                        onChange={(e) => handleInputChange(e, "companyAddress")} 
-                                    />
-                                    {renderError("companyAddress")}
-                                </div>
-
-                                <div className="col-span-2 border-t pt-6">
-                                    <h3 className="text-lg font-semibold mb-4">Registration Details</h3>
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Receipt className="h-4 w-4 text-primary" />
-                                        GST Number
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter GST number"
-                                        value={formData.gstNumber} 
-                                        onChange={(e) => handleInputChange(e, "gstNumber")} 
-                                    />
-                                    {renderError("gstNumber")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Utensils className="h-4 w-4 text-primary" />
-                                        FSSAI Number
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter FSSAI number"
-                                        value={formData.fssaiNumber} 
-                                        onChange={(e) => handleInputChange(e, "fssaiNumber")} 
-                                    />
-                                    {renderError("fssaiNumber")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Building className="h-4 w-4 text-primary" />
-                                        CIN Number
-                                    </Label>
-                                    <Input 
-                                        type="text"
-                                        placeholder="Enter CIN number"
-                                        value={formData.cinNumber} 
-                                        onChange={(e) => handleInputChange(e, "cinNumber")} 
-                                    />
-                                    {renderError("cinNumber")}
-                                </div>
-
-                                <div className="col-span-2 border-t pt-6">
-                                    <h3 className="text-lg font-semibold mb-4">Payment & Order Details</h3>
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <CreditCard className="h-4 w-4 text-primary" />
-                                        Credit of Payment
-                                    </Label>
-                                    <Select 
-                                        value={formData.creditOfPayment}
-                                        onValueChange={(value) => {
-                                            setFormData(prev => ({ ...prev, creditOfPayment: value }));
-                                            validateField("creditOfPayment", value);
-                                        }}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Select credit terms" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="In Advance">In Advance</SelectItem>
-                                            <SelectItem value="Within 30 Days">Within 30 Days</SelectItem>
-                                            <SelectItem value="Within 60 Days">Within 60 Days</SelectItem>
-                                            <SelectItem value="Custom">Custom</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    {renderError("creditOfPayment")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Calendar className="h-4 w-4 text-primary" />
-                                        Preferred Payment Terms
-                                    </Label>
-                                    <Select 
-                                        value={formData.preferredPaymentTerms}
-                                        onValueChange={(value) => {
-                                            setFormData(prev => ({ ...prev, preferredPaymentTerms: value }));
-                                            validateField("preferredPaymentTerms", value);
-                                        }}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Select payment terms" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="Net 30">Net 30</SelectItem>
-                                            <SelectItem value="Net 60">Net 60</SelectItem>
-                                            <SelectItem value="Advance Payment">Advance Payment</SelectItem>
-                                            <SelectItem value="COD">Cash on Delivery</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    {renderError("preferredPaymentTerms")}
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="flex items-center gap-2">
-                                        <Clock className="h-4 w-4 text-primary" />
-                                        Order Frequency
-                                    </Label>
-                                    <Select 
-                                        value={formData.orderFrequency}
-                                        onValueChange={(value) => {
-                                            setFormData(prev => ({ ...prev, orderFrequency: value }));
-                                            validateField("orderFrequency", value);
-                                        }}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Select frequency" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="Daily">Daily</SelectItem>
-                                            <SelectItem value="Weekly">Weekly</SelectItem>
-                                            <SelectItem value="Monthly">Monthly</SelectItem>
-                                            <SelectItem value="Quarterly">Quarterly</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    {renderError("orderFrequency")}
-                                </div>
-                            </CardContent>
-                            <CardFooter className="border-t p-6">
-                                <Button 
-                                    type="button"
-                                    onClick={() => setActiveTab("orderPreferences")}
-                                    className="ml-auto"
-                                >
-                                    Next: Order Preferences
-                                    <ArrowLeft className="ml-2 h-4 w-4 rotate-180" />
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    </TabsContent>
-
-                    {/* Order Preferences */}
-                    <TabsContent value="orderPreferences">
-                        <Card>
-                            <CardHeader className="border-b">
-                                <CardTitle>Product Selection</CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-6 p-6">
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                        <Label className="flex items-center gap-2">
-                                            <Package className="h-4 w-4 text-primary" />
-                                            Select Product
-                                        </Label>
-                                        <Select value={selectedProduct} onValueChange={setSelectedProduct}>
-                                            <SelectTrigger>
-                                                <SelectValue placeholder="Choose a product" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {products.map((product) => (
-                                                    <SelectItem key={product.productId} value={product.productId}>
-                                                        {product.productName}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label className="flex items-center gap-2">
-                                            <ShoppingCart className="h-4 w-4 text-primary" />
-                                            Average Order Quantity
-                                        </Label>
-                                        <Input 
-                                            type="number"
-                                            min="1"
-                                            value={productQuantity} 
-                                            onChange={(e) => setProductQuantity(Number(e.target.value))} 
-                                        />
-                                    </div>
-                                </div>
-                                
-                                <Button 
-                                    type="button" 
-                                    onClick={handleProductAdd}
-                                    className="w-full"
-                                    disabled={!selectedProduct}
-                                >
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add Product to Order
-                                </Button>
-
-                                {formData.productsOrdered.length > 0 && (
-                                    <div className="mt-6 p-4 border rounded-lg">
-                                        <h2 className="font-semibold mb-4 flex items-center gap-2">
-                                            <Package className="h-4 w-4 text-primary" />
-                                            Selected Products
-                                        </h2>
-                                        <div className="space-y-3">
-                                            {formData.productsOrdered.map((product, index) => (
-                                                <div key={index} className="flex justify-between items-center p-3 bg-card border rounded-lg">
-                                                    <div className="flex items-center gap-2">
-                                                        <Package className="h-4 w-4" />
-                                                        <span className="font-medium">{product.productName}</span>
-                                                        <span className="text-muted-foreground">- {product.averageQuantity} units</span>
-                                                    </div>
-                                                    <Button 
-                                                        size="icon" 
-                                                        variant="destructive" 
-                                                        onClick={() => handleProductRemove(index)}
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
-                                                    </Button>
-                                                </div>
-                                            ))}
-                                        </div>
-                                        {renderError("productsOrdered")}
-                                    </div>
-                                )}
-                            </CardContent>
-                            <CardFooter className="border-t p-6 flex justify-between">
-                                <Button 
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setActiveTab("customerDetails")}
-                                >
-                                    <ArrowLeft className="mr-2 h-4 w-4" />
-                                    Back to Details
-                                </Button>
-                                <Button 
-                                    type="submit"
-                                    variant="default"
-                                >
-                                    <Save className="mr-2 h-4 w-4" /> 
-                                    Save Customer
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    </TabsContent>
-                </Tabs>
-            </form>
-        </div>
-    );
+            {lines.map((l, i) => (
+              <div key={i} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_180px_40px] sm:items-center sm:border-0 sm:p-0">
+                <Combobox value={l.productId} onChange={(v) => setLine(i, { productId: v })} options={productOptions} placeholder="Choose product" />
+                <NumberInput value={l.averageQuantity} onChange={(v) => setLine(i, { averageQuantity: v })} suffix="units" integer aria-label="Average quantity" />
+                <Button type="button" variant="ghost" size="icon" aria-label="Remove line" onClick={() => form.set('productsOrdered', lines.filter((_, j) => j !== i))}>
+                  <Trash2 className="h-4 w-4 text-muted-foreground" />
+                </Button>
+              </div>
+            ))}
+            <p className="pt-1 text-xs text-muted-foreground">
+              {lines.length} product{lines.length === 1 ? '' : 's'} · about {num(lines.reduce((s, l) => s + (Number(l.averageQuantity) || 0), 0))} units per order
+            </p>
+          </div>
+        )}
+        {form.errors.productsOrdered && <p className="mt-2 text-xs font-medium text-destructive" data-field-error="true">{form.errors.productsOrdered}</p>}
+      </FormSection>
+    </FormShell>
+  );
 }
 
 export default BusinessCustomerInputForm;
