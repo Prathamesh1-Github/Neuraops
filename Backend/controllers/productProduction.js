@@ -1,211 +1,140 @@
-const ProductProduction = require('../modles/ProductProduction');
-const Product = require('../modles/Product');
-const RawMaterial = require('../modles/RawMaterial');
 const { StatusCodes } = require('http-status-codes');
+const ProductProduction = require('../models/ProductProduction');
+const Product = require('../models/Product');
+const RawMaterial = require('../models/RawMaterial');
+const { BadRequestError, NotFoundError } = require('../errors');
+const { runInTransaction, startOfDay, addDays, round2 } = require('../utils/helpers');
+const { estimateUsage, recordProductProduction } = require('../services/inventory');
+const { dayKey } = require('../services/metrics');
 
-// const saveProductProduction = async (req, res) => {
-//     try {
-//         const productionData = await ProductProduction.create(req.body);
-
-//         // Get the product details to adjust stock
-//         const product = await Product.findById(req.body.productId);
-//         if (!product) {
-//             return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
-//         }
-
-//         // Reduce raw material stock
-//         for (const material of product.rawMaterials) {
-//             const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: material.rawMaterialId });
-//             console.log(rawMaterial)
-//             if (rawMaterial) {
-//                 rawMaterial.currentStockLevel -= material.quantity * req.body.goodUnitsProduced; // Adjust stock based on production
-//                 await rawMaterial.save();
-//             }
-//         }
-
-//         // Increase product stock
-//         product.currentStock += req.body.goodUnitsProduced;
-//         await product.save();
-
-//         res.status(StatusCodes.CREATED).json({ message: "Production data saved and inventory updated successfully", productionData });
-//     } catch (error) {
-//         console.error("Error saving production data:", error);
-//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error saving production data.", error: error.message });
-//     }
-// };
-
-const saveProductProduction = async (req, res) => {
-    try {
-        const productionData = await ProductProduction.create(req.body);
-        console.log(productionData);
-
-        const product = await Product.findById(req.body.productId);
-        if (!product) {
-            return res.status(StatusCodes.NOT_FOUND).json({ message: "Product not found" });
-        }
-
-        // 🔁 Use actualMaterialUsed instead of estimated
-        const actualMaterialUsed = req.body.actualMaterialUsed || {};
-
-        for (const [rawMaterialId, qtyUsed] of Object.entries(actualMaterialUsed)) {
-            const rawMaterial = await RawMaterial.findOne({ rawMaterialCode: rawMaterialId });
-            if (rawMaterial) {
-                rawMaterial.currentStockLevel -= qtyUsed;
-                await rawMaterial.save();
-            }
-        }
-
-        // ✅ Increase product stock based on good units produced
-        product.currentStock += req.body.goodUnitsProduced;
-        await product.save();
-
-        res.status(StatusCodes.CREATED).json({ 
-            message: "Production data saved and inventory updated successfully", 
-            productionData 
-        });
-
-    } catch (error) {
-        console.error("Error saving production data:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error saving production data.", 
-            error: error.message 
-        });
-    }
-};
-
-
+// GET /productproduction?from&to&productId
 const getProductProduction = async (req, res) => {
-    try {
-        const productions = await ProductProduction.find().sort({ createdAt: -1 });
-        res.status(StatusCodes.OK).json({ productions });
-    } catch (error) {
-        console.error("Error fetching production data:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching production data." });
+    const filter = {};
+    if (req.query.productId) filter.productId = req.query.productId;
+    if (req.query.from || req.query.to) {
+        filter.productionDate = {};
+        if (req.query.from) filter.productionDate.$gte = startOfDay(req.query.from);
+        if (req.query.to) filter.productionDate.$lt = addDays(startOfDay(req.query.to), 1);
     }
+    const productions = await ProductProduction.find(filter)
+        .populate('productId', 'productName productId productCategory')
+        .sort({ productionDate: -1, createdAt: -1 });
+    res.json({ productions });
 };
 
-const getProductProductionUsage = async (req, res) => {
-    try {
-        // Fetch all production records
-        const productions = await ProductProduction.find().sort({ createdAt: -1 });
-
-        // Group production data by date
-        const rawMaterialUsage = {};
-
-        for (const production of productions) {
-            const date = new Date(production.createdAt).toISOString().split('T')[0]; // Extract only the date (YYYY-MM-DD)
-
-            // Fetch the product details to get raw material requirements
-            const product = await Product.findById(production.productId);
-            if (!product) continue; // Skip if the product is not found
-
-            // Initialize the date in the object
-            if (!rawMaterialUsage[date]) {
-                rawMaterialUsage[date] = {};
-            }
-
-            // Calculate raw material usage for this production entry
-            for (const material of product.rawMaterials) {
-                const totalUsed = material.quantity * production.goodUnitsProduced;
-
-                if (!rawMaterialUsage[date][material.rawMaterialId]) {
-                    rawMaterialUsage[date][material.rawMaterialId] = { totalUsed: 0, rawMaterialName: null };
-                }
-
-                rawMaterialUsage[date][material.rawMaterialId].totalUsed += totalUsed;
-            }
-        }
-
-        // Fetch all raw material details for names
-        const rawMaterialIds = [...new Set(Object.values(rawMaterialUsage).flatMap(dateData => Object.keys(dateData)))];
-        const rawMaterials = await RawMaterial.find({ rawMaterialCode: { $in: rawMaterialIds } });
-
-        // Create a lookup for material names
-        const rawMaterialMap = {};
-        rawMaterials.forEach(material => {
-            rawMaterialMap[material.rawMaterialCode] = material.rawMaterialName;
-        });
-
-        // Attach material names and calculate daily average usage
-        const dailyRawMaterialUsage = {};
-        const totalDays = Object.keys(rawMaterialUsage).length;
-
-        for (const date in rawMaterialUsage) {
-            for (const materialId in rawMaterialUsage[date]) {
-                rawMaterialUsage[date][materialId].rawMaterialName = rawMaterialMap[materialId] || "Unknown";
-
-                if (!dailyRawMaterialUsage[materialId]) {
-                    dailyRawMaterialUsage[materialId] = { averageUsed: 0, rawMaterialName: rawMaterialUsage[date][materialId].rawMaterialName };
-                }
-                dailyRawMaterialUsage[materialId].averageUsed += rawMaterialUsage[date][materialId].totalUsed;
-            }
-        }
-
-        for (const materialId in dailyRawMaterialUsage) {
-            dailyRawMaterialUsage[materialId].averageUsed /= totalDays; // Average usage per day
-        }
-
-        res.status(StatusCodes.OK).json({ rawMaterialUsage, dailyRawMaterialUsage });
-    } catch (error) {
-        console.error("Error fetching production data:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching production data." });
-    }
+// POST /productproduction  — one entry (kept for compatibility)
+const saveProductProduction = async (req, res) => {
+    const productionData = await runInTransaction((session) => recordProductProduction(req.body, session));
+    res.status(StatusCodes.CREATED).json({ message: 'Production saved and stock updated', productionData });
 };
 
+// POST /productproduction/batch  { entries: [...] } — the whole day's entry, all-or-nothing.
+const saveProductProductionBatch = async (req, res) => {
+    const entries = (Array.isArray(req.body?.entries) ? req.body.entries : []).filter((e) => Number(e.totalUnitsProduced) > 0);
+    if (!entries.length) throw new BadRequestError('Enter units produced for at least one product');
+    const saved = await runInTransaction(async (session) => {
+        const out = [];
+        for (const e of entries) out.push(await recordProductProduction(e, session));
+        return out;
+    });
+    res.status(StatusCodes.CREATED).json({ message: `Saved production for ${saved.length} product${saved.length === 1 ? '' : 's'}`, productions: saved });
+};
 
-// CONTROLLER: Estimate material usage from production input (without saving)
+// POST /productproduction/estimated  [{ productId, totalUnitsProduced }] → material needs per product + totals
 const getEstimatedMaterialUsage = async (req, res) => {
-    try {
-        const productionData = req.body; // Array of product production entries
-        const usage = {};
+    const entries = Array.isArray(req.body) ? req.body : req.body?.entries || [];
+    const products = await Product.find({ _id: { $in: entries.map((e) => e.productId).filter(Boolean) } })
+        .populate('components.productId', 'productName currentStock').lean();
+    const byId = Object.fromEntries(products.map((p) => [String(p._id), p]));
+    const raws = await RawMaterial.find().lean();
+    const rawByCode = Object.fromEntries(raws.map((r) => [r.rawMaterialCode, r]));
 
-        for (const data of productionData) {
-            const product = await Product.findById(data.productId);
-            if (!product) continue;
-
-            for (const mat of product.rawMaterials) {
-                const requiredQty = mat.quantity * (data.goodUnitsProduced+data.scrapUnits);
-
-                if (!usage[mat.rawMaterialId]) usage[mat.rawMaterialId] = 0;
-                usage[mat.rawMaterialId] += requiredQty;
-            }
-        }
-
-        res.status(StatusCodes.OK).json({ estimatedMaterialUsage: usage });
-    } catch (error) {
-        console.error("Error estimating material usage:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error calculating estimated usage." });
+    const perProduct = {};
+    const totals = {};
+    for (const e of entries) {
+        const p = byId[String(e.productId)];
+        const units = Number(e.totalUnitsProduced ?? (Number(e.goodUnitsProduced || 0) + Number(e.scrapUnits || 0))) || 0;
+        if (!p || units <= 0) continue;
+        const { materials, components } = estimateUsage(p, units);
+        perProduct[String(p._id)] = {
+            materials: Object.entries(materials).map(([code, qty]) => ({
+                code, qty, name: rawByCode[code]?.rawMaterialName || code, uom: rawByCode[code]?.purchaseUOM, inStock: rawByCode[code]?.currentStockLevel ?? 0,
+            })),
+            components: (p.components || []).map((c) => ({
+                productId: String(c.productId?._id || c.productId), name: c.productId?.productName, qty: components[String(c.productId?._id || c.productId)], inStock: c.productId?.currentStock ?? 0,
+            })),
+        };
+        for (const [code, qty] of Object.entries(materials)) totals[code] = round2((totals[code] || 0) + qty);
     }
+    res.json({ perProduct, estimatedMaterialUsage: totals });
 };
 
-// CONTROLLER: Aggregate actual material used from submitted production data
-const getActualMaterialUsage = async (req, res) => {
-    try {
-        const productionData = req.body; // Array of production entries with actualMaterialUsed field
-        const usage = {};
+// GET /productproduction/productproductionusage?days=30 — material consumption per day and daily average.
+const getProductProductionUsage = async (req, res) => {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365);
+    const from = addDays(startOfDay(), -(days - 1));
+    const productions = await ProductProduction.find({ productionDate: { $gte: from } }).lean();
+    const raws = await RawMaterial.find().lean();
+    const nameOf = Object.fromEntries(raws.map((r) => [r.rawMaterialCode, r]));
 
-        for (const data of productionData) {
-            if (!data.actualMaterialUsed) continue;
-
-            for (const [matId, qty] of Object.entries(data.actualMaterialUsed)) {
-                if (!usage[matId]) usage[matId] = 0;
-                usage[matId] += qty;
-            }
+    const rawMaterialUsage = {};
+    const totals = {};
+    for (const p of productions) {
+        const date = dayKey(p.productionDate);
+        rawMaterialUsage[date] ||= {};
+        for (const [code, qty] of Object.entries(p.actualMaterialUsed || {})) {
+            rawMaterialUsage[date][code] ||= { totalUsed: 0, rawMaterialName: nameOf[code]?.rawMaterialName || code };
+            rawMaterialUsage[date][code].totalUsed = round2(rawMaterialUsage[date][code].totalUsed + qty);
+            totals[code] = (totals[code] || 0) + qty;
         }
-
-        res.status(StatusCodes.OK).json({ actualMaterialUsage: usage });
-    } catch (error) {
-        console.error("Error extracting actual usage:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error extracting actual usage." });
     }
+    // Average per calendar day over the window (days with no production count as zero).
+    const dailyRawMaterialUsage = Object.fromEntries(Object.entries(totals).map(([code, total]) => [code, {
+        rawMaterialName: nameOf[code]?.rawMaterialName || code,
+        uom: nameOf[code]?.purchaseUOM,
+        totalUsed: round2(total),
+        averageUsed: round2(total / days),
+    }]));
+    res.json({ days, rawMaterialUsage, dailyRawMaterialUsage });
 };
 
-
+// DELETE /productproduction/:id — reverses the stock movements of that entry.
+const deleteProductProduction = async (req, res) => {
+    await runInTransaction(async (session) => {
+        const entry = await ProductProduction.findById(req.params.id).session(session);
+        if (!entry) throw new NotFoundError('Production entry not found');
+        const product = await Product.findById(entry.productId).session(session);
+        if (product) {
+            if (product.currentStock < entry.goodUnitsProduced) {
+                throw new BadRequestError(`Cannot undo: ${entry.goodUnitsProduced} units of ${product.productName} were produced but only ${product.currentStock} remain in stock`);
+            }
+            product.currentStock -= entry.goodUnitsProduced;
+            await product.save({ session });
+        }
+        for (const [code, qty] of entry.actualMaterialUsed || []) {
+            await RawMaterial.updateOne({ rawMaterialCode: code }, { $inc: { currentStockLevel: qty } }, { session });
+        }
+        for (const [id, qty] of entry.componentsConsumed || []) {
+            await Product.updateOne({ _id: id }, { $inc: { currentStock: qty } }, { session });
+        }
+        await entry.deleteOne({ session });
+    });
+    res.json({ message: 'Production entry deleted and stock restored' });
+};
 
 module.exports = {
-    saveProductProduction,
     getProductProduction,
-    getProductProductionUsage,
+    saveProductProduction,
+    saveProductProductionBatch,
     getEstimatedMaterialUsage,
-    getActualMaterialUsage
+    getProductProductionUsage,
+    deleteProductProduction,
+    // kept for the old route
+    getActualMaterialUsage: async (req, res) => {
+        const usage = {};
+        for (const d of Array.isArray(req.body) ? req.body : []) {
+            for (const [k, v] of Object.entries(d.actualMaterialUsed || {})) usage[k] = (usage[k] || 0) + Number(v);
+        }
+        res.json({ actualMaterialUsage: usage });
+    },
 };

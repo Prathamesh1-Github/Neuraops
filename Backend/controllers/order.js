@@ -1,820 +1,233 @@
-const Order = require("../modles/Order");
-const { StatusCodes } = require("http-status-codes");
+const { StatusCodes } = require('http-status-codes');
+const Order = require('../models/Order');
+const Invoice = require('../models/Invoice');
+const BusinessCustomer = require('../models/BusinessCustomer');
+const { NotFoundError, BadRequestError } = require('../errors');
+const { runInTransaction, startOfDay, addDays, round2 } = require('../utils/helpers');
+const orderFinance = require('../services/orderFinance');
 
-const Product = require("../modles/Product")
-const PackagingRawMaterial = require('../modles/PackagingRawMaterial')
+const POPULATE = [
+    { path: 'customerId', select: 'customerName contactPerson phoneNumber email gstNumber companyAddress' },
+    { path: 'productId', select: 'productName productId productSKU currentStock totalProductionCost' },
+];
 
-const SalesLedger = require("../modles/SalesLedger")
-const Invoice = require("../modles/Invoice")
-
-// 🔹 Create a new order
-// const createOrder = async (req, res) => {
-//     try {
-//         const {
-//             customerId,
-//             productId,
-//             quantityOrdered,
-//             deliveryDate,
-//             sellingPrice,
-//             deliveryCost // optional
-//         } = req.body;
-
-//         // Validate required fields manually if needed
-//         if (!sellingPrice) {
-//             return res.status(StatusCodes.BAD_REQUEST).json({ message: "Selling price is required" });
-//         }
-
-//         const newOrder = await Order.create({
-//             customerId,
-//             productId,
-//             quantityOrdered,
-//             quantityDelivered: 0,
-//             remainingQuantity: quantityOrdered,
-//             deliveryDate,
-//             sellingPrice,
-//             deliveryCost: deliveryCost || 0, // fallback to 0 if undefined
-//             status: "In Progress"
-//         });
-
-//         res.status(StatusCodes.CREATED).json({ message: "Order created successfully", order: newOrder });
-//     } catch (error) {
-//         console.error("Error creating order:", error);
-//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
-//             message: "Error creating order",
-//             error: error.message
-//         });
-//     }
-// };
-
+const findOrders = (filter) => Order.find(filter).populate(POPULATE).sort({ orderDate: -1, createdAt: -1 });
 
 const createOrder = async (req, res) => {
-    try {
-        const orderData = req.body;
-
-        // Calculate remaining quantity
-        orderData.remainingQuantity = orderData.quantityOrdered;
-
-        // Create order
-        const order = await Order.create(orderData);
-
-        // Create sales ledger entry
-        const ledger = await SalesLedger.create({
-            order: order._id,
-            customer: order.customerId,
-            totalAmount: order.totalOrderValue,
-            dueDate: order.deliveryDate
-        });
-
-        // ✅ Link ledger to order
-        order.salesLedger = ledger._id;
-        await order.save();
-
-        // Handle advance payment
-        if (orderData.advancePayment?.amount) {
-            await SalesLedger.findByIdAndUpdate(ledger._id, {
-                $push: {
-                    receivedPayments: {
-                        amount: orderData.advancePayment.amount,
-                        transactionId: orderData.advancePayment.transactionId,
-                        date: orderData.advancePayment.date,
-                        mode: orderData.advancePayment.mode
-                    }
-                }
-            });
-        }
-
-        res.status(201).json({ success: true, order, ledger });
-    } catch (error) {
-        res.status(400).json({ success: false, error: error.message });
-    }
+    const { order, ledger } = await runInTransaction((session) => orderFinance.createOrder(req.body, session));
+    res.status(StatusCodes.CREATED).json({ success: true, message: `Order ${order.orderNumber} created`, order, ledger });
 };
 
+const getAllOrders = async (req, res) => res.json({ orders: await findOrders({}) });
+const getInProgressOrders = async (req, res) => res.json({ orders: await findOrders({ status: 'In Progress' }) });
+const getCompletedOrders = async (req, res) =>
+    res.json({ orders: await findOrders({ status: { $in: ['Completed', 'Partially Cancelled', 'Fully Cancelled'] } }) });
 
-
-
-// 🔹 Get all orders (populated with customer & product names)
-const getAllOrders = async (req, res) => {
-    try {
-        const orders = await Order.find()
-            .populate("customerId", "customerName")
-            .populate("productId", "productName");
-
-        res.status(StatusCodes.OK).json({ orders });
-    } catch (error) {
-        console.error("Error fetching orders:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching orders", error: error.message });
-    }
-};
-
-// 🔹 Get only "In Progress" orders (populated)
-const getInProgressOrders = async (req, res) => {
-    try {
-        const orders = await Order.find({ status: "In Progress" })
-            .populate("customerId", "customerName")
-            .populate("productId", "productName");
-
-        res.status(StatusCodes.OK).json({ orders });
-    } catch (error) {
-        console.error("Error fetching in-progress orders:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching in-progress orders", error: error.message });
-    }
-};
-
-// 🔹 Get only "Completed" orders (populated)
-const getCompletedOrders = async (req, res) => {
-    try {
-        const orders = await Order.find({ status: "Completed" })
-            .populate("customerId", "customerName")
-            .populate("productId", "productName");
-
-        res.status(StatusCodes.OK).json({ orders });
-    } catch (error) {
-        console.error("Error fetching completed orders:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error fetching completed orders", error: error.message });
-    }
-};
-
-// 🔹 Get a single order by ID (populated)
 const getOrderById = async (req, res) => {
-    try {
-        const { id } = req.params;
-
-        const order = await Order.findById(id)
-            .populate("customerId", "customerName")
-            .populate("productId", "productName");
-
-        if (!order) {
-            return res.status(StatusCodes.NOT_FOUND).json({ message: "Order not found" });
-        }
-
-        res.status(StatusCodes.OK).json({ order });
-    } catch (error) {
-        console.error("Error fetching order by ID:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching order by ID", 
-            error: error.message 
-        });
-    }
+    const order = await Order.findById(req.params.id).populate(POPULATE).populate('salesLedger');
+    if (!order) throw new NotFoundError('Order not found');
+    const invoices = await Invoice.find({ order: order._id }).sort({ issueDate: 1 });
+    res.json({ order, invoices });
 };
 
-
-// 🔹 Partially fulfill an order (deliver in shifts)
+// PUT /orders/deliver/:id  { quantityDelivered }
 const deliverOrder = async (req, res) => {
-    try {
-        const { quantityDelivered } = req.body;
-        const order = await Order.findById(req.params.id);
-
-        if (!order) {
-            return res.status(StatusCodes.NOT_FOUND).json({ message: "Order not found" });
-        }
-
-        order.quantityDelivered += quantityDelivered;
-        order.remainingQuantity -= quantityDelivered;
-
-        if (order.remainingQuantity <= 0) {
-            order.status = "Completed";
-        }
-
-        await order.save();
-        res.status(StatusCodes.OK).json({ message: "Delivery updated", order });
-    } catch (error) {
-        console.error("Error updating delivery:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating delivery", error: error.message });
-    }
+    const qty = req.body.quantityDelivered ?? req.body.quantity;
+    const { order, invoice } = await runInTransaction((s) => orderFinance.deliver(req.params.id, qty, s));
+    res.json({ message: `Delivered ${qty} units — invoice ${invoice.invoiceNumber} raised`, order, invoice });
 };
 
-// 🔹 Mark order as completed
+// PUT /orders/complete/:id — deliver everything that remains.
 const completeOrder = async (req, res) => {
-    try {
-        const order = await Order.findById(req.params.id);
-
-        if (!order) {
-            return res.status(StatusCodes.NOT_FOUND).json({ message: "Order not found" });
-        }
-
-        order.status = "Completed";
-        order.remainingQuantity = 0;
-        order.quantityDelivered = order.quantityOrdered;
-
-        await order.save();
-        res.status(StatusCodes.OK).json({ message: "Order marked as completed", order });
-    } catch (error) {
-        console.error("Error completing order:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error completing order", error: error.message });
-    }
+    const existing = await Order.findById(req.params.id);
+    if (!existing) throw new NotFoundError('Order not found');
+    const { order, invoice } = await runInTransaction((s) => orderFinance.deliver(req.params.id, existing.remainingQuantity, s));
+    res.json({ message: `Order completed — invoice ${invoice.invoiceNumber} raised`, order });
 };
 
+// PUT /orders/cancel/:id  { notes }
+const cancelOrder = async (req, res) => {
+    const { order } = await runInTransaction((s) => orderFinance.cancel(req.params.id, req.body?.notes, s));
+    res.json({ message: `Order ${order.orderNumber} ${order.status.toLowerCase()}`, order });
+};
 
+// POST /orders/:id/payments  { amount, mode, transactionId, date, notes }
+const addPayment = async (req, res) => {
+    const { order } = await runInTransaction((s) => orderFinance.recordPayment(req.params.id, req.body, s));
+    res.status(StatusCodes.CREATED).json({ message: `Payment recorded on ${order.orderNumber}`, order });
+};
 
-// 🔹 Bulk update order deliveries and update product stock
-// const bulkDeliverOrders = async (req, res) => {
-//     try {
-//         const { updates } = req.body; // Array of { id, quantityDelivered }
+// POST /orders/:id/credit-notes  { amount, reason, notes }
+const addCreditNote = async (req, res) => {
+    const { order } = await runInTransaction((s) => orderFinance.addCreditNote(req.params.id, req.body, s));
+    res.status(StatusCodes.CREATED).json({ message: `Credit note added to ${order.orderNumber}`, order });
+};
 
-//         for (const update of updates) {
-//             // Find the order by ID
-//             const order = await Order.findById(update.id);
-//             if (!order) continue;
-
-//             // Update the order delivery quantities
-//             order.quantityDelivered += update.quantityDelivered;
-//             order.remainingQuantity -= update.quantityDelivered;
-
-//             // Check if the order is completed
-//             if (order.remainingQuantity <= 0) {
-//                 order.status = "Completed";
-//                 order.orderCompletionDate = new Date(); // Set today's date
-//                 order.remainingQuantity = 0; // Ensure it doesn't go negative
-//             }
-
-//             // Save the updated order
-//             await order.save();
-
-//             // Now, update the product stock
-//             const product = await Product.findById(order.productId); // Assuming `productId` is stored in the Order
-//             if (product) {
-//                 // Reduce the stock based on the quantity delivered
-//                 product.currentStock -= update.quantityDelivered;
-
-//                 // Save the updated product
-//                 await product.save();
-//             } else {
-//                 console.error("Product not found for order ID:", update.id);
-//             }
-//         }
-
-//         res.status(StatusCodes.OK).json({ message: "Orders and product stock updated successfully" });
-//     } catch (error) {
-//         console.error("Error updating orders and product stock:", error);
-//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ message: "Error updating orders and product stock", error: error.message });
-//     }
-// };
-
-// const bulkDeliverOrders = async (req, res) => {
-//     try {
-//         const { updates } = req.body; // Array of { id, quantityDelivered }
-
-//         for (const update of updates) {
-//             const order = await Order.findById(update.id);
-//             if (!order) continue;
-
-//             const deliveredQty = update.quantityDelivered;
-
-//             // 1️⃣ Update order delivery status
-//             order.quantityDelivered += deliveredQty;
-//             order.remainingQuantity -= deliveredQty;
-
-//             if (order.remainingQuantity <= 0) {
-//                 order.status = "Completed";
-//                 order.orderCompletionDate = new Date();
-//                 order.remainingQuantity = 0;
-//             }
-
-//             await order.save();
-
-//             // 2️⃣ Update product stock
-//             const product = await Product.findById(order.productId);
-//             if (product) {
-//                 product.currentStock -= deliveredQty;
-//                 await product.save();
-//             }
-
-//             // 3️⃣ Update packaging material stock
-//             const packagingMaterials = await PackagingRawMaterial.find({
-//                 "productsUsedFor.productId": order.productId
-//             });
-
-//             for (const material of packagingMaterials) {
-//                 const usageMapping = material.productsUsedFor.find(p =>
-//                     p.productId.toString() === order.productId.toString()
-//                 );
-
-//                 if (usageMapping) {
-//                     const totalUnitsUsed = deliveredQty / usageMapping.unitsPerPackage;
-//                     material.currentStockLevel -= totalUnitsUsed;
-//                     await material.save();
-//                 }
-//             }
-//         }
-
-//         res.status(StatusCodes.OK).json({
-//             message: "Orders, product stock, and packaging materials updated successfully",
-//         });
-//     } catch (error) {
-//         console.error("Bulk update failed:", error);
-//         res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
-//             message: "Failed to update orders and stocks",
-//             error: error.message,
-//         });
-//     }
-// };
-
-
-
+/**
+ * PUT /orders/bulk-deliver
+ * { updates: [{ id, quantityDelivered?, payment?: {amount, mode, transactionId}, creditNote?: {amount, reason} }] }
+ * Everything is applied in one transaction: if any line fails, nothing is saved.
+ */
 const bulkDeliverOrders = async (req, res) => {
-    try {
-        const { updates } = req.body;
-
-        for (const update of updates) {
-            const order = await Order.findById(update.id);
-            if (!order) continue;
-
-            const deliveredQty = update.quantityDelivered;
-            const newDeliveredQty = order.quantityDelivered + deliveredQty;
-            const remainingQty = order.quantityOrdered - newDeliveredQty;
-
-            // 1️⃣ Update order
-            order.quantityDelivered = newDeliveredQty;
-            order.remainingQuantity = remainingQty;
-            order.status = remainingQty <= 0 ? "Completed" : "In Progress";
-            if (remainingQty <= 0) {
-                order.orderCompletionDate = new Date();
-                order.remainingQuantity = 0;
+    const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
+    if (!updates.length) throw new BadRequestError('Nothing to update');
+    const summary = await runInTransaction(async (session) => {
+        const out = { deliveries: 0, invoices: [], payments: 0, creditNotes: 0 };
+        for (const u of updates) {
+            const qty = Number(u.quantityDelivered) || 0;
+            if (qty > 0) {
+                const { invoice } = await orderFinance.deliver(u.id, qty, session);
+                out.deliveries += 1;
+                out.invoices.push(invoice.invoiceNumber);
             }
-            await order.save();
-
-            // 2️⃣ Update product stock
-            const product = await Product.findById(order.productId);
-            if (product) {
-                product.currentStock -= deliveredQty;
-                await product.save();
+            if (u.payment && Number(u.payment.amount) > 0) {
+                await orderFinance.recordPayment(u.id, u.payment, session);
+                out.payments += 1;
             }
-
-            // 3️⃣ Update packaging material stock
-            const packagingMaterials = await PackagingRawMaterial.find({
-                "productsUsedFor.productId": order.productId
-            });
-
-            for (const material of packagingMaterials) {
-                const usageMapping = material.productsUsedFor.find(p =>
-                    p.productId.toString() === order.productId.toString()
-                );
-
-                if (usageMapping) {
-                    const totalUnitsUsed = deliveredQty / usageMapping.unitsPerPackage;
-                    material.currentStockLevel -= totalUnitsUsed;
-                    await material.save();
-                }
+            if (u.creditNote && Number(u.creditNote.amount) > 0) {
+                await orderFinance.addCreditNote(u.id, u.creditNote, session);
+                out.creditNotes += 1;
             }
-
-            // 4️⃣ Create invoice (partial or final)
-            const unitPrice = order.sellingPrice;
-            const deliveryCost = remainingQty <= 0 ? order.deliveryCost : 0;
-            const subtotal = deliveredQty * unitPrice;
-            const tax = subtotal * 0.18; // Assuming 18% GST
-            const totalAmount = subtotal + tax + deliveryCost;
-
-            const randomInvoiceNumber = `INV-${new Date().toISOString().slice(0,10).replace(/-/g, '')}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-
-            await Invoice.create({
-                invoiceNumber: randomInvoiceNumber, 
-                order: order._id,
-                salesLedger: order.salesLedger,
-                customer: order.customerId,
-                type: remainingQty <= 0 ? 'Final' : 'Partial',
-                items: [{
-                    product: order.productId,
-                    quantity: deliveredQty,
-                    unitPrice,
-                    totalPrice: subtotal
-                }],
-                subtotal,
-                tax,
-                deliveryCost,
-                totalAmount,
-                dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30-day due date
-            });
         }
-
-        res.status(200).json({
-            success: true,
-            message: "Orders, product stock, packaging materials, and invoices updated successfully"
-        });
-    } catch (error) {
-        console.error("Bulk delivery update failed:", error);
-        res.status(500).json({
-            success: false,
-            message: "Failed to update bulk delivery",
-            error: error.message
-        });
-    }
+        return out;
+    });
+    const parts = [];
+    if (summary.deliveries) parts.push(`${summary.deliveries} deliver${summary.deliveries === 1 ? 'y' : 'ies'} (${summary.invoices.join(', ')})`);
+    if (summary.payments) parts.push(`${summary.payments} payment${summary.payments === 1 ? '' : 's'}`);
+    if (summary.creditNotes) parts.push(`${summary.creditNotes} credit note${summary.creditNotes === 1 ? '' : 's'}`);
+    res.json({ success: true, message: parts.length ? `Saved ${parts.join(', ')}` : 'Nothing to save', summary });
 };
 
+const monthRange = () => {
+    const now = new Date();
+    return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: new Date(now.getFullYear(), now.getMonth() + 1, 1) };
+};
 
-
-
-// 🔹 Get orders by product for the current month
+// GET /orders/orders-by-product — this month, revenue-weighted average price.
 const getOrdersByProductCurrentMonth = async (req, res) => {
-    try {
-        const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-        const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
-
-        const orders = await Order.aggregate([
-            {
-                $match: {
-                    orderDate: { $gte: startOfMonth, $lte: endOfMonth }
-                }
-            },
-            {
-                $group: {
-                    _id: "$productId",
-                    totalOrders: { $sum: 1 },
-                    totalQuantity: { $sum: "$quantityOrdered" },
-                    totalRevenue: { $sum: { $multiply: ["$quantityOrdered", "$sellingPrice"] } } // 💰 total weighted revenue
-                }
-            },
-            {
-                $lookup: {
-                    from: "products",
-                    localField: "_id",
-                    foreignField: "_id",
-                    as: "productDetails"
-                }
-            },
-            {
-                $unwind: "$productDetails"
-            },
-            {
-                $project: {
-                    _id: 0,
-                    productId: "$_id",
-                    productName: "$productDetails.productName",
-                    totalOrders: 1,
-                    totalQuantity: 1,
-                    sellingPrice: {
-                        $round: [
-                            { $divide: ["$totalRevenue", "$totalQuantity"] },
-                            2
-                        ]
-                    },
-                    totalProductionCost: "$productDetails.totalProductionCost"
-                }
-            }
-        ]);
-
-        res.status(StatusCodes.OK).json({ orders });
-    } catch (error) {
-        console.error("Error fetching orders by product:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching orders by product", 
-            error: error.message 
-        });
-    }
+    const { start, end } = monthRange();
+    const orders = await Order.aggregate([
+        { $match: { orderDate: { $gte: start, $lt: end }, status: { $ne: 'Fully Cancelled' } } },
+        { $group: { _id: '$productId', totalOrders: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' }, totalRevenue: { $sum: { $multiply: ['$quantityOrdered', '$sellingPrice'] } } } },
+        { $lookup: { from: 'products', localField: '_id', foreignField: '_id', as: 'p' } },
+        { $unwind: '$p' },
+        { $project: {
+            _id: 0, productId: '$_id', productName: '$p.productName', totalOrders: 1, totalQuantity: 1,
+            totalRevenue: { $round: ['$totalRevenue', 2] },
+            sellingPrice: { $round: [{ $divide: ['$totalRevenue', '$totalQuantity'] }, 4] },
+            totalProductionCost: '$p.totalProductionCost',
+        } },
+        { $sort: { totalRevenue: -1 } },
+    ]);
+    res.json({ orders });
 };
 
-
-
-// 🔹 Get orders by customer for the current month
+// GET /orders/orders-by-customer — this month.
 const getOrdersByCustomerCurrentMonth = async (req, res) => {
-    try {
-        const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-        const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
-
-        const orders = await Order.aggregate([
-            {
-                $match: {
-                    orderDate: { $gte: startOfMonth, $lte: endOfMonth }
-                }
-            },
-            {
-                $group: {
-                    _id: { customerId: "$customerId", productId: "$productId" },
-                    totalOrders: { $sum: 1 },
-                    totalQuantity: { $sum: "$quantityOrdered" },
-                    totalRevenue: { $sum: { $multiply: ["$quantityOrdered", "$sellingPrice"] } } // 💰 weighted revenue
-                }
-            },
-            {
-                $lookup: {
-                    from: "businesscustomers",
-                    localField: "_id.customerId",
-                    foreignField: "_id",
-                    as: "customerDetails"
-                }
-            },
-            {
-                $unwind: "$customerDetails"
-            },
-            {
-                $lookup: {
-                    from: "products",
-                    localField: "_id.productId",
-                    foreignField: "_id",
-                    as: "productDetails"
-                }
-            },
-            {
-                $unwind: "$productDetails"
-            },
-            {
-                $project: {
-                    _id: 0,
-                    customerId: "$_id.customerId",
-                    customerName: "$customerDetails.customerName",
-                    productId: "$_id.productId",
-                    productName: "$productDetails.productName",
-                    totalOrders: 1,
-                    totalQuantity: 1,
-                    sellingPrice: {
-                        $round: [
-                            { $divide: ["$totalRevenue", "$totalQuantity"] },
-                            2 // 🎯 round to 2 decimal places
-                        ]
-                    },
-                    totalProductionCost: "$productDetails.totalProductionCost"
-                }
-            }
-        ]);
-
-        res.status(StatusCodes.OK).json({ orders });
-    } catch (error) {
-        console.error("Error fetching orders by customer:", error);
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({ 
-            message: "Error fetching orders by customer", 
-            error: error.message 
-        });
-    }
+    const { start, end } = monthRange();
+    const orders = await Order.aggregate([
+        { $match: { orderDate: { $gte: start, $lt: end }, status: { $ne: 'Fully Cancelled' } } },
+        { $group: { _id: { customerId: '$customerId', productId: '$productId' }, totalOrders: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' }, totalRevenue: { $sum: { $multiply: ['$quantityOrdered', '$sellingPrice'] } } } },
+        { $lookup: { from: 'businesscustomers', localField: '_id.customerId', foreignField: '_id', as: 'c' } },
+        { $unwind: '$c' },
+        { $lookup: { from: 'products', localField: '_id.productId', foreignField: '_id', as: 'p' } },
+        { $unwind: '$p' },
+        { $project: {
+            _id: 0, customerId: '$_id.customerId', customerName: '$c.customerName', productId: '$_id.productId', productName: '$p.productName',
+            totalOrders: 1, totalQuantity: 1, totalRevenue: { $round: ['$totalRevenue', 2] },
+            sellingPrice: { $round: [{ $divide: ['$totalRevenue', '$totalQuantity'] }, 4] },
+            totalProductionCost: '$p.totalProductionCost',
+        } },
+        { $sort: { totalRevenue: -1 } },
+    ]);
+    res.json({ orders });
 };
 
+// GET /orders/status-metrics
+const getOrderStatusMetrics = async (req, res) => {
+    const all = await Order.find().lean({ virtuals: false });
+    const ordersByStatus = ['In Progress', 'Completed', 'Partially Cancelled', 'Fully Cancelled'].map((s) => ({
+        _id: s, count: all.filter((o) => o.status === s).length,
+    }));
+    const open = all.filter((o) => o.status === 'In Progress');
+    const avgProcessingTime = open.length
+        ? open.reduce((s, o) => s + (Date.now() - new Date(o.orderDate)) / 86400000, 0) / open.length : 0;
+    const today = startOfDay();
+    const todayCount = all.filter((o) => new Date(o.orderDate) >= today).length;
+    const yesterdayCount = all.filter((o) => new Date(o.orderDate) >= addDays(today, -1) && new Date(o.orderDate) < today).length;
+    const percentageChange = yesterdayCount ? ((todayCount - yesterdayCount) / yesterdayCount) * 100 : 0;
+    res.json({ ordersByStatus, metrics: { avgProcessingTime: avgProcessingTime.toFixed(1), percentageChange: percentageChange.toFixed(1), todayCount, yesterdayCount } });
+};
 
+// GET /orders/in-progress-metrics
+const getInProgressOrderMetrics = async (req, res) => {
+    const open = await Order.find({ status: 'In Progress' });
+    const today = startOfDay();
+    const totalValue = open.reduce((s, o) => s + o.remainingQuantity * o.sellingPrice * (1 + (o.gstRate || 0) / 100), 0);
+    const delayedOrders = open.filter((o) => new Date(o.deliveryDate) < today).length;
+    res.json({ totalOrders: open.length, totalValue: round2(totalValue), delayedOrders, onTimeDeliveries: open.length - delayedOrders });
+};
 
-// Function to get orders by status with counts
-async function getOrderStatusMetrics(req, res) {
-    try {
-        const pipeline = [
-        { $group: { _id: '$status', count: { $sum: 1 }, orders: { $push: '$$ROOT' } } }
-        ];
-        const ordersByStatus = await Order.aggregate(pipeline);
-        
-        const inProgressOrders = ordersByStatus.find(status => status._id === 'In Progress');
-        let avgProcessingTime = 0;
-        
-        if (inProgressOrders && inProgressOrders.orders.length > 0) {
-        const processingTimes = inProgressOrders.orders.map(order => {
-            const orderDate = new Date(order.orderDate);
-            return (new Date() - orderDate) / (1000 * 60 * 60 * 24);
-        });
-        avgProcessingTime = processingTimes.reduce((acc, time) => acc + time, 0) / processingTimes.length;
-        }
-        
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        
-        const yesterdayCount = await Order.countDocuments({
-        orderDate: { 
-            $gte: new Date(yesterday.setHours(0,0,0,0)),
-            $lt: new Date(yesterday.setHours(23,59,59,999))
-        }
-        });
-
-        const todayCount = await Order.countDocuments({
-        orderDate: { 
-            $gte: new Date(new Date().setHours(0,0,0,0))
-        }
-        });
-
-        const percentageChange = yesterdayCount ? ((todayCount - yesterdayCount) / yesterdayCount) * 100 : 0;
-
-        res.json({ ordersByStatus, metrics: { avgProcessingTime: avgProcessingTime.toFixed(1), percentageChange: percentageChange.toFixed(1) } });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
+// GET /orders/customer-insights — uses each order's own price (not the product list price).
+const getCustomerInsights = async (req, res) => {
+    const since = addDays(new Date(), -30);
+    const orders = await Order.find({ status: { $ne: 'Fully Cancelled' } }).populate('customerId', 'customerName');
+    const active = new Set(orders.filter((o) => o.orderDate >= since).map((o) => String(o.customerId?._id)));
+    const byCustomer = {};
+    for (const o of orders) {
+        if (!o.customerId) continue;
+        const k = String(o.customerId._id);
+        byCustomer[k] ||= { _id: k, customerName: o.customerId.customerName, totalOrders: 0, totalQuantity: 0, totalValue: 0 };
+        byCustomer[k].totalOrders += 1;
+        byCustomer[k].totalQuantity += o.quantityOrdered;
+        byCustomer[k].totalValue = round2(byCustomer[k].totalValue + o.totalOrderValue);
     }
-}
+    const topCustomers = Object.values(byCustomer).sort((a, b) => b.totalValue - a.totalValue).slice(0, 5);
+    const n = orders.length;
+    res.json({
+        activeCustomers: active.size,
+        totalCustomers: await BusinessCustomer.countDocuments(),
+        avgOrderQuantity: n ? Math.round(orders.reduce((s, o) => s + o.quantityOrdered, 0) / n) : 0,
+        avgOrderValue: n ? round2(orders.reduce((s, o) => s + o.totalOrderValue, 0) / n) : 0,
+        topCustomers,
+    });
+};
 
-async function getInProgressOrderMetrics(req, res) {
-    try {
-        const inProgressOrders = await Order.find({ status: 'In Progress' })
-            .populate('customerId', 'customerName')  // optional for richer data
-            .populate('productId', 'productName');  // optional for richer data
-
-        const totalOrders = inProgressOrders.length;
-
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        let totalValue = 0;
-        let delayedOrders = 0;
-        let onTimeDeliveries = 0;
-
-        inProgressOrders.forEach(order => {
-            const orderValue = order.remainingQuantity * order.sellingPrice;
-            totalValue += orderValue;
-
-            const deliveryDate = new Date(order.deliveryDate);
-            if (deliveryDate < today) {
-                delayedOrders++;
-            } else {
-                onTimeDeliveries++;
-            }
-        });
-
-        res.json({
-            totalOrders,
-            totalValue,
-            delayedOrders,
-            onTimeDeliveries
-        });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
+// GET /orders/sales-pipeline — value by status, using order prices incl. GST.
+const getSalesPipeline = async (req, res) => {
+    const orders = await Order.find();
+    const by = {};
+    for (const o of orders) {
+        by[o.status] ||= { _id: o.status, count: 0, totalQuantity: 0, totalValue: 0 };
+        by[o.status].count += 1;
+        by[o.status].totalQuantity += o.quantityOrdered;
+        by[o.status].totalValue = round2(by[o.status].totalValue + o.totalOrderValue);
     }
-}
-
-
-// Function to get customer insights
-// async function getCustomerInsights(req, res) {
-//     try {
-//         const thirtyDaysAgo = new Date();
-//         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-//         const activeCustomers = await Order.aggregate([
-//             { $match: { orderDate: { $gte: thirtyDaysAgo } } },
-//             { 
-//                 $group: { 
-//                     _id: '$customerId', 
-//                     totalOrders: { $sum: 1 }, 
-//                     totalQuantity: { $sum: '$quantityOrdered' } 
-//                 } 
-//             }
-//         ]);
-
-//         const topCustomers = await Order.aggregate([
-//             { 
-//                 $lookup: { 
-//                     from: 'businesscustomers', // Ensure this matches the actual MongoDB collection name
-//                     localField: 'customerId', 
-//                     foreignField: '_id', 
-//                     as: 'customer' 
-//                 } 
-//             },
-//             { $unwind: '$customer' },
-//             { 
-//                 $group: { 
-//                     _id: '$customerId', 
-//                     customerName: { $first: '$customer.customerName' }, // Fixed reference
-//                     totalOrders: { $sum: 1 }, 
-//                     totalQuantity: { $sum: '$quantityOrdered' } 
-//                 } 
-//             },
-//             { $sort: { totalQuantity: -1 } },
-//             { $limit: 3 }
-//         ]);
-
-//         const orderValues = await Order.aggregate([
-//             { 
-//                 $group: { 
-//                     _id: null, 
-//                     avgQuantity: { $avg: '$quantityOrdered' }, 
-//                     totalOrders: { $sum: 1 } 
-//                 } 
-//             }
-//         ]);
-
-//         res.json({ 
-//             activeCustomers: activeCustomers.length, 
-//             avgOrderValue: orderValues[0]?.avgQuantity || 0, 
-//             topCustomers 
-//         });
-
-//     } catch (error) {
-//         res.status(500).json({ error: error.message });
-//     }
-// }
-
-
-// Function to get customer insights
-async function getCustomerInsights(req, res) {
-    try {
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-        // Get active customers in the last 30 days
-        const activeCustomers = await Order.aggregate([
-            { $match: { orderDate: { $gte: thirtyDaysAgo } } },
-            { 
-                $group: { 
-                    _id: '$customerId', 
-                    totalOrders: { $sum: 1 }, 
-                    totalQuantity: { $sum: '$quantityOrdered' } 
-                } 
-            }
-        ]);
-
-        // Get top 3 customers based on total quantity ordered
-        const topCustomers = await Order.aggregate([
-            { 
-                $lookup: { 
-                    from: 'businesscustomers', // Ensure correct collection name
-                    localField: 'customerId', 
-                    foreignField: '_id', 
-                    as: 'customer' 
-                } 
-            },
-            { $unwind: '$customer' },
-            { 
-                $group: { 
-                    _id: '$customerId', 
-                    customerName: { $first: '$customer.customerName' },
-                    totalOrders: { $sum: 1 }, 
-                    totalQuantity: { $sum: '$quantityOrdered' } 
-                } 
-            },
-            { $sort: { totalQuantity: -1 } },
-            { $limit: 3 }
-        ]);
-
-        // Calculate avgOrderQuantity and avgOrderValue
-        const orderValues = await Order.aggregate([
-            { 
-                $lookup: { 
-                    from: 'products', // Ensure correct collection name
-                    localField: 'productId', 
-                    foreignField: '_id', 
-                    as: 'product' 
-                } 
-            },
-            { $unwind: '$product' },
-            { 
-                $group: { 
-                    _id: null, 
-                    avgOrderQuantity: { $avg: '$quantityOrdered' },
-                    avgOrderValue: { $avg: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } }, 
-                    totalOrders: { $sum: 1 } 
-                } 
-            }
-        ]);
-
-        res.json({ 
-            activeCustomers: activeCustomers.length, 
-            avgOrderQuantity: orderValues[0]?.avgOrderQuantity || 0, 
-            avgOrderValue: orderValues[0]?.avgOrderValue || 0, 
-            topCustomers 
-        });
-
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-}
-
-// Function to get sales pipeline metrics
-// async function getSalesPipeline(req, res) {
-//     try {
-//         const pipelineMetrics = await Order.aggregate([
-//         { $group: { _id: '$status', count: { $sum: 1 }, totalQuantity: { $sum: '$quantityOrdered' } } }
-//         ]);
-
-//         const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + (metric.totalQuantity * 100), 0);
-
-//         res.json({ pipelineMetrics, totalPipelineValue });
-//     } catch (error) {
-//         res.status(500).json({ error: error.message });
-//     }
-// }
-// Function to get sales pipeline metrics
-async function getSalesPipeline(req, res) {
-    try {
-        const pipelineMetrics = await Order.aggregate([
-            { 
-                $lookup: { 
-                    from: 'products', // Ensure correct collection name
-                    localField: 'productId', 
-                    foreignField: '_id', 
-                    as: 'product' 
-                } 
-            },
-            { $unwind: '$product' },
-            { 
-                $group: { 
-                    _id: '$status', 
-                    count: { $sum: 1 }, 
-                    totalQuantity: { $sum: '$quantityOrdered' },
-                    totalValue: { $sum: { $multiply: ['$quantityOrdered', '$product.sellingPrice'] } } // Dynamic Calculation
-                } 
-            }
-        ]);
-
-        const totalPipelineValue = pipelineMetrics.reduce((acc, metric) => acc + metric.totalValue, 0);
-
-        res.json({ pipelineMetrics, totalPipelineValue });
-
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-}
-
+    const pipelineMetrics = Object.values(by);
+    const open = orders.filter((o) => o.status === 'In Progress');
+    res.json({
+        pipelineMetrics,
+        totalPipelineValue: round2(pipelineMetrics.reduce((s, m) => s + m.totalValue, 0)),
+        openValue: round2(open.reduce((s, o) => s + o.remainingQuantity * o.sellingPrice * (1 + (o.gstRate || 0) / 100), 0)),
+    });
+};
 
 module.exports = {
     createOrder,
     getAllOrders,
     getInProgressOrders,
     getCompletedOrders,
+    getOrderById,
     deliverOrder,
     completeOrder,
+    cancelOrder,
+    addPayment,
+    addCreditNote,
     bulkDeliverOrders,
     getOrdersByProductCurrentMonth,
     getOrdersByCustomerCurrentMonth,
     getOrderStatusMetrics,
+    getInProgressOrderMetrics,
     getCustomerInsights,
     getSalesPipeline,
-    getOrderById,
-    getInProgressOrderMetrics
 };

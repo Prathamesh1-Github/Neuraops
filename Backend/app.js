@@ -1,73 +1,35 @@
 require('dotenv').config();
 require('express-async-errors');
 const express = require('express');
+const cors = require('cors');
+
+const connectDB = require('./db/connect');
+const apiRouter = require('./routes');
+const notFound = require('./middleware/not-found');
+const errorHandler = require('./middleware/error-handler');
 
 const app = express();
 
-const cors = require('cors')
-const corsOptions ={
-    origin:'*'
-}
+app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
+app.use(express.json({ limit: '1mb' }));
 
-// connectDB
-const connectDB = require('./db/connect')
+app.use('/api/v1', apiRouter);
 
-// routers
-const productionRouter = require('./routes/production')
-const machineRouter = require('./routes/machine')
-const rawmaterialRouter = require('./routes/rawmaterial')
-const packagingRawmaterialRouter = require('./routes/packaginRawMaterial')
-const productRouter = require('./routes/product')
-const supplierRouter = require('./routes/supplier')
-const rawmaterialstockRouter = require('./routes/rawmaterialstock')
-const businessCustomerRouter = require('./routes/businessCustomer')
-const orderRouter = require('./routes/order')
-const productProductionRouter = require('./routes/productProduction')
-const financeRouter = require('./routes/finance')
-const customerInsights = require('./routes/customerInsights')
-const financialRouter = require('./routes/financialRoutes')
-const getAllDashboardData = require('./routes/getAllDashboardData')
-const manualJobRouter = require('./routes/manualJob')
-
-app.use(express.json());
-
-// extra packages
-
-// routes
-
-app.use(cors(corsOptions))
-
-app.use('/api/v1/production', productionRouter)
-app.use('/api/v1/machine', machineRouter)
-app.use('/api/v1/rawmaterial', rawmaterialRouter)
-app.use('/api/v1/product', productRouter)
-app.use('/api/v1/rawmaterialstock', rawmaterialstockRouter)
-app.use('/api/v1/packaging-materials', packagingRawmaterialRouter)
-app.use('/api/v1/suppliers', supplierRouter)
-app.use('/api/v1/businessCustomer', businessCustomerRouter)
-app.use("/api/v1/orders", orderRouter);
-app.use("/api/v1/productproduction", productProductionRouter);
-app.use("/api/v1/finance", financeRouter);
-app.use("/api/v1/financial", financialRouter);
-app.use("/api/v1/manualjob", manualJobRouter);
-app.use("/api/v1/", customerInsights);
-
-
-
-app.use("/api/v1/getalldatadashboard", getAllDashboardData);
-
+app.use(notFound);
+app.use(errorHandler);
 
 const port = process.env.PORT || 3000;
 
 const start = async () => {
     try {
-        await connectDB(process.env.MONGO_URI)
-        app.listen(port, () => {
-            console.log(`Server is listening on port: ${port}......`)
-        })
+        await connectDB(process.env.MONGO_URI);
+        app.listen(port, () => console.log(`Server is listening on port: ${port}......`));
     } catch (error) {
-        console.log(error)
+        console.error('Failed to start server:', error.message);
+        process.exit(1);
     }
-}
+};
 
-start();
+if (require.main === module) start();
+
+module.exports = app;
