@@ -1,10 +1,14 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { NAV, CREATE_PAGES } from '@/lib/navigation';
+import { visibleNav, visibleCreatePages } from '@/lib/navigation';
+import { useAuth } from '@/lib/auth';
 
 export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const nav = visibleNav(can);
+  const creates = visibleCreatePages(can);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -28,16 +32,16 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
       <CommandInput placeholder="Go to a page or create something…" />
       <CommandList className="max-h-[420px]">
         <CommandEmpty>No page matches that.</CommandEmpty>
-        <CommandGroup heading="Create">
-          {CREATE_PAGES.map((p) => (
+        {creates.length > 0 && <CommandGroup heading="Create">
+          {creates.map((p) => (
             <CommandItem key={p.path} value={`${p.title} ${p.keywords ?? ''}`} onSelect={() => go(p.path)}>
               <p.icon className="mr-2 text-muted-foreground" />
               <span>{p.title}</span>
               <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">{p.description}</span>
             </CommandItem>
           ))}
-        </CommandGroup>
-        {NAV.map((g) => (
+        </CommandGroup>}
+        {nav.map((g) => (
           <CommandGroup key={g.title} heading={g.title}>
             {g.items.map((p) => (
               <CommandItem key={p.path} value={`${p.title} ${g.title} ${p.keywords ?? ''}`} onSelect={() => go(p.path)}>

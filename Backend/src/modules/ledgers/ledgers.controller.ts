@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { CreatePurchaseLedgerDto, InvoiceStatusDto, LedgerPaymentDto } from './ledger.dto';
@@ -8,6 +9,7 @@ import { PurchaseLedgersService } from './purchase-ledgers.service';
 import { SalesLedgersService } from './sales-ledgers.service';
 
 @ApiTags('Ledgers & invoices')
+@ModuleAccess('ledgers')
 @Controller('financial')
 export class LedgersController {
   constructor(
@@ -105,6 +107,7 @@ export class LedgersController {
 
   // ── Invoices ──
   @Get('invoice/order/:orderId')
+  @RequirePermission('invoicing.view')
   @ApiOp('Invoices of one order', 'Oldest first.')
   @ApiParam({ name: 'orderId', description: 'Order id' })
   @ApiOkResponse({ description: '{ success, invoices }' })
@@ -113,6 +116,7 @@ export class LedgersController {
   }
 
   @Put('invoice/:id/status')
+  @RequirePermission('invoicing.edit')
   @ApiOp('Change an invoice status', 'Draft, Issued, Paid or Cancelled.')
   @ApiIdParam()
   @ApiOkResponse({ description: '{ success, invoice }' })
@@ -123,6 +127,7 @@ export class LedgersController {
   }
 
   @Get('invoice')
+  @RequirePermission('invoicing.view')
   @ApiOp('All invoices', 'Newest first; order, customer and products populated.')
   @ApiOkResponse({ description: '{ success, invoices }' })
   allInvoices() {
@@ -130,6 +135,7 @@ export class LedgersController {
   }
 
   @Post('invoice')
+  @RequirePermission('invoicing.create')
   @ApiOp('Not supported', 'Always 400 — invoices are raised when a delivery is recorded.')
   @ApiValidationErrors()
   createInvoice() {
@@ -137,6 +143,7 @@ export class LedgersController {
   }
 
   @Get('invoice/:id')
+  @RequirePermission('invoicing.view')
   @ApiOp('One invoice', 'Order, customer, products and sales ledger populated.')
   @ApiIdParam()
   @ApiOkResponse({ description: '{ success, invoice }' })

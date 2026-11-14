@@ -62,7 +62,7 @@ export class FinanceService {
   async upsert(body: FinanceDto): Promise<{ created: boolean; body: JsonObject }> {
     if (!body?.period) throw new BadRequestError('Period is required');
     const { created, record } = await this.prisma.transaction(async (tx) => {
-      const existing = await tx.finance.findUnique({ where: { period: body.period! }, include: FINANCE_INCLUDE });
+      const existing = await tx.finance.findFirst({ where: { period: body.period! }, include: FINANCE_INCLUDE });
       const draft = existing ? mergeDefined(financeToDraft(existing), body) : mergeDefined({}, body);
       return { created: !existing, record: await this.write(tx, existing?.id ?? null, draft) };
     });

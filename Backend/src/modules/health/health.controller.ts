@@ -1,9 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
+import { Public } from '../../common/auth/access.decorators';
 import { ApiOp } from '../../common/swagger';
 
 @ApiTags('Health')
+@Public()
 @Controller('health')
 export class HealthController {
   @Get()

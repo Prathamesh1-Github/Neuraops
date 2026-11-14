@@ -1,6 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-const PREFIX = 'neuraops:draft:';
+const BASE = 'neuraops:draft:';
+/**
+ * Drafts belong to the signed-in user (set by AuthProvider), so on a shared PC one person's unsaved
+ * order never appears for the next person — or for another company.
+ */
+let scope = 'anonymous';
+export function setDraftScope(userId: string | null) {
+  scope = userId ?? 'anonymous';
+}
+const draftPrefix = () => `${BASE}${scope}:`;
+
+/** Remove every draft of a user (on sign-out). */
+export function clearUserDrafts(userId: string) {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => {
+        if (!k.startsWith(BASE)) return false;
+        const owner = k.slice(BASE.length).split(':')[0];
+        // This user's drafts, and drafts saved before drafts were per user (no 24-hex user id).
+        return owner === userId || (owner !== 'anonymous' && !/^[a-f0-9]{24}$/.test(owner));
+      })
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+}
 
 interface StoredDraft<T> {
   values: T;
@@ -19,7 +44,7 @@ export interface DraftFormOptions<T> {
 
 function readDraft<T>(key: string): StoredDraft<T> | null {
   try {
-    const raw = localStorage.getItem(PREFIX + key);
+    const raw = localStorage.getItem(draftPrefix() + key);
     return raw ? (JSON.parse(raw) as StoredDraft<T>) : null;
   } catch {
     return null;
@@ -56,11 +81,11 @@ export function useDraftForm<T extends object>({ key, initial, validate }: Draft
     timer.current = window.setTimeout(() => {
       try {
         if (same(values, baseline.current)) {
-          localStorage.removeItem(PREFIX + key);
+          localStorage.removeItem(draftPrefix() + key);
           setSavedAt(null);
         } else {
           const t = Date.now();
-          localStorage.setItem(PREFIX + key, JSON.stringify({ values, savedAt: t }));
+          localStorage.setItem(draftPrefix() + key, JSON.stringify({ values, savedAt: t }));
           setSavedAt(t);
         }
       } catch {
@@ -112,7 +137,7 @@ export function useDraftForm<T extends object>({ key, initial, validate }: Draft
 
   const discardDraft = useCallback(() => {
     try {
-      localStorage.removeItem(PREFIX + key);
+      localStorage.removeItem(draftPrefix() + key);
     } catch {
       /* ignore */
     }
@@ -127,7 +152,7 @@ export function useDraftForm<T extends object>({ key, initial, validate }: Draft
   const clearDraft = useCallback(() => {
     window.clearTimeout(timer.current);
     try {
-      localStorage.removeItem(PREFIX + key);
+      localStorage.removeItem(draftPrefix() + key);
     } catch {
       /* ignore */
     }
@@ -172,7 +197,7 @@ export type DraftForm<T extends object> = ReturnType<typeof useDraftForm<T>>;
 export function clearDraftsWithPrefix(prefix: string) {
   try {
     Object.keys(localStorage)
-      .filter((k) => k.startsWith(PREFIX + prefix))
+      .filter((k) => k.startsWith(draftPrefix() + prefix))
       .forEach((k) => localStorage.removeItem(k));
   } catch {
     /* ignore */

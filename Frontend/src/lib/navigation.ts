@@ -1,4 +1,5 @@
 import {
+  Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
   CalendarRange, Activity, Layers, ClipboardList, type LucideIcon,
@@ -13,6 +14,8 @@ export interface NavItem {
   keywords?: string;
   /** Where to add a new record from this page, if any. */
   createPath?: string;
+  /** Permission needed to open it (module must be enabled for the company and the role must hold it). */
+  permission?: string;
 }
 
 export interface NavGroup {
@@ -24,71 +27,89 @@ export const NAV: NavGroup[] = [
   {
     title: 'Overview',
     items: [
-      { title: 'Dashboard', path: '/', icon: LayoutDashboard, description: 'Live OEE, stock health, sales and alerts', keywords: 'home kpi' },
+      { title: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard.view', description: 'Live OEE, stock health, sales and alerts', keywords: 'home kpi' },
       { title: 'All modules', path: '/links', icon: LayoutGrid, description: 'Every screen in one place', keywords: 'links menu' },
     ],
   },
   {
     title: 'Sales',
     items: [
-      { title: 'New order', path: '/ordermanagement', icon: ShoppingCart, description: 'Book a customer order with GST, delivery and advance', keywords: 'sales order create so' },
-      { title: 'Deliveries & payments', path: '/orderupdate', icon: Truck, description: 'Dispatch goods, record receipts and credit notes', keywords: 'dispatch update invoice payment' },
-      { title: 'Orders in progress', path: '/in-progressorders', icon: ListChecks, description: 'Open orders, due dates and balances', keywords: 'open pending' },
-      { title: 'Completed orders', path: '/completedorders', icon: CheckCheck, description: 'Delivered and cancelled orders', keywords: 'closed history' },
-      { title: 'Customer insights', path: '/customerinsights', icon: Users, description: 'Top customers, retention and order history', keywords: 'churn analytics' },
+      { title: 'New order', path: '/ordermanagement', permission: 'sales.create', icon: ShoppingCart, description: 'Book a customer order with GST, delivery and advance', keywords: 'sales order create so' },
+      { title: 'Deliveries & payments', path: '/orderupdate', permission: 'sales.edit', icon: Truck, description: 'Dispatch goods, record receipts and credit notes', keywords: 'dispatch update invoice payment' },
+      { title: 'Orders in progress', path: '/in-progressorders', permission: 'sales.view', icon: ListChecks, description: 'Open orders, due dates and balances', keywords: 'open pending' },
+      { title: 'Completed orders', path: '/completedorders', permission: 'sales.view', icon: CheckCheck, description: 'Delivered and cancelled orders', keywords: 'closed history' },
+      { title: 'Customer insights', path: '/customerinsights', permission: 'sales.view', icon: Users, description: 'Top customers, retention and order history', keywords: 'churn analytics' },
     ],
   },
   {
     title: 'Production',
     items: [
-      { title: 'Machine daily entry', path: '/production-entry', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
-      { title: 'Product daily entry', path: '/productproduction-entry', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
-      { title: 'Production records', path: '/production', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
+      { title: 'Machine daily entry', path: '/production-entry', permission: 'production.create', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
+      { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
+      { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
     ],
   },
   {
     title: 'Inventory',
     items: [
-      { title: 'Stock overview', path: '/inventory', icon: Boxes, description: 'Stock health, days of cover, reorder and EOQ', keywords: 'eoq reorder stock levels' },
-      { title: 'Stock intake (GRN)', path: '/rawmaterialstock-entry', icon: PackagePlus, description: 'Receive material from a supplier — adds stock and a payable', keywords: 'grn receive purchase inward' },
-      { title: 'Intake history', path: '/stock-intake', icon: ClipboardList, description: 'All goods received notes', keywords: 'grn list' },
-      { title: 'Raw materials', path: '/rawmaterial', icon: Archive, description: 'Resins and masterbatches', keywords: 'pet hdpe pp', createPath: '/rawmaterial-entry' },
-      { title: 'Packaging materials', path: '/packaging', icon: Package, description: 'Cartons and bags, and what they pack', keywords: 'carton bag', createPath: '/packaginrawmaterial-entry' },
+      { title: 'Stock overview', path: '/inventory', permission: 'inventory.view', icon: Boxes, description: 'Stock health, days of cover, reorder and EOQ', keywords: 'eoq reorder stock levels' },
+      { title: 'Stock intake (GRN)', path: '/rawmaterialstock-entry', permission: 'grn.create', icon: PackagePlus, description: 'Receive material from a supplier — adds stock and a payable', keywords: 'grn receive purchase inward' },
+      { title: 'Intake history', path: '/stock-intake', permission: 'grn.view', icon: ClipboardList, description: 'All goods received notes', keywords: 'grn list' },
+      { title: 'Raw materials', path: '/rawmaterial', permission: 'inventory.view', icon: Archive, description: 'Resins and masterbatches', keywords: 'pet hdpe pp', createPath: '/rawmaterial-entry' },
+      { title: 'Packaging materials', path: '/packaging', permission: 'inventory.view', icon: Package, description: 'Cartons and bags, and what they pack', keywords: 'carton bag', createPath: '/packaginrawmaterial-entry' },
     ],
   },
   {
     title: 'Masters',
     items: [
-      { title: 'Products', path: '/products', icon: Box, description: 'Preforms, caps and bottles with bill of materials and cost', keywords: 'bom sku', createPath: '/product-entry' },
-      { title: 'Machines', path: '/machines', icon: Cog, description: 'Moulding machines, capacity and maintenance', keywords: 'equipment', createPath: '/machine-entry' },
-      { title: 'Manual jobs', path: '/manualjobs', icon: Hand, description: 'Inspection, packing and other manual steps', keywords: 'labour', createPath: '/manualjob-entry' },
-      { title: 'Customers', path: '/businesscustomers', icon: Handshake, description: 'Business customers and payment terms', keywords: 'clients buyers', createPath: '/businesscustomer-entry' },
-      { title: 'Suppliers', path: '/suppliers', icon: Building2, description: 'Vendors, GST and credit days', keywords: 'vendors', createPath: '/supplier-entry' },
+      { title: 'Products', path: '/products', permission: 'products.view', icon: Box, description: 'Preforms, caps and bottles with bill of materials and cost', keywords: 'bom sku', createPath: '/product-entry' },
+      { title: 'Machines', path: '/machines', permission: 'machines.view', icon: Cog, description: 'Moulding machines, capacity and maintenance', keywords: 'equipment', createPath: '/machine-entry' },
+      { title: 'Manual jobs', path: '/manualjobs', permission: 'products.view', icon: Hand, description: 'Inspection, packing and other manual steps', keywords: 'labour', createPath: '/manualjob-entry' },
+      { title: 'Customers', path: '/businesscustomers', permission: 'customers.view', icon: Handshake, description: 'Business customers and payment terms', keywords: 'clients buyers', createPath: '/businesscustomer-entry' },
+      { title: 'Suppliers', path: '/suppliers', permission: 'suppliers.view', icon: Building2, description: 'Vendors, GST and credit days', keywords: 'vendors', createPath: '/supplier-entry' },
     ],
   },
   {
     title: 'Finance',
     items: [
-      { title: 'Financial dashboard', path: '/financialdashboard', icon: Landmark, description: 'Receivables, payables, aging and P&L', keywords: 'money cash' },
-      { title: 'Ledgers', path: '/ledgermanagement', icon: BookOpen, description: 'Customer and supplier balances, record payments', keywords: 'sales purchase ledger receivable payable' },
-      { title: 'Invoices', path: '/invoices', icon: FileText, description: 'Every tax invoice raised on delivery', keywords: 'bill gst' },
-      { title: 'Monthly finance', path: '/finance', icon: CalendarRange, description: 'Month-end costs — P&L and break-even calculated', keywords: 'cost profit breakeven' },
+      { title: 'Financial dashboard', path: '/financialdashboard', permission: 'ledgers.view', icon: Landmark, description: 'Receivables, payables, aging and P&L', keywords: 'money cash' },
+      { title: 'Ledgers', path: '/ledgermanagement', permission: 'ledgers.view', icon: BookOpen, description: 'Customer and supplier balances, record payments', keywords: 'sales purchase ledger receivable payable' },
+      { title: 'Invoices', path: '/invoices', permission: 'invoicing.view', icon: FileText, description: 'Every tax invoice raised on delivery', keywords: 'bill gst' },
+      { title: 'Monthly finance', path: '/finance', permission: 'finance.view', icon: CalendarRange, description: 'Month-end costs — P&L and break-even calculated', keywords: 'cost profit breakeven' },
+    ],
+  },
+  {
+    title: 'Company',
+    items: [
+      { title: 'Company settings', path: '/settings/company', icon: Building, description: 'Profile, GST, invoice numbering and preferences', keywords: 'gstin logo invoice prefix financial year', permission: 'settings.view' },
+      { title: 'Modules', path: '/settings/modules', icon: PackageCheck, description: 'Modules your company has, and requests for more', keywords: 'subscription plan request', permission: 'settings.modules' },
+      { title: 'Employees', path: '/settings/employees', icon: UserCog, description: 'Invite people, set roles, deactivate leavers', keywords: 'users team invite staff', permission: 'employees.view' },
+      { title: 'Roles & permissions', path: '/settings/roles', icon: KeyRound, description: 'What each role can see and do', keywords: 'access rights rbac', permission: 'employees.view' },
+      { title: 'Audit log', path: '/settings/audit', icon: ScrollText, description: 'Who changed what, and when', keywords: 'history activity log', permission: 'settings.audit' },
     ],
   },
 ];
 
 /** Forms that are reachable from list pages and search, but not shown in the sidebar. */
 export const CREATE_PAGES: NavItem[] = [
-  { title: 'Add product', path: '/product-entry', icon: Box, description: 'New preform, cap or bottle', keywords: 'create new product' },
-  { title: 'Add machine', path: '/machine-entry', icon: Cog, description: 'Register a machine', keywords: 'create new machine' },
-  { title: 'Add raw material', path: '/rawmaterial-entry', icon: Archive, description: 'Resin, masterbatch or additive', keywords: 'create new material' },
-  { title: 'Add packaging material', path: '/packaginrawmaterial-entry', icon: Package, description: 'Carton, bag or film', keywords: 'create new packaging' },
-  { title: 'Add customer', path: '/businesscustomer-entry', icon: Handshake, description: 'New business customer', keywords: 'create new customer' },
-  { title: 'Add supplier', path: '/supplier-entry', icon: Building2, description: 'New vendor', keywords: 'create new supplier' },
-  { title: 'Add manual job', path: '/manualjob-entry', icon: Wrench, description: 'Inspection, packing or other manual step', keywords: 'create new job' },
+  { title: 'Add product', path: '/product-entry', permission: 'products.create', icon: Box, description: 'New preform, cap or bottle', keywords: 'create new product' },
+  { title: 'Add machine', path: '/machine-entry', permission: 'machines.create', icon: Cog, description: 'Register a machine', keywords: 'create new machine' },
+  { title: 'Add raw material', path: '/rawmaterial-entry', permission: 'inventory.create', icon: Archive, description: 'Resin, masterbatch or additive', keywords: 'create new material' },
+  { title: 'Add packaging material', path: '/packaginrawmaterial-entry', permission: 'inventory.create', icon: Package, description: 'Carton, bag or film', keywords: 'create new packaging' },
+  { title: 'Add customer', path: '/businesscustomer-entry', permission: 'customers.create', icon: Handshake, description: 'New business customer', keywords: 'create new customer' },
+  { title: 'Add supplier', path: '/supplier-entry', permission: 'suppliers.create', icon: Building2, description: 'New vendor', keywords: 'create new supplier' },
+  { title: 'Add manual job', path: '/manualjob-entry', permission: 'products.create', icon: Wrench, description: 'Inspection, packing or other manual step', keywords: 'create new job' },
 ];
 
 export const ALL_PAGES: NavItem[] = [...NAV.flatMap((g) => g.items), ...CREATE_PAGES];
+
+/** Navigation the current user may open (hidden items are also refused by the API). */
+export function visibleNav(can: (permission: string) => boolean): NavGroup[] {
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || can(i.permission)) })).filter((g) => g.items.length);
+}
+
+export const visiblePages = (can: (permission: string) => boolean) => ALL_PAGES.filter((p) => !p.permission || can(p.permission));
+export const visibleCreatePages = (can: (permission: string) => boolean) => CREATE_PAGES.filter((p) => !p.permission || can(p.permission));
 
 /** Find the nav item + group for a pathname (used for breadcrumbs and the active state). */
 export function findPage(pathname: string): { group?: NavGroup; item?: NavItem } {

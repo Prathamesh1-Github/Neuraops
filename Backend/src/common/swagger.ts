@@ -20,6 +20,12 @@ export const ERROR_SCHEMA: SchemaObject = {
       additionalProperties: { type: 'string' },
       example: { machineId: 'Machine ID is required' },
     },
+    code: {
+      type: 'string',
+      description:
+        'Set on authentication and access errors, e.g. INVALID_CREDENTIALS, COMPANY_SUSPENDED, MODULE_NOT_ENABLED',
+      example: 'MODULE_NOT_ENABLED',
+    },
   },
 };
 

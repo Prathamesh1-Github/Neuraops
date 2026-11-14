@@ -1,12 +1,13 @@
 import { Fragment } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, Menu, Moon, Plus, Search, Sun, Factory, ShoppingCart, PackagePlus, Layers, Truck } from 'lucide-react';
+import { Bell, ChevronRight, Menu, Moon, Plus, Search, Sun, Factory, ShoppingCart, PackagePlus, Layers, Truck, LogOut, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useTheme } from '@/components/theme-provider';
-import { findPage, CREATE_PAGES } from '@/lib/navigation';
+import { findPage, CREATE_PAGES, visibleCreatePages } from '@/lib/navigation';
+import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import type { Alert } from './AppLayout';
 
@@ -17,6 +18,17 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const { group, item } = findPage(pathname);
+  const auth = useAuth();
+  const { can } = auth;
+  const creates = visibleCreatePages(can);
+  const daily = [
+    { path: '/production-entry', label: 'Machine daily entry', icon: Factory, permission: 'production.create' },
+    { path: '/productproduction-entry', label: 'Product daily entry', icon: Layers, permission: 'production.create' },
+    { path: '/ordermanagement', label: 'Sales order', icon: ShoppingCart, permission: 'sales.create' },
+    { path: '/orderupdate', label: 'Delivery or payment', icon: Truck, permission: 'sales.edit' },
+    { path: '/rawmaterialstock-entry', label: 'Stock intake (GRN)', icon: PackagePlus, permission: 'grn.create' },
+  ].filter((d) => can(d.permission));
+  const initials = (auth.session?.user.name ?? '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   // Breadcrumbs: Group › Page (› New / Edit for forms reached from a list)
@@ -70,7 +82,7 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
           <kbd className="hidden rounded border bg-muted px-1.5 text-[11px] md:inline">⌘K</kbd>
         </button>
 
-        <DropdownMenu>
+        {(daily.length > 0 || creates.length > 0) && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="sm" className="h-9">
               <Plus className="h-4 w-4 sm:mr-1" />
@@ -78,22 +90,20 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuLabel>Daily entries</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => navigate('/production-entry')}><Factory className="mr-2 h-4 w-4" />Machine daily entry</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/productproduction-entry')}><Layers className="mr-2 h-4 w-4" />Product daily entry</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/ordermanagement')}><ShoppingCart className="mr-2 h-4 w-4" />Sales order</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/orderupdate')}><Truck className="mr-2 h-4 w-4" />Delivery or payment</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate('/rawmaterialstock-entry')}><PackagePlus className="mr-2 h-4 w-4" />Stock intake (GRN)</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Master data</DropdownMenuLabel>
-            {CREATE_PAGES.map((p) => (
+            {daily.length > 0 && <DropdownMenuLabel>Daily entries</DropdownMenuLabel>}
+            {daily.map((d) => (
+              <DropdownMenuItem key={d.path} onSelect={() => navigate(d.path)}><d.icon className="mr-2 h-4 w-4" />{d.label}</DropdownMenuItem>
+            ))}
+            {daily.length > 0 && creates.length > 0 && <DropdownMenuSeparator />}
+            {creates.length > 0 && <DropdownMenuLabel>Master data</DropdownMenuLabel>}
+            {creates.map((p) => (
               <DropdownMenuItem key={p.path} onSelect={() => navigate(p.path)}>
                 <p.icon className="mr-2 h-4 w-4" />
                 {p.title}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -129,6 +139,39 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
         <Button variant="ghost" size="icon" onClick={() => setTheme(isDark ? 'light' : 'dark')} aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}>
           {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
         </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" className="h-9 gap-2 px-1.5" aria-label="Account menu">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{initials}</span>
+              <span className="hidden max-w-[140px] truncate text-left text-sm leading-tight xl:block">
+                <span className="block truncate font-medium">{auth.session?.user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{auth.company?.company.name}</span>
+              </span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="font-normal">
+              <div className="truncate text-sm font-medium">{auth.session?.user.name}</div>
+              <div className="truncate text-xs text-muted-foreground">{auth.session?.user.email}</div>
+              {auth.company && (
+                <div className="mt-1.5 truncate text-xs text-muted-foreground">
+                  {auth.company.company.name} · {auth.company.role.name}
+                </div>
+              )}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => navigate('/account')}><UserRound className="mr-2 h-4 w-4" />My account</DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={async () => {
+                await auth.signOut();
+                navigate('/login', { replace: true });
+              }}
+            >
+              <LogOut className="mr-2 h-4 w-4" />Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );

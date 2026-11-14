@@ -7,3 +7,9 @@ coverage/
 src/generated/
 tools/mongo-migration/output/
 *.tsbuildinfo
+
+# Database backups taken before migrations (never commit)
+backups/
+
+# Emails written locally when RESEND_API_KEY is not set (contain sign-in links)
+.dev-mailbox/

@@ -1,10 +1,12 @@
 import { Controller } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { ModuleAccess } from '../../common/auth/access.decorators';
 import { CrudController } from '../masters/crud-controller.factory';
 import { ManualJobDto } from './manual-job.dto';
 import { ManualJobsService } from './manual-jobs.service';
 
 @ApiTags('Manual jobs')
+@ModuleAccess('products')
 @Controller('manualjob')
 export class ManualJobsController extends CrudController({
   dto: ManualJobDto,

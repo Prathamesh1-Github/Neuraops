@@ -7,7 +7,7 @@ describe('Master data (e2e)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    await resetDatabase(t.prisma);
+    await resetDatabase(t);
     p = await buildPlant(t);
   });
   afterAll(() => t.close());

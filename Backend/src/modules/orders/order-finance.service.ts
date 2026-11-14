@@ -6,7 +6,7 @@ import { addDays } from '../../common/utils/dates';
 import { round2 } from '../../common/utils/math';
 import { newObjectId } from '../../common/utils/object-id';
 import { lockOrder, lockPackagingMaterials, lockProducts } from '../../database/locks';
-import { nextNumber } from '../../database/numbering';
+import { nextInvoiceNumber, nextNumber } from '../../database/numbering';
 import type { Tx } from '../../database/prisma.service';
 import type { CreateOrderDto, CreditNoteDto, PaymentDto } from './order.dto';
 import {
@@ -423,7 +423,7 @@ export class OrderFinanceService {
 
     if (!order.salesLedgerId) throw new ValidationFailedError({ salesLedger: 'Path `salesLedger` is required.' });
     const isFinal = qty === order.remainingQuantity;
-    const invoiceNumber = await nextNumber(tx, 'invoice', `INV-${new Date(date).getFullYear()}-`, 4);
+    const invoiceNumber = await nextInvoiceNumber(tx, new Date(date));
     const deliveryCost = isFinal ? order.deliveryCost : 0;
     const totals = invoiceTotals([{ quantity: qty, unitPrice: order.sellingPrice }], order.gstRate, deliveryCost);
     const invoice = await tx.invoice.create({

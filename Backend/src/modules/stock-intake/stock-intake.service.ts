@@ -62,11 +62,11 @@ export class StockIntakeService {
     const packaging = input.materialType === 'packaging';
     const code = String(input.rawMaterialId || '').toUpperCase();
     const material = packaging
-      ? await tx.packagingMaterial.findUnique({ where: { rawMaterialCode: code } })
-      : await tx.rawMaterial.findUnique({ where: { rawMaterialCode: code } });
+      ? await tx.packagingMaterial.findFirst({ where: { rawMaterialCode: code } })
+      : await tx.rawMaterial.findFirst({ where: { rawMaterialCode: code } });
     if (!material) throw new BadRequestError('Selected material does not exist');
     const supplier = input.supplierName
-      ? await tx.supplier.findUnique({ where: { supplierName: input.supplierName } })
+      ? await tx.supplier.findFirst({ where: { supplierName: input.supplierName } })
       : null;
     if (!supplier) throw new BadRequestError('Selected supplier does not exist');
 

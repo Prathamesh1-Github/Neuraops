@@ -73,12 +73,12 @@ enum MachineStatus {
 }
 
 enum CreditOfPayment {
-  IN_ADVANCE      @map("In Advance")
-  WITHIN_15_DAYS  @map("Within 15 Days")
-  WITHIN_30_DAYS  @map("Within 30 Days")
-  WITHIN_45_DAYS  @map("Within 45 Days")
-  WITHIN_60_DAYS  @map("Within 60 Days")
-  CUSTOM          @map("Custom")
+  IN_ADVANCE     @map("In Advance")
+  WITHIN_15_DAYS @map("Within 15 Days")
+  WITHIN_30_DAYS @map("Within 30 Days")
+  WITHIN_45_DAYS @map("Within 45 Days")
+  WITHIN_60_DAYS @map("Within 60 Days")
+  CUSTOM         @map("Custom")
 
   @@map("credit_of_payment")
 }
@@ -194,30 +194,42 @@ enum Impact {
 }
 
 // ───────────────────────────── Master data ─────────────────────────────
+//
+// Every ERP model below belongs to one company (tenant). company_id defaults to current_company_id(),
+// the transaction-local setting written by PrismaService, and row-level security limits every query to it.
+// Relations between ERP rows are composite (company_id, id) keys, so a row can never point at another
+// company's row. Optional (SET NULL) references keep a single-column key and a same-company trigger
+// (see the multi-tenancy migration).
 
 model Supplier {
-  id                String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  supplierName      String       @unique @map("supplier_name")
-  contactPerson     String       @map("contact_person")
-  phoneNumber       String       @map("phone_number")
-  email             String       @unique
+  id                String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId         String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  supplierName      String      @map("supplier_name")
+  contactPerson     String      @map("contact_person")
+  phoneNumber       String      @map("phone_number")
+  email             String
   address           String
-  gstNumber         String       @unique @map("gst_number")
-  paymentTerms      PaymentTerm  @map("payment_terms")
-  creditDays        Float        @default(30) @map("credit_days")
-  materialsSupplied String[]     @default([]) @map("materials_supplied")
-  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  gstNumber         String      @map("gst_number")
+  paymentTerms      PaymentTerm @map("payment_terms")
+  creditDays        Float       @default(30) @map("credit_days")
+  materialsSupplied String[]    @default([]) @map("materials_supplied")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   purchaseLedgers PurchaseLedger[]
 
+  @@unique([companyId, supplierName], map: "suppliers_supplier_name_key")
+  @@unique([companyId, email], map: "suppliers_email_key")
+  @@unique([companyId, gstNumber], map: "suppliers_gst_number_key")
   @@map("suppliers")
 }
 
 model RawMaterial {
   id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   rawMaterialName      String   @map("raw_material_name")
-  rawMaterialCode      String   @unique @map("raw_material_code")
+  rawMaterialCode      String   @map("raw_material_code")
   category             String
   preferredSuppliers   String[] @default([]) @map("preferred_suppliers")
   supplierPartNumber   String?  @map("supplier_part_number")
@@ -239,16 +251,20 @@ model RawMaterial {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   usedInProducts   ProductRawMaterial[]
   usedInManualJobs ManualJobRawMaterial[]
 
+  @@unique([companyId, rawMaterialCode], map: "raw_materials_raw_material_code_key")
+  @@unique([companyId, id])
   @@map("raw_materials")
 }
 
 model PackagingMaterial {
   id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   rawMaterialName      String   @map("raw_material_name")
-  rawMaterialCode      String   @unique @map("raw_material_code")
+  rawMaterialCode      String   @map("raw_material_code")
   category             String
   preferredSuppliers   String[] @default([]) @map("preferred_suppliers")
   supplierPartNumber   String?  @map("supplier_part_number")
@@ -270,21 +286,25 @@ model PackagingMaterial {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company         Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productsUsedFor PackagingProductUsage[]
 
+  @@unique([companyId, rawMaterialCode], map: "packaging_materials_raw_material_code_key")
+  @@unique([companyId, id])
   @@map("packaging_materials")
 }
 
 /// Which products a packaging material is used for, and how many product units fit in one package.
 model PackagingProductUsage {
-  id                  String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  packagingMaterialId String            @map("packaging_material_id") @db.Char(24)
-  productId           String            @map("product_id") @db.Char(24)
-  unitsPerPackage     Float             @map("units_per_package")
+  id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  packagingMaterialId String @map("packaging_material_id") @db.Char(24)
+  productId           String @map("product_id") @db.Char(24)
+  unitsPerPackage     Float  @map("units_per_package")
   position            Int
 
-  packagingMaterial PackagingMaterial @relation(fields: [packagingMaterialId], references: [id], onDelete: Cascade)
-  product           Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  packagingMaterial PackagingMaterial @relation(fields: [companyId, packagingMaterialId], references: [companyId, id], onDelete: Cascade)
+  product           Product           @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
 
   @@index([packagingMaterialId, position])
   @@index([productId])
@@ -293,7 +313,8 @@ model PackagingProductUsage {
 
 model Machine {
   id                           String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  machineId                    String        @unique @map("machine_id")
+  companyId                    String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  machineId                    String        @map("machine_id")
   machineName                  String        @map("machine_name")
   machineType                  String        @map("machine_type")
   manufacturer                 String
@@ -330,14 +351,17 @@ model Machine {
   createdAt                    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productions     Production[]
   productRoutings ProductMachine[]
 
+  @@unique([companyId, machineId], map: "machines_machine_id_key")
   @@map("machines")
 }
 
 model ManualJob {
   id                  String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId           String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   jobName             String   @map("job_name")
   department          String
   jobType             JobType  @map("job_type")
@@ -349,22 +373,25 @@ model ManualJob {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company         Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   rawMaterials    ManualJobRawMaterial[]
   productRoutings ProductManualJob[]
 
-  @@index([jobName])
+  @@unique([companyId, id])
+  @@index([companyId, jobName])
   @@map("manual_jobs")
 }
 
 model ManualJobRawMaterial {
   id              String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId       String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   manualJobId     String @map("manual_job_id") @db.Char(24)
   rawMaterialId   String @map("raw_material_id") @db.Char(24)
   rawMaterialName String @map("raw_material_name")
   position        Int
 
-  manualJob   ManualJob   @relation(fields: [manualJobId], references: [id], onDelete: Cascade)
-  rawMaterial RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
+  manualJob   ManualJob   @relation(fields: [companyId, manualJobId], references: [companyId, id], onDelete: Cascade)
+  rawMaterial RawMaterial @relation(fields: [companyId, rawMaterialId], references: [companyId, id], onDelete: Cascade)
 
   @@index([manualJobId, position])
   @@index([rawMaterialId])
@@ -373,10 +400,11 @@ model ManualJobRawMaterial {
 
 model Product {
   id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  productId            String   @unique @map("product_id")
+  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  productId            String   @map("product_id")
   productName          String   @map("product_name")
   productCategory      String   @map("product_category")
-  productSKU           String   @unique @map("product_sku")
+  productSKU           String   @map("product_sku")
   productVariant       String?  @map("product_variant")
   sellingPrice         Float    @default(0) @map("selling_price")
   batchSize            Float    @default(0) @map("batch_size")
@@ -399,6 +427,7 @@ model Product {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company            Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   rawMaterials       ProductRawMaterial[]
   components         ProductComponent[]      @relation("ProductComponents")
   usedAsComponentIn  ProductComponent[]      @relation("ComponentProduct")
@@ -412,75 +441,83 @@ model Product {
   orders             Order[]
   invoiceItems       InvoiceItem[]
 
+  @@unique([companyId, productId], map: "products_product_id_key")
+  @@unique([companyId, productSKU], map: "products_product_sku_key")
+  @@unique([companyId, id])
   @@map("products")
 }
 
 /// Bill-of-materials line. References the raw material by its business code (as the API does).
 model ProductRawMaterial {
   id            String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId     String @map("product_id") @db.Char(24)
   rawMaterialId String @map("raw_material_code")
   quantity      Float
   position      Int
 
-  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  rawMaterial RawMaterial @relation(fields: [rawMaterialId], references: [rawMaterialCode], onDelete: Restrict, onUpdate: Cascade)
+  product     Product     @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  rawMaterial RawMaterial @relation(fields: [companyId, rawMaterialId], references: [companyId, rawMaterialCode], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([productId, position])
-  @@index([rawMaterialId])
+  @@index([companyId, rawMaterialId])
   @@map("product_raw_materials")
 }
 
 /// Intermediate products consumed per finished unit (e.g. 1 preform + 1 cap per bottle).
 model ProductComponent {
   id                 String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId          String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId          String @map("product_id") @db.Char(24)
   componentProductId String @map("component_product_id") @db.Char(24)
   quantity           Float
   position           Int
 
-  product   Product @relation("ProductComponents", fields: [productId], references: [id], onDelete: Cascade)
-  component Product @relation("ComponentProduct", fields: [componentProductId], references: [id], onDelete: Restrict)
+  product   Product @relation("ProductComponents", fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  component Product @relation("ComponentProduct", fields: [companyId, componentProductId], references: [companyId, id], onDelete: Restrict)
 
   @@index([productId, position])
-  @@index([componentProductId])
+  @@index([companyId, componentProductId])
   @@map("product_components")
 }
 
 /// Machine routing line. References the machine by its business code (as the API does).
 model ProductMachine {
   id        String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId String @map("product_id") @db.Char(24)
   machineId String @map("machine_code")
   cycleTime Float  @map("cycle_time")
   position  Int
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  machine Machine @relation(fields: [machineId], references: [machineId], onDelete: Restrict, onUpdate: Cascade)
+  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  machine Machine @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([productId, position])
-  @@index([machineId])
+  @@index([companyId, machineId])
   @@map("product_machines")
 }
 
 model ProductManualJob {
   id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId           String @map("product_id") @db.Char(24)
   jobId               String @map("manual_job_id") @db.Char(24)
   expectedTimePerUnit Float? @map("expected_time_per_unit")
   position            Int
 
-  product Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  job     ManualJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  product Product   @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  job     ManualJob @relation(fields: [companyId, jobId], references: [companyId, id], onDelete: Restrict)
 
   @@index([productId, position])
-  @@index([jobId])
+  @@index([companyId, jobId])
   @@map("product_manual_jobs")
 }
 
 /// Ordered production steps. refId is a machine code (type = machine) or a manual job id (type = manual).
 model ProductWorkflowStep {
   id        String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId String           @map("product_id") @db.Char(24)
   type      WorkflowStepType
   refId     String           @map("ref_id")
@@ -488,7 +525,7 @@ model ProductWorkflowStep {
   order     Float
   position  Int
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
 
   @@index([productId, position])
   @@map("product_workflow_steps")
@@ -496,14 +533,15 @@ model ProductWorkflowStep {
 
 model BusinessCustomer {
   id                    String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId             String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   customerName          String          @map("customer_name")
   contactPerson         String          @map("contact_person")
-  phoneNumber           String          @unique @map("phone_number")
-  email                 String          @unique
+  phoneNumber           String          @map("phone_number")
+  email                 String
   companyAddress        String          @map("company_address")
-  gstNumber             String          @unique @map("gst_number")
-  fssaiNumber           String?         @unique @map("fssai_number")
-  cinNumber             String?         @unique @map("cin_number")
+  gstNumber             String          @map("gst_number")
+  fssaiNumber           String?         @map("fssai_number")
+  cinNumber             String?         @map("cin_number")
   preferredPaymentTerms PaymentTerm     @map("preferred_payment_terms")
   creditOfPayment       CreditOfPayment @map("credit_of_payment")
   creditDays            Float           @default(30) @map("credit_days")
@@ -511,24 +549,32 @@ model BusinessCustomer {
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company         Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productsOrdered CustomerProduct[]
   orders          Order[]
   salesLedgers    SalesLedger[]
   invoices        Invoice[]
 
-  @@index([customerName])
+  @@unique([companyId, phoneNumber], map: "business_customers_phone_number_key")
+  @@unique([companyId, email], map: "business_customers_email_key")
+  @@unique([companyId, gstNumber], map: "business_customers_gst_number_key")
+  @@unique([companyId, fssaiNumber], map: "business_customers_fssai_number_key")
+  @@unique([companyId, cinNumber], map: "business_customers_cin_number_key")
+  @@unique([companyId, id])
+  @@index([companyId, customerName])
   @@map("business_customers")
 }
 
 model CustomerProduct {
   id              String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId       String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   customerId      String  @map("customer_id") @db.Char(24)
   productId       String? @map("product_id") @db.Char(24)
   productName     String? @map("product_name")
   averageQuantity Float?  @map("average_quantity")
   position        Int
 
-  customer BusinessCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer BusinessCustomer @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Cascade)
   product  Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   @@index([customerId, position])
@@ -541,6 +587,7 @@ model CustomerProduct {
 /// Daily machine production entry with OEE. Times in minutes except idealCycleTime (seconds per unit).
 model Production {
   id                     String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId              String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   machineId              String   @map("machine_code")
   productId              String?  @map("product_id") @db.Char(24)
   productionDate         DateTime @default(now()) @map("production_date") @db.Timestamptz(3)
@@ -567,11 +614,12 @@ model Production {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  machine Machine  @relation(fields: [machineId], references: [machineId], onDelete: Restrict, onUpdate: Cascade)
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine Machine  @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
-  @@index([productionDate(sort: Desc)])
-  @@index([machineId, productionDate(sort: Desc)])
+  @@index([companyId, productionDate(sort: Desc)])
+  @@index([companyId, machineId, productionDate(sort: Desc)])
   @@index([productId])
   @@map("productions")
 }
@@ -579,6 +627,7 @@ model Production {
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
 model ProductProduction {
   id                     String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId              String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId              String   @map("product_id") @db.Char(24)
   machineId              String?  @map("machine_code")
   productionDate         DateTime @default(now()) @map("production_date") @db.Timestamptz(3)
@@ -593,12 +642,14 @@ model ProductProduction {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  product    Product                       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  company    Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product    Product                      @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
   materials  ProductProductionMaterial[]
   components ProductProductionComponent[]
 
-  @@index([productionDate(sort: Desc)])
-  @@index([productId])
+  @@unique([companyId, id])
+  @@index([companyId, productionDate(sort: Desc)])
+  @@index([companyId, productId])
   @@map("product_productions")
 }
 
@@ -606,13 +657,14 @@ model ProductProduction {
 /// Historical record: no FK so past entries survive later master-data edits (legacy behaviour).
 model ProductProductionMaterial {
   id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productProductionId String @map("product_production_id") @db.Char(24)
   materialCode        String @map("material_code")
   estimatedQuantity   Float? @map("estimated_quantity")
   actualQuantity      Float? @map("actual_quantity")
   position            Int
 
-  productProduction ProductProduction @relation(fields: [productProductionId], references: [id], onDelete: Cascade)
+  productProduction ProductProduction @relation(fields: [companyId, productProductionId], references: [companyId, id], onDelete: Cascade)
 
   @@unique([productProductionId, materialCode])
   @@index([materialCode])
@@ -622,12 +674,13 @@ model ProductProductionMaterial {
 /// Component products consumed by a product-production entry. Historical record (no FK, legacy behaviour).
 model ProductProductionComponent {
   id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productProductionId String @map("product_production_id") @db.Char(24)
   componentProductId  String @map("component_product_id") @db.Char(24)
   quantity            Float
   position            Int
 
-  productProduction ProductProduction @relation(fields: [productProductionId], references: [id], onDelete: Cascade)
+  productProduction ProductProduction @relation(fields: [companyId, productProductionId], references: [companyId, id], onDelete: Cascade)
 
   @@unique([productProductionId, componentProductId])
   @@index([componentProductId])
@@ -639,7 +692,8 @@ model ProductProductionComponent {
 /// Goods Received Note. rawMaterialId is the material CODE of a raw or packaging material (see materialType).
 model StockIntake {
   id                    String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  grnNumber             String?      @unique @map("grn_number")
+  companyId             String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  grnNumber             String?      @map("grn_number")
   materialType          MaterialType @default(RAW) @map("material_type")
   rawMaterialId         String       @map("material_code")
   materialName          String?      @map("material_name")
@@ -659,18 +713,21 @@ model StockIntake {
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   purchaseLedger PurchaseLedger?
 
-  @@index([dateReceived(sort: Desc)])
-  @@index([rawMaterialId])
-  @@index([supplierName])
+  @@unique([companyId, grnNumber], map: "stock_intakes_grn_number_key")
+  @@index([companyId, dateReceived(sort: Desc)])
+  @@index([companyId, rawMaterialId])
+  @@index([companyId, supplierName])
   @@map("stock_intakes")
 }
 
 /// Payable to a supplier. Opened automatically for each GRN; can also be created manually.
 model PurchaseLedger {
   id                    String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  purchaseRef           String       @unique @map("purchase_ref")
+  companyId             String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  purchaseRef           String       @map("purchase_ref")
   supplierId            String?      @map("supplier_id") @db.Char(24)
   supplierName          String       @map("supplier_name")
   supplierContactPerson String?      @map("supplier_contact_person")
@@ -686,19 +743,23 @@ model PurchaseLedger {
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   supplier     Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   grn          StockIntake?         @relation(fields: [grnId], references: [id], onDelete: SetNull)
   paidPayments PurchasePayment[]
   items        PurchaseLedgerItem[]
 
-  @@index([dueDate])
+  @@unique([companyId, purchaseRef], map: "purchase_ledgers_purchase_ref_key")
+  @@unique([companyId, id])
+  @@index([companyId, dueDate])
   @@index([supplierId])
-  @@index([status])
+  @@index([companyId, status])
   @@map("purchase_ledgers")
 }
 
 model PurchasePayment {
   id               String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId        String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   purchaseLedgerId String      @map("purchase_ledger_id") @db.Char(24)
   amount           Float
   transactionId    String      @default("") @map("transaction_id")
@@ -707,7 +768,7 @@ model PurchasePayment {
   notes            String?
   position         Int
 
-  purchaseLedger PurchaseLedger @relation(fields: [purchaseLedgerId], references: [id], onDelete: Cascade)
+  purchaseLedger PurchaseLedger @relation(fields: [companyId, purchaseLedgerId], references: [companyId, id], onDelete: Cascade)
 
   @@index([purchaseLedgerId, position])
   @@index([date])
@@ -716,6 +777,7 @@ model PurchasePayment {
 
 model PurchaseLedgerItem {
   id               String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId        String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   purchaseLedgerId String  @map("purchase_ledger_id") @db.Char(24)
   materialCode     String? @map("material_code")
   materialName     String? @map("material_name")
@@ -724,7 +786,7 @@ model PurchaseLedgerItem {
   totalPrice       Float?  @map("total_price")
   position         Int
 
-  purchaseLedger PurchaseLedger @relation(fields: [purchaseLedgerId], references: [id], onDelete: Cascade)
+  purchaseLedger PurchaseLedger @relation(fields: [companyId, purchaseLedgerId], references: [companyId, id], onDelete: Cascade)
 
   @@index([purchaseLedgerId, position])
   @@map("purchase_ledger_items")
@@ -734,57 +796,62 @@ model PurchaseLedgerItem {
 
 /// Sales order. Totals (subtotal, tax, value, paid, pending…) are derived, never stored.
 model Order {
-  id                  String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  orderNumber         String?         @unique @map("order_number")
-  customerId          String          @map("customer_id") @db.Char(24)
-  productId           String          @map("product_id") @db.Char(24)
-  quantityOrdered     Float           @map("quantity_ordered")
-  quantityDelivered   Float           @default(0) @map("quantity_delivered")
-  remainingQuantity   Float           @default(0) @map("remaining_quantity")
-  orderDate           DateTime        @default(now()) @map("order_date") @db.Timestamptz(3)
-  deliveryDate        DateTime        @map("delivery_date") @db.Timestamptz(3)
-  sellingPrice        Float           @map("selling_price")
-  gstRate             Float           @default(18) @map("gst_rate")
-  deliveryCost        Float           @default(0) @map("delivery_cost")
-  orderCompletionDate DateTime?       @map("order_completion_date") @db.Timestamptz(3)
-  status              OrderStatus     @default(IN_PROGRESS)
-  advanceAmount       Float           @default(0) @map("advance_amount")
-  advanceDate         DateTime?       @map("advance_date") @db.Timestamptz(3)
-  advanceTransactionId String?        @map("advance_transaction_id")
-  advanceMode         PaymentMode?    @map("advance_mode")
-  financialStatus     FinancialStatus @default(PENDING) @map("financial_status")
-  creditPeriod        Float           @default(0) @map("credit_period")
-  advanceRequired     Boolean         @default(false) @map("advance_required")
-  advancePercentage   Float           @default(0) @map("advance_percentage")
-  notes               String?
-  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  orderNumber          String?         @map("order_number")
+  customerId           String          @map("customer_id") @db.Char(24)
+  productId            String          @map("product_id") @db.Char(24)
+  quantityOrdered      Float           @map("quantity_ordered")
+  quantityDelivered    Float           @default(0) @map("quantity_delivered")
+  remainingQuantity    Float           @default(0) @map("remaining_quantity")
+  orderDate            DateTime        @default(now()) @map("order_date") @db.Timestamptz(3)
+  deliveryDate         DateTime        @map("delivery_date") @db.Timestamptz(3)
+  sellingPrice         Float           @map("selling_price")
+  gstRate              Float           @default(18) @map("gst_rate")
+  deliveryCost         Float           @default(0) @map("delivery_cost")
+  orderCompletionDate  DateTime?       @map("order_completion_date") @db.Timestamptz(3)
+  status               OrderStatus     @default(IN_PROGRESS)
+  advanceAmount        Float           @default(0) @map("advance_amount")
+  advanceDate          DateTime?       @map("advance_date") @db.Timestamptz(3)
+  advanceTransactionId String?         @map("advance_transaction_id")
+  advanceMode          PaymentMode?    @map("advance_mode")
+  financialStatus      FinancialStatus @default(PENDING) @map("financial_status")
+  creditPeriod         Float           @default(0) @map("credit_period")
+  advanceRequired      Boolean         @default(false) @map("advance_required")
+  advancePercentage    Float           @default(0) @map("advance_percentage")
+  notes                String?
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  customer          BusinessCustomer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  product           Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  company           Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  customer          BusinessCustomer  @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict)
+  product           Product           @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
   salesLedger       SalesLedger?
   deliveries        OrderDelivery[]
   payments          OrderPayment[]
-  creditNotes       OrderCreditNote[]  @relation("OrderCreditNotes")
-  adjustedByCredits OrderCreditNote[]  @relation("CreditNoteAdjustmentOrder")
+  creditNotes       OrderCreditNote[] @relation("OrderCreditNotes")
+  adjustedByCredits OrderCreditNote[] @relation("CreditNoteAdjustmentOrder")
   invoices          Invoice[]
 
-  @@index([status, orderDate(sort: Desc)])
-  @@index([orderDate])
-  @@index([customerId])
-  @@index([productId])
+  @@unique([companyId, orderNumber], map: "orders_order_number_key")
+  @@unique([companyId, id])
+  @@index([companyId, status, orderDate(sort: Desc)])
+  @@index([companyId, orderDate])
+  @@index([companyId, customerId])
+  @@index([companyId, productId])
   @@map("orders")
 }
 
 model OrderDelivery {
   id        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   orderId   String   @map("order_id") @db.Char(24)
   date      DateTime @default(now()) @db.Timestamptz(3)
   quantity  Float
   invoiceId String?  @map("invoice_id") @db.Char(24)
   position  Int
 
-  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order   Order    @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade)
   invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
   @@index([orderId, position])
@@ -794,6 +861,7 @@ model OrderDelivery {
 
 model OrderPayment {
   id            String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   orderId       String      @map("order_id") @db.Char(24)
   amount        Float
   date          DateTime    @default(now()) @db.Timestamptz(3)
@@ -802,7 +870,7 @@ model OrderPayment {
   notes         String?
   position      Int
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade)
 
   @@index([orderId, position])
   @@map("order_payments")
@@ -810,6 +878,7 @@ model OrderPayment {
 
 model OrderCreditNote {
   id                String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId         String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   orderId           String           @map("order_id") @db.Char(24)
   amount            Float
   reason            CreditNoteReason
@@ -819,7 +888,7 @@ model OrderCreditNote {
   notes             String?
   position          Int
 
-  order           Order  @relation("OrderCreditNotes", fields: [orderId], references: [id], onDelete: Cascade)
+  order           Order  @relation("OrderCreditNotes", fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade)
   adjustmentOrder Order? @relation("CreditNoteAdjustmentOrder", fields: [adjustmentOrderId], references: [id], onDelete: SetNull)
 
   @@index([orderId, position])
@@ -830,7 +899,8 @@ model OrderCreditNote {
 /// Receivable for one order. Totals are kept equal to the order's value by the order services.
 model SalesLedger {
   id          String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  orderId     String       @unique @map("order_id") @db.Char(24)
+  companyId   String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  orderId     String       @map("order_id") @db.Char(24)
   customerId  String       @map("customer_id") @db.Char(24)
   totalAmount Float        @map("total_amount")
   status      LedgerStatus @default(PENDING)
@@ -838,19 +908,23 @@ model SalesLedger {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  order            Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  customer         BusinessCustomer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  company          Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  order            Order                   @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
+  customer         BusinessCustomer        @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict)
   receivedPayments SalesLedgerPayment[]
   adjustments      SalesLedgerAdjustment[]
   invoices         Invoice[]
 
-  @@index([customerId])
-  @@index([dueDate])
+  @@unique([companyId, orderId], map: "sales_ledgers_order_id_key")
+  @@unique([companyId, id])
+  @@index([companyId, customerId])
+  @@index([companyId, dueDate])
   @@map("sales_ledgers")
 }
 
 model SalesLedgerPayment {
   id            String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   salesLedgerId String      @map("sales_ledger_id") @db.Char(24)
   amount        Float
   transactionId String      @default("") @map("transaction_id")
@@ -859,7 +933,7 @@ model SalesLedgerPayment {
   notes         String?
   position      Int
 
-  salesLedger SalesLedger @relation(fields: [salesLedgerId], references: [id], onDelete: Cascade)
+  salesLedger SalesLedger @relation(fields: [companyId, salesLedgerId], references: [companyId, id], onDelete: Cascade)
 
   @@index([salesLedgerId, position])
   @@index([date])
@@ -868,6 +942,7 @@ model SalesLedgerPayment {
 
 model SalesLedgerAdjustment {
   id            String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   salesLedgerId String   @map("sales_ledger_id") @db.Char(24)
   amount        Float
   reason        String?
@@ -875,7 +950,7 @@ model SalesLedgerAdjustment {
   notes         String?
   position      Int
 
-  salesLedger SalesLedger @relation(fields: [salesLedgerId], references: [id], onDelete: Cascade)
+  salesLedger SalesLedger @relation(fields: [companyId, salesLedgerId], references: [companyId, id], onDelete: Cascade)
 
   @@index([salesLedgerId, position])
   @@map("sales_ledger_adjustments")
@@ -884,7 +959,8 @@ model SalesLedgerAdjustment {
 /// Tax invoice raised for each delivery against an order.
 model Invoice {
   id                 String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  invoiceNumber      String        @unique @map("invoice_number")
+  companyId          String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  invoiceNumber      String        @map("invoice_number")
   orderId            String        @map("order_id") @db.Char(24)
   salesLedgerId      String        @map("sales_ledger_id") @db.Char(24)
   customerId         String        @map("customer_id") @db.Char(24)
@@ -902,20 +978,24 @@ model Invoice {
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  order       Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  salesLedger SalesLedger      @relation(fields: [salesLedgerId], references: [id], onDelete: Restrict)
-  customer    BusinessCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  order       Order            @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
+  salesLedger SalesLedger      @relation(fields: [companyId, salesLedgerId], references: [companyId, id], onDelete: Restrict)
+  customer    BusinessCustomer @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict)
   items       InvoiceItem[]
   deliveries  OrderDelivery[]
 
-  @@index([orderId])
-  @@index([issueDate(sort: Desc)])
-  @@index([status])
+  @@unique([companyId, invoiceNumber], map: "invoices_invoice_number_key")
+  @@unique([companyId, id])
+  @@index([companyId, orderId])
+  @@index([companyId, issueDate(sort: Desc)])
+  @@index([companyId, status])
   @@map("invoices")
 }
 
 model InvoiceItem {
   id         String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId  String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   invoiceId  String @map("invoice_id") @db.Char(24)
   productId  String @map("product_id") @db.Char(24)
   quantity   Float
@@ -923,11 +1003,11 @@ model InvoiceItem {
   totalPrice Float  @map("total_price")
   position   Int
 
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  invoice Invoice @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Cascade)
+  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
 
   @@index([invoiceId, position])
-  @@index([productId])
+  @@index([companyId, productId])
   @@map("invoice_items")
 }
 
@@ -936,7 +1016,8 @@ model InvoiceItem {
 /// Monthly finance record (one per "YYYY-MM"). Calculated fields are stored, as before.
 model Finance {
   id                             String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  period                         String   @unique
+  companyId                      String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  period                         String
   rawMaterialCost                Float    @default(0) @map("raw_material_cost")
   packagingCost                  Float    @default(0) @map("packaging_cost")
   laborCost                      Float    @default(0) @map("labor_cost")
@@ -976,21 +1057,25 @@ model Finance {
   createdAt                      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company                  Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   upcomingPayments         FinanceUpcomingPayment[]
   costReductionSuggestions FinanceCostReduction[]
 
+  @@unique([companyId, period], map: "finances_period_key")
+  @@unique([companyId, id])
   @@map("finances")
 }
 
 model FinanceUpcomingPayment {
   id        String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   financeId String @map("finance_id") @db.Char(24)
   name      String
   amount    Float
   dueInDays Float  @map("due_in_days")
   position  Int
 
-  finance Finance @relation(fields: [financeId], references: [id], onDelete: Cascade)
+  finance Finance @relation(fields: [companyId, financeId], references: [companyId, id], onDelete: Cascade)
 
   @@index([financeId, position])
   @@map("finance_upcoming_payments")
@@ -998,6 +1083,7 @@ model FinanceUpcomingPayment {
 
 model FinanceCostReduction {
   id            String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   financeId     String @map("finance_id") @db.Char(24)
   area          String
   savingPerUnit Float  @map("saving_per_unit")
@@ -1005,10 +1091,514 @@ model FinanceCostReduction {
   description   String
   position      Int
 
-  finance Finance @relation(fields: [financeId], references: [id], onDelete: Cascade)
+  finance Finance @relation(fields: [companyId, financeId], references: [companyId, id], onDelete: Cascade)
 
   @@index([financeId, position])
   @@map("finance_cost_reductions")
+}
+
+// ───────────────────────────── Platform: tenants, users, access ─────────────────────────────
+//
+// These tables are not under row-level security: the platform (Super Admin) services and the
+// authentication guard read them across companies. Company services always filter them by the
+// company of the authenticated request.
+
+enum CompanyStatus {
+  INVITED
+  ONBOARDING
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+
+  @@map("company_status")
+}
+
+enum UserStatus {
+  /// Invited, password not set yet.
+  PENDING
+  ACTIVE
+  /// Locked by a Super Admin across every company.
+  SUSPENDED
+
+  @@map("user_status")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DEACTIVATED
+
+  @@map("membership_status")
+}
+
+enum EntitlementStatus {
+  NOT_REQUESTED
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+  REVOKED
+
+  @@map("entitlement_status")
+}
+
+enum ModuleRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("module_request_status")
+}
+
+enum InvitationKind {
+  COMPANY_ADMIN
+  EMPLOYEE
+
+  @@map("invitation_kind")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+
+  @@map("invitation_status")
+}
+
+enum AuthTokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+
+  @@map("auth_token_purpose")
+}
+
+enum EmailStatus {
+  /// Stored, not yet handed to Resend.
+  QUEUED
+  /// Resend accepted the request. Not proof of delivery.
+  SENT
+  /// Resend webhook: delivered to the recipient's mail server.
+  DELIVERED
+  DELAYED
+  BOUNCED
+  COMPLAINED
+  /// Resend rejected the request or every attempt failed. Can be retried.
+  FAILED
+  /// No RESEND_API_KEY (development/test): logged, not sent.
+  SKIPPED
+
+  @@map("email_status")
+}
+
+enum InvoiceYearBasis {
+  CALENDAR
+  FINANCIAL
+
+  @@map("invoice_year_basis")
+}
+
+model Company {
+  id                      String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  name                    String
+  legalName               String?          @map("legal_name")
+  email                   String
+  phone                   String?
+  gstin                   String?
+  pan                     String?
+  address                 String?
+  city                    String?
+  state                   String?
+  country                 String           @default("India")
+  postalCode              String?          @map("postal_code")
+  industry                String?
+  /// data: URL (PNG, JPEG, WebP or SVG, at most 256 KB). Only returned to authenticated users.
+  logo                    String?
+  status                  CompanyStatus    @default(INVITED)
+  statusReason            String?          @map("status_reason")
+  financialYearStartMonth Int              @default(4) @map("financial_year_start_month")
+  currency                String           @default("INR")
+  gstRegistered           Boolean          @default(true) @map("gst_registered")
+  defaultGstRate          Float            @default(18) @map("default_gst_rate")
+  invoicePrefix           String           @default("INV") @map("invoice_prefix")
+  invoiceNumberPadding    Int              @default(4) @map("invoice_number_padding")
+  invoiceYearBasis        InvoiceYearBasis @default(CALENDAR) @map("invoice_year_basis")
+  invoiceTerms            String?          @map("invoice_terms")
+  preferences             Json             @default("{}")
+  onboardingCompletedAt   DateTime?        @map("onboarding_completed_at") @db.Timestamptz(3)
+  activatedAt             DateTime?        @map("activated_at") @db.Timestamptz(3)
+  suspendedAt             DateTime?        @map("suspended_at") @db.Timestamptz(3)
+  archivedAt              DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdById             String?          @map("created_by_id") @db.Char(24)
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy      User?                    @relation("CompanyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships    CompanyMembership[]
+  roles          Role[]
+  modules        CompanyModule[]
+  moduleRequests ModuleRequest[]
+  moduleEvents   ModuleEntitlementEvent[]
+  invitations    Invitation[]
+  auditLogs      AuditLog[]
+  emailMessages  EmailMessage[]
+
+  suppliers          Supplier[]
+  rawMaterials       RawMaterial[]
+  packagingMaterials PackagingMaterial[]
+  machines           Machine[]
+  manualJobs         ManualJob[]
+  products           Product[]
+  businessCustomers  BusinessCustomer[]
+  productions        Production[]
+  productProductions ProductProduction[]
+  stockIntakes       StockIntake[]
+  purchaseLedgers    PurchaseLedger[]
+  orders             Order[]
+  salesLedgers       SalesLedger[]
+  invoices           Invoice[]
+  finances           Finance[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("companies")
+}
+
+/// A person. Global identity: one email, one password. Company access comes from CompanyMembership.
+model User {
+  id                String     @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  /// Always stored lower-case.
+  email             String     @unique
+  name              String
+  phone             String?
+  passwordHash      String?    @map("password_hash")
+  status            UserStatus @default(PENDING)
+  isSuperAdmin      Boolean    @default(false) @map("is_super_admin")
+  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  /// Bumped to invalidate every access and refresh token of the user.
+  tokenVersion      Int        @default(0) @map("token_version")
+  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  membership       CompanyMembership? @relation("MembershipUser")
+  refreshTokens    RefreshToken[]
+  authTokens       AuthToken[]
+  companiesCreated Company[]          @relation("CompanyCreatedBy")
+
+  @@index([isSuperAdmin])
+  @@map("users")
+}
+
+/// Links a user to the one company they work for, with their role.
+model CompanyMembership {
+  id            String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String           @map("company_id") @db.Char(24)
+  userId        String           @unique @map("user_id") @db.Char(24)
+  roleId        String           @map("role_id") @db.Char(24)
+  status        MembershipStatus @default(ACTIVE)
+  jobTitle      String?          @map("job_title")
+  invitedById   String?          @map("invited_by_id") @db.Char(24)
+  deactivatedAt DateTime?        @map("deactivated_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation("MembershipUser", fields: [userId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, userId])
+  @@index([companyId, status])
+  @@index([companyId, roleId])
+  @@map("company_memberships")
+}
+
+/// A company's role: a named set of permissions. System roles are created with every company.
+model Role {
+  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String   @map("company_id") @db.Char(24)
+  /// Set for system roles (COMPANY_ADMIN, ACCOUNTANT…), null for custom roles.
+  key         String?
+  name        String
+  description String?
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  permissions RolePermission[]
+  memberships CompanyMembership[]
+  invitations Invitation[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, name])
+  @@unique([companyId, key])
+  @@map("roles")
+}
+
+/// Fixed catalogue (defined in code, src/modules/access/catalog.ts). Each permission belongs to a module.
+model Permission {
+  key         String @id
+  moduleKey   String @map("module_key")
+  action      String
+  name        String
+  description String
+  position    Int
+
+  module Module           @relation(fields: [moduleKey], references: [key], onDelete: Cascade)
+  roles  RolePermission[]
+
+  @@index([moduleKey])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId        String @map("role_id") @db.Char(24)
+  permissionKey String @map("permission_key")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+  @@index([permissionKey])
+  @@map("role_permissions")
+}
+
+/// Global module catalogue. Super Admins can deactivate or hide entries; only implemented modules can be granted.
+model Module {
+  key           String   @id
+  name          String
+  description   String
+  category      String
+  icon          String
+  displayOrder  Int      @map("display_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  isVisible     Boolean  @default(true) @map("is_visible")
+  isImplemented Boolean  @default(true) @map("is_implemented")
+  /// Granted to every company automatically; cannot be requested, suspended or revoked on its own.
+  isCore        Boolean  @default(false) @map("is_core")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  dependsOn    ModuleDependency[]       @relation("ModuleDependsOn")
+  requiredBy   ModuleDependency[]       @relation("ModuleRequiredBy")
+  permissions  Permission[]
+  entitlements CompanyModule[]
+  requests     ModuleRequest[]
+  events       ModuleEntitlementEvent[]
+
+  @@map("modules")
+}
+
+model ModuleDependency {
+  moduleKey    String @map("module_key")
+  dependsOnKey String @map("depends_on_key")
+
+  module    Module @relation("ModuleDependsOn", fields: [moduleKey], references: [key], onDelete: Cascade)
+  dependsOn Module @relation("ModuleRequiredBy", fields: [dependsOnKey], references: [key], onDelete: Cascade)
+
+  @@id([moduleKey, dependsOnKey])
+  @@map("module_dependencies")
+}
+
+/// Current entitlement of one company to one module. A missing row means NOT_REQUESTED.
+model CompanyModule {
+  companyId    String            @map("company_id") @db.Char(24)
+  moduleKey    String            @map("module_key")
+  status       EntitlementStatus
+  /// Shown to the company (rejection, suspension or revocation reason).
+  statusReason String?           @map("status_reason")
+  approvedAt   DateTime?         @map("approved_at") @db.Timestamptz(3)
+  updatedById  String?           @map("updated_by_id") @db.Char(24)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+
+  @@id([companyId, moduleKey])
+  @@index([moduleKey, status])
+  @@map("company_modules")
+}
+
+/// A Company Admin's request for one module. Requests submitted together share a batchId.
+model ModuleRequest {
+  id            String              @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String              @map("company_id") @db.Char(24)
+  moduleKey     String              @map("module_key")
+  batchId       String              @map("batch_id") @db.Char(24)
+  status        ModuleRequestStatus @default(PENDING)
+  reason        String?
+  /// Shown to the company (approval note or rejection reason).
+  decisionNote  String?             @map("decision_note")
+  /// Platform-only note, never returned to company users.
+  internalNote  String?             @map("internal_note")
+  requestedById String?             @map("requested_by_id") @db.Char(24)
+  decidedById   String?             @map("decided_by_id") @db.Char(24)
+  decidedAt     DateTime?           @map("decided_at") @db.Timestamptz(3)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([moduleKey])
+  @@map("module_requests")
+}
+
+/// Append-only history of entitlement status changes.
+model ModuleEntitlementEvent {
+  id         String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId  String            @map("company_id") @db.Char(24)
+  moduleKey  String            @map("module_key")
+  fromStatus EntitlementStatus @map("from_status")
+  toStatus   EntitlementStatus @map("to_status")
+  actorId    String?           @map("actor_id") @db.Char(24)
+  actorRole  String            @map("actor_role")
+  note       String?
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("module_entitlement_events")
+}
+
+/// Invitation to become a Company Admin (sent by a Super Admin) or an employee (sent by a Company Admin).
+/// Only the SHA-256 hash of the token is stored. Expiry is derived from expiresAt.
+model Invitation {
+  id             String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  kind           InvitationKind
+  companyId      String           @map("company_id") @db.Char(24)
+  email          String
+  name           String
+  roleId         String           @map("role_id") @db.Char(24)
+  jobTitle       String?          @map("job_title")
+  tokenHash      String           @unique @map("token_hash")
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(3)
+  invitedById    String?          @map("invited_by_id") @db.Char(24)
+  acceptedAt     DateTime?        @map("accepted_at") @db.Timestamptz(3)
+  acceptedUserId String?          @map("accepted_user_id") @db.Char(24)
+  revokedAt      DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  revokedById    String?          @map("revoked_by_id") @db.Char(24)
+  sendCount      Int              @default(0) @map("send_count")
+  lastSentAt     DateTime?        @map("last_sent_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, status])
+  @@index([email, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("invitations")
+}
+
+/// Single-use password-reset and email-verification tokens (hash only).
+model AuthToken {
+  id        String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  userId    String           @map("user_id") @db.Char(24)
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique @map("token_hash")
+  expiresAt DateTime         @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?        @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("auth_tokens")
+}
+
+/// Refresh tokens (hash only). Rotated on every use; reuse of a rotated token revokes its whole family.
+model RefreshToken {
+  id         String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  userId     String    @map("user_id") @db.Char(24)
+  familyId   String    @map("family_id") @db.Char(24)
+  tokenHash  String    @unique @map("token_hash")
+  scope      String
+  rememberMe Boolean   @default(false) @map("remember_me")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  rotatedAt  DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  userAgent  String?   @map("user_agent")
+  ip         String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+/// Outbox of every transactional email. A row exists before Resend is called, so nothing is lost on failure.
+model EmailMessage {
+  id          String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String?     @map("company_id") @db.Char(24)
+  template    String
+  toEmail     String      @map("to_email")
+  subject     String
+  /// Unique per logical email; also sent to Resend as the idempotency key.
+  dedupeKey   String      @unique @map("dedupe_key")
+  status      EmailStatus @default(QUEUED)
+  providerId  String?     @unique @map("provider_id")
+  attempts    Int         @default(0)
+  lastError   String?     @map("last_error")
+  /// Template data for retries. Null for emails whose link carries a token (those are re-issued, not retried).
+  payload     Json?
+  relatedType String?     @map("related_type")
+  relatedId   String?     @map("related_id") @db.Char(24)
+  sentAt      DateTime?   @map("sent_at") @db.Timestamptz(3)
+  deliveredAt DateTime?   @map("delivered_at") @db.Timestamptz(3)
+  lastEventAt DateTime?   @map("last_event_at") @db.Timestamptz(3)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([relatedType, relatedId])
+  @@index([status, createdAt])
+  @@map("email_messages")
+}
+
+/// Resend webhook events already applied (idempotency by svix-id).
+model EmailWebhookEvent {
+  id         String   @id
+  type       String
+  providerId String?  @map("provider_id")
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@map("email_webhook_events")
+}
+
+/// Append-only audit trail (a trigger rejects UPDATE and DELETE). Never holds passwords, tokens or secrets.
+model AuditLog {
+  id         String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId  String?  @map("company_id") @db.Char(24)
+  actorId    String?  @map("actor_id") @db.Char(24)
+  actorEmail String?  @map("actor_email")
+  actorRole  String   @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  ip         String?
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([action])
+  @@map("audit_logs")
 }
 
 // ───────────────────────────── Migration bookkeeping ─────────────────────────────
@@ -1028,12 +1618,12 @@ model LegacyDocument {
 
 /// One row per execution of the MongoDB → PostgreSQL migration tool.
 model DataMigrationRun {
-  id          String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
-  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(3)
-  sourceDb    String    @map("source_db")
-  status      String
-  summary     Json?
+  id         String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  sourceDb   String    @map("source_db")
+  status     String
+  summary    Json?
 
   failures DataMigrationFailure[]
 

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, BarChart, Bar } from 'recharts';
 import { useFetch } from '@/hooks/useFetch';
+import { useAuth } from '@/lib/auth';
 import { inr, inrCompact, inrUnit, num, numCompact, pct, shortDate, date, periodLabel, relativeDays } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,7 +15,7 @@ import { axisProps, gridProps, ChartTooltip, ChartLegend, SERIES } from '@/compo
 import type { FinanceRecord, InventoryRow, OeeAggregate, Order } from '@/types';
 
 interface Summary {
-  production: {
+  production: null | {
     latest: (OeeAggregate & { date: string }) | null;
     previous: (OeeAggregate & { date: string }) | null;
     oeeChange: number | null;
@@ -22,32 +23,67 @@ interface Summary {
     trend: (OeeAggregate & { date: string })[];
     fourteenDay: OeeAggregate;
   };
-  inventory: { healthPct: number; items: number; healthy: number; reorder: number; critical: number; materialValue: number; finishedGoodsValue: number };
-  cost: { period: string | null; costPerUnit: number | null; previousCostPerUnit: number | null; change: number | null; weightedProductCost: number };
-  sales: { openOrders: number; delayedOrders: number; openOrderValue: number; monthRevenue: number; receivable: number; payable: number };
+  inventory: null | { healthPct: number; items: number; healthy: number; reorder: number; critical: number; materialValue: number; finishedGoodsValue: number };
+  cost: null | { period: string | null; costPerUnit: number | null; previousCostPerUnit: number | null; change: number | null; weightedProductCost: number };
+  sales: null | { openOrders: number; delayedOrders: number; openOrderValue: number; monthRevenue: number; receivable: number; payable: number };
   machines: { machineId: string; machineName: string; machineType: string; status: string; oee: number; availability: number; utilization: number; entries: number; nextMaintenance: string | null; maintenanceDueInDays: number | null }[];
   alerts: { type: string; severity: 'high' | 'medium' | 'low'; title: string; detail: string; link: string }[];
 }
+
+/** Summary with every section present — what each tab receives (a tab renders only when its section exists). */
+type Filled = { [K in keyof Summary]: NonNullable<Summary[K]> };
 
 interface MachineAgg extends OeeAggregate { machineId: string; machineName: string; status: string }
 
 const OEE_TARGET = 85;
 
+/** Filled where the API returned `null` for a section the user cannot see (it is then not rendered). */
+const EMPTY_SECTIONS = {
+  inventory: { healthPct: 0, items: 0, healthy: 0, reorder: 0, critical: 0, materialValue: 0, finishedGoodsValue: 0 },
+  cost: { period: null, costPerUnit: null, previousCostPerUnit: null, change: null, weightedProductCost: 0 },
+  sales: { openOrders: 0, delayedOrders: 0, openOrderValue: 0, monthRevenue: 0, receivable: 0, payable: 0 },
+};
+
 export default function Dashboard() {
+  // Each part of the dashboard is loaded and shown only for modules the user can use (the API enforces the same).
+  const { can } = useAuth();
+  const show = {
+    production: can('production.view'),
+    inventory: can('inventory.view'),
+    cost: can('finance.view') || can('products.view'),
+    sales: can('sales.view'),
+    financial: can('finance.view') || can('ledgers.view'),
+  };
   const summary = useFetch<Summary>('/dashboard/summary');
-  const production = useFetch<{ perMachine: MachineAgg[]; overall: OeeAggregate }>('/production/summary?days=14');
-  const inventory = useFetch<{ materials: InventoryRow[]; products: InventoryRow[] }>('/dashboard/inventory');
-  const finance = useFetch<FinanceRecord | null>('/finance/latest', (r) => r.record);
-  const openOrders = useFetch<Order[]>('/orders/in-progress', (r) => r.orders);
-  const byCustomer = useFetch<{ customerName: string; productName: string; totalQuantity: number; totalRevenue: number }[]>('/orders/orders-by-customer', (r) => r.orders);
+  const production = useFetch<{ perMachine: MachineAgg[]; overall: OeeAggregate }>(show.production ? '/production/summary?days=14' : null);
+  const inventory = useFetch<{ materials: InventoryRow[]; products: InventoryRow[] }>(show.inventory ? '/dashboard/inventory' : null);
+  const finance = useFetch<FinanceRecord | null>(can('finance.view') ? '/finance/latest' : null, (r) => r.record);
+  const openOrders = useFetch<Order[]>(show.sales ? '/orders/in-progress' : null, (r) => r.orders);
+  const byCustomer = useFetch<{ customerName: string; productName: string; totalQuantity: number; totalRevenue: number }[]>(show.sales ? '/orders/orders-by-customer' : null, (r) => r.orders);
 
   const reloadAll = () => [summary, production, inventory, finance, openOrders, byCustomer].forEach((f) => f.reload());
 
   if (summary.loading && !summary.data) return <LoadingState label="Loading dashboard…" className="h-[60vh]" />;
   if (summary.error) return <ErrorState message={summary.error} onRetry={summary.reload} className="mx-auto mt-10 max-w-lg" />;
-  const s = summary.data!;
+  const raw = summary.data!;
+  const s: Summary = {
+    ...raw,
+    inventory: raw.inventory ?? EMPTY_SECTIONS.inventory,
+    cost: raw.cost ?? EMPTY_SECTIONS.cost,
+    sales: raw.sales ?? EMPTY_SECTIONS.sales,
+  };
   const p = s.production;
-  const cost = s.cost.costPerUnit ?? s.cost.weightedProductCost;
+  const inv = s.inventory!;
+  const costs = s.cost!;
+  const cost = costs.costPerUnit ?? costs.weightedProductCost;
+  const f = s as Filled;
+  const tabs = [
+    show.production && p && 'production',
+    show.inventory && 'inventory',
+    show.sales && 'sales',
+    show.financial && 'financial',
+    show.production && p && show.inventory && 'insights',
+  ].filter(Boolean) as string[];
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-6">
@@ -55,19 +91,19 @@ export default function Dashboard() {
         <div>
           <h1 className="font-display text-[28px] font-semibold tracking-tight">Plant overview</h1>
           <p className="text-sm text-muted-foreground">
-            {p.latest ? <>Latest production day {date(p.latest.date)} · {num(p.latest.totalUnits)} units across {p.latest.entries} machine shifts</> : 'No production recorded yet'}
+            {!p ? 'Your company at a glance' : p.latest ? <>Latest production day {date(p.latest.date)} · {num(p.latest.totalUnits)} units across {p.latest.entries} machine shifts</> : 'No production recorded yet'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={reloadAll}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
-          <Button variant="outline" size="sm" asChild><Link to="/production-entry"><Factory className="mr-2 h-4 w-4" />Machine entry</Link></Button>
-          <Button size="sm" asChild><Link to="/productproduction-entry"><Layers className="mr-2 h-4 w-4" />Product entry</Link></Button>
+          {can('production.create') && <Button variant="outline" size="sm" asChild><Link to="/production-entry"><Factory className="mr-2 h-4 w-4" />Machine entry</Link></Button>}
+          {can('production.create') && <Button size="sm" asChild><Link to="/productproduction-entry"><Layers className="mr-2 h-4 w-4" />Product entry</Link></Button>}
         </div>
       </div>
 
       {/* KPI tiles */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile
+        {p && <KpiTile
           label="OEE · latest day"
           icon={Gauge}
           value={p.latest ? pct(p.latest.oee) : '—'}
@@ -77,8 +113,8 @@ export default function Dashboard() {
           target={OEE_TARGET}
           footer={p.latest ? `A ${pct(p.latest.availability, 0)} × P ${pct(p.latest.performance, 0)} × Q ${pct(p.latest.quality, 1)} · target ${OEE_TARGET}%` : 'Record a machine entry to see OEE'}
           to="/production"
-        />
-        <KpiTile
+        />}
+        {p && <KpiTile
           label="Production rate"
           icon={Activity}
           value={p.latest ? numCompact(p.latest.unitsPerHour) : '—'}
@@ -87,63 +123,70 @@ export default function Dashboard() {
           deltaLabel="% vs previous day"
           footer={p.latest ? `${num(p.latest.totalUnits)} units in ${num(Math.round(p.latest.runMinutes / 60))} machine-hours` : undefined}
           to="/production"
-        />
-        <KpiTile
+        />}
+        {raw.inventory && <KpiTile
           label="Inventory health"
           icon={Boxes}
-          value={pct(s.inventory.healthPct, 0)}
-          progress={s.inventory.healthPct}
+          value={pct(inv.healthPct, 0)}
+          progress={inv.healthPct}
           footer={
-            s.inventory.critical + s.inventory.reorder > 0 ? (
-              <span className="text-warning">{s.inventory.critical} critical · {s.inventory.reorder} at reorder point</span>
-            ) : `All ${s.inventory.items} items above reorder point`
+            inv.critical + inv.reorder > 0 ? (
+              <span className="text-warning">{inv.critical} critical · {inv.reorder} at reorder point</span>
+            ) : `All ${inv.items} items above reorder point`
           }
           to="/inventory"
-        />
-        <KpiTile
+        />}
+        {raw.cost && <KpiTile
           label="Cost per unit"
           icon={IndianRupee}
           value={inrUnit(cost)}
-          delta={s.cost.change}
-          deltaLabel={`% vs ${s.cost.period ? 'previous month' : '—'}`}
+          delta={costs.change}
+          deltaLabel={`% vs ${costs.period ? 'previous month' : '—'}`}
           goodWhen="down"
-          footer={s.cost.period ? `${periodLabel(s.cost.period)} · production cost ÷ net units` : 'Weighted product cost — add a monthly finance record'}
-          to="/finance"
-        />
+          footer={costs.period ? `${periodLabel(costs.period)} · production cost ÷ net units` : 'Weighted product cost — add a monthly finance record'}
+          to={can('finance.view') ? '/finance' : undefined}
+        />}
       </div>
 
-      <Tabs defaultValue="production" className="space-y-4">
+      {tabs.length === 0 ? (
+        <EmptyState
+          title="Nothing to show here yet"
+          description="Your role doesn’t include any dashboard sections. Use the menu to open the pages you work with."
+        />
+      ) : (
+      <Tabs defaultValue={tabs[0]} className="space-y-4">
         <TabsList className="flex h-auto flex-wrap justify-start">
-          <TabsTrigger value="production">Production</TabsTrigger>
-          <TabsTrigger value="inventory">Inventory</TabsTrigger>
-          <TabsTrigger value="sales">Sales & orders</TabsTrigger>
-          <TabsTrigger value="financial">Financial</TabsTrigger>
-          <TabsTrigger value="insights"><Lightbulb className="mr-1.5 h-4 w-4" />Insights</TabsTrigger>
+          {tabs.includes('production') && <TabsTrigger value="production">Production</TabsTrigger>}
+          {tabs.includes('inventory') && <TabsTrigger value="inventory">Inventory</TabsTrigger>}
+          {tabs.includes('sales') && <TabsTrigger value="sales">Sales & orders</TabsTrigger>}
+          {tabs.includes('financial') && <TabsTrigger value="financial">Financial</TabsTrigger>}
+          {tabs.includes('insights') && <TabsTrigger value="insights"><Lightbulb className="mr-1.5 h-4 w-4" />Insights</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="production" className="space-y-4">
-          <ProductionTab s={s} machines={production.data?.perMachine ?? []} overall={production.data?.overall} />
+          <ProductionTab s={f} machines={production.data?.perMachine ?? []} overall={production.data?.overall} />
         </TabsContent>
         <TabsContent value="inventory" className="space-y-4">
-          <InventoryTab s={s} rows={[...(inventory.data?.materials ?? []), ...(inventory.data?.products ?? [])]} loading={inventory.loading} />
+          <InventoryTab s={f} rows={[...(inventory.data?.materials ?? []), ...(inventory.data?.products ?? [])]} loading={inventory.loading} />
         </TabsContent>
         <TabsContent value="sales" className="space-y-4">
-          <SalesTab s={s} orders={openOrders.data ?? []} byCustomer={byCustomer.data ?? []} />
+          <SalesTab s={f} orders={openOrders.data ?? []} byCustomer={byCustomer.data ?? []} />
         </TabsContent>
         <TabsContent value="financial" className="space-y-4">
-          <FinancialTab f={finance.data ?? null} s={s} loading={finance.loading} />
+          <FinancialTab f={finance.data ?? null} s={f} loading={finance.loading} />
         </TabsContent>
         <TabsContent value="insights" className="space-y-4">
-          <InsightsTab s={s} inv={[...(inventory.data?.materials ?? []), ...(inventory.data?.products ?? [])]} machines={production.data?.perMachine ?? []} f={finance.data ?? null} />
+          <InsightsTab s={f} inv={[...(inventory.data?.materials ?? []), ...(inventory.data?.products ?? [])]} machines={production.data?.perMachine ?? []} f={finance.data ?? null} />
         </TabsContent>
       </Tabs>
+      )}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
-function ProductionTab({ s, machines, overall }: { s: Summary; machines: MachineAgg[]; overall?: OeeAggregate }) {
+function ProductionTab({ s, machines, overall }: { s: Filled; machines: MachineAgg[]; overall?: OeeAggregate }) {
   const [metric, setMetric] = useState<'defectRate' | 'reworkRate' | 'firstPassYield' | 'capacityUtilization'>('firstPassYield');
   const [eff, setEff] = useState<'oee' | 'availability' | 'performance' | 'utilization'>('oee');
   const trend = s.production.trend;
@@ -257,7 +300,7 @@ function ProductionTab({ s, machines, overall }: { s: Summary; machines: Machine
 
 /* ------------------------------------------------------------------ */
 
-function InventoryTab({ s, rows, loading }: { s: Summary; rows: InventoryRow[]; loading: boolean }) {
+function InventoryTab({ s, rows, loading }: { s: Filled; rows: InventoryRow[]; loading: boolean }) {
   const attention = rows.filter((r) => r.status !== 'Healthy').sort((a, b) => (a.status === 'Critical' ? -1 : 1) - (b.status === 'Critical' ? -1 : 1));
   const cover = rows.filter((r) => r.daysOfCover !== null).sort((a, b) => (a.daysOfCover ?? 0) - (b.daysOfCover ?? 0)).slice(0, 6);
   const eoq = rows.filter((r) => r.type !== 'product' && r.eoq).sort((a, b) => (a.daysOfCover ?? 999) - (b.daysOfCover ?? 999)).slice(0, 5);
@@ -335,7 +378,7 @@ function InventoryTab({ s, rows, loading }: { s: Summary; rows: InventoryRow[]; 
 
 /* ------------------------------------------------------------------ */
 
-function SalesTab({ s, orders, byCustomer }: { s: Summary; orders: Order[]; byCustomer: { customerName: string; productName: string; totalQuantity: number; totalRevenue: number }[] }) {
+function SalesTab({ s, orders, byCustomer }: { s: Filled; orders: Order[]; byCustomer: { customerName: string; productName: string; totalQuantity: number; totalRevenue: number }[] }) {
   const upcoming = orders.slice().sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate)).slice(0, 6);
   const customers = useMemo(() => {
     const m: Record<string, number> = {};
@@ -390,7 +433,7 @@ function SalesTab({ s, orders, byCustomer }: { s: Summary; orders: Order[]; byCu
 
 /* ------------------------------------------------------------------ */
 
-function FinancialTab({ f, s, loading }: { f: FinanceRecord | null; s: Summary; loading: boolean }) {
+function FinancialTab({ f, s, loading }: { f: FinanceRecord | null; s: Filled; loading: boolean }) {
   if (loading && !f) return <LoadingState />;
   if (!f) return <Panel><EmptyState title="No monthly finance yet" description="Record a month to see profit, break-even and cash flow." action={<Button asChild><Link to="/finance">Add monthly finance</Link></Button>} /></Panel>;
   const prev = f.previous;
@@ -472,7 +515,7 @@ function FinancialTab({ f, s, loading }: { f: FinanceRecord | null; s: Summary; 
 
 /* ------------------------------------------------------------------ */
 
-function InsightsTab({ s, inv, machines, f }: { s: Summary; inv: InventoryRow[]; machines: MachineAgg[]; f: FinanceRecord | null }) {
+function InsightsTab({ s, inv, machines, f }: { s: Filled; inv: InventoryRow[]; machines: MachineAgg[]; f: FinanceRecord | null }) {
   const insights: { icon: typeof Lightbulb; tone: 'bad' | 'warn' | 'info'; title: string; body: string; link?: string; cta?: string }[] = [];
   const low = machines.filter((m) => m.entries && m.oee < OEE_TARGET).sort((a, b) => a.oee - b.oee);
   for (const m of low.slice(0, 2)) {

@@ -19,7 +19,7 @@ export class ProductionService {
 
   private async assertMachine(machineId: string | null | undefined, db: Db = this.prisma): Promise<Machine> {
     const code = (machineId || '').toUpperCase();
-    const m = await db.machine.findUnique({ where: { machineId: code } });
+    const m = await db.machine.findFirst({ where: { machineId: code } });
     if (!m) throw new BadRequestError(`Machine ${machineId || ''} does not exist`);
     return m;
   }

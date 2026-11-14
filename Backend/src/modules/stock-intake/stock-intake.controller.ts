@@ -1,10 +1,12 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess } from '../../common/auth/access.decorators';
 import { ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { StockIntakeDto } from './stock-intake.dto';
 import { StockIntakeService } from './stock-intake.service';
 
 @ApiTags('Stock intake (GRN)')
+@ModuleAccess('grn')
 @Controller('rawmaterialstock')
 export class StockIntakeController {
   constructor(private readonly service: StockIntakeService) {}

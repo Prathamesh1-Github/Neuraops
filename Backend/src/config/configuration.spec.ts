@@ -1,15 +1,49 @@
 import { configuration, validateEnv } from './configuration';
 
+const SECRET = 'x'.repeat(32);
+
 describe('environment validation', () => {
   it('fails early with a readable message when DATABASE_URL is missing or wrong', () => {
     expect(() => validateEnv({})).toThrow(/DATABASE_URL/);
     expect(() => validateEnv({ DATABASE_URL: 'mongodb://x' })).toThrow(/postgresql:\/\//);
-    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db', PORT: 'abc' })).toThrow(/PORT/);
+    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db', PORT: 'abc', JWT_ACCESS_SECRET: SECRET })).toThrow(
+      /PORT/,
+    );
+  });
+
+  it('requires a long JWT secret', () => {
+    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db' })).toThrow(/JWT_ACCESS_SECRET/);
+    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db', JWT_ACCESS_SECRET: 'short' })).toThrow(
+      /32 characters/,
+    );
+  });
+
+  it('requires email, app URL and explicit CORS origins in production', () => {
+    const base = { DATABASE_URL: 'postgresql://u@h/db', JWT_ACCESS_SECRET: SECRET, NODE_ENV: 'production' };
+    expect(() => validateEnv(base)).toThrow(/RESEND_API_KEY: required in production/);
+    expect(() =>
+      validateEnv({
+        ...base,
+        APP_URL: 'https://erp.example',
+        RESEND_API_KEY: 're_x',
+        RESEND_FROM_EMAIL: 'no-reply@erp.example',
+        CORS_ORIGIN: '*',
+      }),
+    ).toThrow(/CORS_ORIGIN/);
   });
 
   it('accepts a valid configuration', () => {
     expect(() =>
-      validateEnv({ DATABASE_URL: 'postgresql://u@h/db', PORT: '3000', NODE_ENV: 'production' }),
+      validateEnv({
+        DATABASE_URL: 'postgresql://u@h/db',
+        PORT: '3000',
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: SECRET,
+        APP_URL: 'https://erp.example',
+        RESEND_API_KEY: 're_x',
+        RESEND_FROM_EMAIL: 'no-reply@erp.example',
+        CORS_ORIGIN: 'https://erp.example',
+      }),
     ).not.toThrow();
   });
 });
@@ -20,9 +54,10 @@ describe('configuration()', () => {
     process.env = { ...env };
   });
 
-  it('allows any origin by default (as before) and restricts when CORS_ORIGIN is set', () => {
+  it('allows the frontend origin by default (cookies need explicit origins) and CORS_ORIGIN overrides it', () => {
     delete process.env.CORS_ORIGIN;
-    expect(configuration().corsOrigins).toBe('*');
+    delete process.env.APP_URL;
+    expect(configuration().corsOrigins).toEqual(['http://localhost:5173']);
     process.env.CORS_ORIGIN = 'http://localhost:5173, https://erp.example';
     expect(configuration().corsOrigins).toEqual(['http://localhost:5173', 'https://erp.example']);
   });

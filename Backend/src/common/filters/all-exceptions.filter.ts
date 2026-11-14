@@ -50,7 +50,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const status = exception.getStatus();
       const payload = exception.getResponse();
       if (typeof payload === 'string') return { status, body: { message: payload } };
-      const p = payload as { message?: unknown; fields?: Record<string, string> };
+      const p = payload as { message?: unknown; fields?: Record<string, string>; code?: unknown };
       const message = Array.isArray(p.message)
         ? String(p.message[0])
         : typeof p.message === 'string'
@@ -59,7 +59,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (exception instanceof ThrottlerException) {
         return { status, body: { message: 'Too many requests — please slow down and try again shortly.' } };
       }
-      return { status, body: p.fields ? { message, fields: p.fields } : { message } };
+      const body: ApiErrorBody = p.fields ? { message, fields: p.fields } : { message };
+      if (typeof p.code === 'string') body.code = p.code;
+      return { status, body };
     }
 
     // Body-parser errors (malformed JSON, payload too large) carry their own HTTP status.

@@ -1,11 +1,13 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess } from '../../common/auth/access.decorators';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { DaysQueryDto, ProductionBatchDto, ProductionDto, ProductionQueryDto } from './production.dto';
 import { ProductionService } from './production.service';
 
 @ApiTags('Machine production (OEE)')
+@ModuleAccess('production')
 @Controller('production')
 export class ProductionController {
   constructor(private readonly production: ProductionService) {}

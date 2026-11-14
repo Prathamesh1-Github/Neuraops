@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
 import { IsOptional, IsString } from 'class-validator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
@@ -31,6 +32,7 @@ const ESTIMATE_BODY = {
 };
 
 @ApiTags('Product production (stock movements)')
+@ModuleAccess('production')
 @Controller('productproduction')
 export class ProductProductionController {
   constructor(private readonly service: ProductProductionService) {}
@@ -43,6 +45,7 @@ export class ProductProductionController {
   }
 
   @Post('estimated')
+  @RequirePermission('production.view')
   @HttpCode(HttpStatus.OK)
   @ApiOp('Estimate material needs for planned production', 'Nothing is saved.')
   @ApiBody(ESTIMATE_BODY)
@@ -52,6 +55,7 @@ export class ProductProductionController {
   }
 
   @Post('actual')
+  @RequirePermission('production.view')
   @HttpCode(HttpStatus.OK)
   @ApiOp('Sum actual material usage over posted entries (legacy helper)')
   @ApiBody({

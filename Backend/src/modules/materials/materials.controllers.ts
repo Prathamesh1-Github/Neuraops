@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess } from '../../common/auth/access.decorators';
 import { ApiOp } from '../../common/swagger';
 import { CrudController } from '../masters/crud-controller.factory';
 import { MaterialDto, PackagingMaterialDto } from './material.dto';
@@ -7,6 +8,7 @@ import { PackagingMaterialsService } from './packaging-materials.service';
 import { RawMaterialsService } from './raw-materials.service';
 
 @ApiTags('Raw materials')
+@ModuleAccess('inventory')
 @Controller('rawmaterial')
 export class RawMaterialsController extends CrudController({
   dto: MaterialDto,
@@ -32,6 +34,7 @@ export class RawMaterialsController extends CrudController({
 }
 
 @ApiTags('Packaging materials')
+@ModuleAccess('inventory')
 @Controller('packaging-materials')
 export class PackagingMaterialsController extends CrudController({
   dto: PackagingMaterialDto,

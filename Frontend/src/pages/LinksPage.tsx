@@ -4,12 +4,16 @@ import { Search, LayoutGrid, Plus, ArrowRight } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/ui';
-import { NAV, CREATE_PAGES } from '@/lib/navigation';
+import { visibleNav, visibleCreatePages } from '@/lib/navigation';
+import { useAuth } from '@/lib/auth';
 
 /** Daily tasks first — the screens people open every shift. */
 const DAILY = ['/production-entry', '/productproduction-entry', '/orderupdate', '/rawmaterialstock-entry', '/ordermanagement'];
 
 export default function LinksPage() {
+  const { can } = useAuth();
+  const NAV = visibleNav(can);
+  const CREATE_PAGES = visibleCreatePages(can);
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
   const match = (t: string, d: string, k?: string) => !query || `${t} ${d} ${k ?? ''}`.toLowerCase().includes(query);

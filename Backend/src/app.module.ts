@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { configuration, validateEnv, type AppConfig } from './config/configuration';
+import { AccessGuard } from './common/auth/access.guard';
 import { PrismaModule } from './database/prisma.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { FinanceModule } from './modules/finance/finance.module';
@@ -18,6 +19,7 @@ import { ProductionModule } from './modules/production/production.module';
 import { ProductsModule } from './modules/products/products.module';
 import { StockIntakeModule } from './modules/stock-intake/stock-intake.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
+import { TenancyModule } from './modules/tenancy.module';
 
 @Module({
   imports: [
@@ -29,6 +31,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module';
       ],
     }),
     PrismaModule,
+    TenancyModule,
     MachinesModule,
     MaterialsModule,
     SuppliersModule,
@@ -44,6 +47,10 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module';
     DashboardModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    // Order matters: rate limiting first, then authentication + authorization + tenant context.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AccessGuard },
+  ],
 })
 export class AppModule {}

@@ -1,7 +1,11 @@
 /**
  * Demo data for a PET / HDPE injection-moulding plant that makes preforms, caps and bottles.
  *
- *   npm run seed -- --yes      (deletes all ERP data in DATABASE_URL first)
+ *   npm run seed -- --yes                    demo company "NeuraOps Demo Plastics" (created if missing)
+ *   npm run seed -- --yes --company <id>     another company: ITS ERP data is deleted and replaced
+ *
+ * Multi-tenant: only the target company's ERP rows are deleted and created, under the same row-level
+ * security and tenant context as the API. Other companies are never touched.
  *
  * Replays ~45 days of plant activity through the SAME services the API uses (stock intake,
  * production, orders, deliveries, payments), so every stock level, invoice, ledger balance and OEE
@@ -12,7 +16,10 @@ import 'dotenv/config';
 import { ConfigService } from '@nestjs/config';
 import { round2 } from '../src/common/utils/math';
 import { addDays, periodOf, startOfDay } from '../src/common/utils/dates';
+import { runAsCompany } from '../src/common/context/request-context';
 import { PrismaService, type Tx } from '../src/database/prisma.service';
+import { MODULES } from '../src/modules/access/catalog';
+import { ensureSystemRoles } from '../src/modules/access/roles';
 import type { CreateOrderDto } from '../src/modules/orders/order.dto';
 import { OrderFinanceService } from '../src/modules/orders/order-finance.service';
 import { totalsOf } from '../src/modules/orders/order.model';
@@ -51,7 +58,12 @@ const at = (offset: number, hour = 10) => {
 const START = -44; // first simulated day (offset from today)
 
 // ── wiring (explicit; no DI container needed) ──
-const prisma = new PrismaService(new ConfigService({ databaseUrl: process.env.DATABASE_URL }));
+const prisma = new PrismaService(
+  new ConfigService({
+    databaseUrl: process.env.DATABASE_URL,
+    databaseAppRole: process.env.DATABASE_APP_ROLE ?? 'neuraops_app',
+  }),
+);
 const costs = new ProductCostService();
 const svc = {
   suppliers: new SuppliersService(prisma),
@@ -108,10 +120,61 @@ const ERP_TABLES = [
   'suppliers',
 ];
 
+/** Delete the target company's ERP rows only (children first). Row-level security limits it to that company. */
 async function wipe(): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE ${ERP_TABLES.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE`,
-  );
+  await tx(async (t) => {
+    for (const table of ERP_TABLES) {
+      await t.$executeRawUnsafe(`DELETE FROM "${table}" WHERE company_id = current_company_id()`);
+    }
+  });
+}
+
+const DEMO_COMPANY = 'NeuraOps Demo Plastics';
+
+/** The company to seed: `--company <id>`, or the demo company (created, onboarded and fully entitled if missing). */
+async function targetCompany(): Promise<{ id: string; name: string }> {
+  const i = process.argv.indexOf('--company');
+  if (i > 0) {
+    const id = process.argv[i + 1];
+    const c = await prisma.company.findUnique({ where: { id: id ?? '' } });
+    if (!c) throw new Error(`Company ${id} does not exist`);
+    return c;
+  }
+  const existing = await prisma.company.findFirst({ where: { name: DEMO_COMPANY } });
+  const company =
+    existing ??
+    (await prisma.company.create({
+      data: {
+        name: DEMO_COMPANY,
+        legalName: `${DEMO_COMPANY} Pvt Ltd`,
+        email: 'office@demo-plastics.example',
+        phone: '+91 20 4000 1000',
+        gstin: '27AAACN1234F1Z5',
+        address: 'Plot 21, Chakan MIDC Phase II',
+        city: 'Pune',
+        state: 'Maharashtra',
+        postalCode: '410501',
+        industry: 'PET preforms, closures and bottles',
+        status: 'ACTIVE',
+        onboardingCompletedAt: new Date(),
+        activatedAt: new Date(),
+      },
+    }));
+  await prisma.$transaction((t) => ensureSystemRoles(t, company.id));
+  for (const m of MODULES.filter((x) => !x.core)) {
+    await prisma.companyModule.upsert({
+      where: { companyId_moduleKey: { companyId: company.id, moduleKey: m.key } },
+      create: {
+        companyId: company.id,
+        moduleKey: m.key,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        statusReason: 'Demo data',
+      },
+      update: {},
+    });
+  }
+  return company;
 }
 
 interface Masters {
@@ -939,8 +1002,8 @@ async function simulate(m: Masters): Promise<void> {
       );
       // Keep master price in step with the latest purchase price (direct update — no re-costing, as before).
       if (g[5])
-        await prisma.packagingMaterial.update({ where: { rawMaterialCode: g[1] }, data: { pricePerUnit: g[3] } });
-      else await prisma.rawMaterial.update({ where: { rawMaterialCode: g[1] }, data: { pricePerUnit: g[3] } });
+        await prisma.packagingMaterial.updateMany({ where: { rawMaterialCode: g[1] }, data: { pricePerUnit: g[3] } });
+      else await prisma.rawMaterial.updateMany({ where: { rawMaterialCode: g[1] }, data: { pricePerUnit: g[3] } });
     }
 
     // 2) Production plan for the day (Sundays off)
@@ -986,7 +1049,7 @@ async function simulate(m: Masters): Promise<void> {
           total = Math.min(total, Math.floor(comp.currentStock / perUnit));
         }
         for (const [code, perUnit] of Object.entries(est.materials)) {
-          const rm = await prisma.rawMaterial.findUniqueOrThrow({ where: { rawMaterialCode: code } });
+          const rm = await prisma.rawMaterial.findFirstOrThrow({ where: { rawMaterialCode: code } });
           total = Math.min(total, Math.floor(rm.currentStockLevel / (perUnit * 1.03)));
         }
         if (total < 1000) continue;
@@ -1188,7 +1251,7 @@ async function simulate(m: Masters): Promise<void> {
   }
 
   // Machine IMM-02 sits idle today; everything else running.
-  await prisma.machine.update({ where: { machineId: 'IMM-02' }, data: { status: 'IDLE' } });
+  await prisma.machine.updateMany({ where: { machineId: 'IMM-02' }, data: { status: 'IDLE' } });
 }
 
 async function finances(): Promise<void> {
@@ -1316,15 +1379,21 @@ async function finances(): Promise<void> {
 async function main(): Promise<void> {
   if (!process.argv.includes('--yes')) {
     log(
-      'This deletes all ERP data in the configured database and loads demo data.\nRe-run with --yes to continue:  npm run seed -- --yes',
+      'This deletes the ERP data of ONE company (the demo company, or --company <id>) and loads demo data.\nRe-run with --yes to continue:  npm run seed -- --yes',
     );
     process.exit(1);
   }
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
   await prisma.$connect();
   log(`Connected to ${process.env.DATABASE_URL.replace(/\/\/([^@/]+)@/, '//***@').replace(/\?.*$/, '')}`);
+  const company = await targetCompany();
+  log(`Company: ${company.name} (${company.id})`);
+  await runAsCompany(company.id, () => load());
+}
+
+async function load(): Promise<void> {
   await wipe();
-  log('Cleared ERP tables');
+  log('Cleared the company’s ERP data');
   const m = await masters();
   log(
     'Created masters: 5 suppliers, 5 raw materials, 3 packaging materials, 4 machines, 3 manual jobs, 6 products, 5 customers',

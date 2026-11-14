@@ -2,17 +2,44 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 export type FieldErrors = Record<string, string>;
 
-/** Error body used by every endpoint: `{ message, fields? }` (unchanged from the legacy API). */
+/**
+ * Error body used by every endpoint: `{ message, fields?, code? }`. `message` and `fields` are unchanged
+ * from the legacy API; `code` (e.g. COMPANY_SUSPENDED) is set on authentication and access errors so the
+ * frontend can react without parsing text.
+ */
 export interface ApiErrorBody {
   message: string;
   fields?: FieldErrors;
+  code?: string;
 }
 
-/** Base class for expected business errors. The response body is always `{ message, fields? }`. */
+/** Base class for expected business errors. The response body is always `{ message, fields?, code? }`. */
 export class AppException extends HttpException {
-  constructor(status: HttpStatus, message: string, fields?: FieldErrors) {
+  constructor(status: HttpStatus, message: string, fields?: FieldErrors, code?: string) {
     const body: ApiErrorBody = fields && Object.keys(fields).length ? { message, fields } : { message };
+    if (code) body.code = code;
     super(body, status);
+  }
+}
+
+/** 401: not signed in, or the session is no longer valid. */
+export class UnauthorizedError extends AppException {
+  constructor(message: string, code = 'UNAUTHENTICATED') {
+    super(HttpStatus.UNAUTHORIZED, message, undefined, code);
+  }
+}
+
+/** 403: signed in, but not allowed (suspended, module not enabled, missing permission…). */
+export class ForbiddenError extends AppException {
+  constructor(message: string, code = 'FORBIDDEN') {
+    super(HttpStatus.FORBIDDEN, message, undefined, code);
+  }
+}
+
+/** 400/404/409/410 with a code, for token and workflow errors. */
+export class CodedError extends AppException {
+  constructor(status: HttpStatus, message: string, code: string, fields?: FieldErrors) {
+    super(status, message, fields, code);
   }
 }
 

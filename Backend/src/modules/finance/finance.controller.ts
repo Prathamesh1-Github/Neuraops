@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpStatus, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess } from '../../common/auth/access.decorators';
 import type { Response } from 'express';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiDuplicate, ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
@@ -7,6 +8,7 @@ import { FinanceDto, PeriodQueryDto } from './finance.dto';
 import { FinanceService } from './finance.service';
 
 @ApiTags('Monthly finance')
+@ModuleAccess('finance')
 @Controller('finance')
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}

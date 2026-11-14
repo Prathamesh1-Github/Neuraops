@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { Sidebar, SidebarNav, Logo } from './Sidebar';
 import { Header } from './Header';
 import { CommandMenu } from './CommandMenu';
@@ -18,6 +19,8 @@ const COLLAPSE_KEY = 'neuraops:sidebar-collapsed';
 
 export function AppLayout() {
   const { pathname } = useLocation();
+  const { can } = useAuth();
+  const canSeeAlerts = can('dashboard.view');
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -42,6 +45,7 @@ export function AppLayout() {
   const lastLoad = useRef(0);
   const loadAlerts = useCallback(async (force = false) => {
     // At most every 30 s on navigation; the interval below forces a refresh.
+    if (!canSeeAlerts) return;
     if (!force && Date.now() - lastLoad.current < 30000) return;
     lastLoad.current = Date.now();
     try {
@@ -50,7 +54,7 @@ export function AppLayout() {
     } catch {
       /* the header simply shows no alerts if the API is down */
     }
-  }, []);
+  }, [canSeeAlerts]);
 
   // Refresh alerts on navigation (data may have changed) and every 2 minutes.
   useEffect(() => {

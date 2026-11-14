@@ -4,6 +4,7 @@ import { Landmark, BookOpen, FileText, Printer, ArrowLeft, Loader2, CalendarRang
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { api, errorMessage } from '@/lib/api';
 import { useFetch } from '@/hooks/useFetch';
+import { useAuth } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { date, inr, inr2, inrCompact, inrUnit, num, pct, periodLabel, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -305,6 +306,8 @@ const words = (n: number): string => {
 export function InvoiceDetails() {
   const { id } = useParams();
   const { data: inv, loading, error, reload } = useFetch<Invoice>(`/financial/invoice/${id}`, (r) => r.invoice);
+  // The seller block shows the signed-in company (each company's invoices carry its own details).
+  const seller = useAuth().company?.company;
   if (loading && !inv) return <LoadingState />;
   if (error || !inv) return <ErrorState message={error ?? 'Invoice not found'} onRetry={reload} className="mx-auto mt-10 max-w-lg" />;
   const rupees = Math.floor(inv.totalAmount);
@@ -320,9 +323,16 @@ export function InvoiceDetails() {
       </div>
       <article className="rounded-lg border bg-card p-6 shadow-sm print:border-0 print:p-0 print:shadow-none sm:p-8">
         <header className="flex flex-col justify-between gap-4 border-b pb-5 sm:flex-row">
-          <div>
-            <div className="font-display text-2xl font-bold text-primary">NeuraOps Plastics</div>
-            <div className="text-sm text-muted-foreground">PET preforms · closures · bottles</div>
+          <div className="flex items-start gap-3">
+            {seller?.logo && <img src={seller.logo} alt="" className="h-12 max-w-[120px] object-contain" />}
+            <div>
+              <div className="font-display text-2xl font-bold text-primary">{seller?.legalName || seller?.name}</div>
+              <div className="text-sm text-muted-foreground">
+                {[seller?.address, seller?.city, seller?.state, seller?.postalCode].filter(Boolean).join(', ')}
+              </div>
+              {seller?.gstin && <div className="text-sm">GSTIN {seller.gstin}</div>}
+              <div className="text-xs text-muted-foreground">{[seller?.phone, seller?.email].filter(Boolean).join(' · ')}</div>
+            </div>
           </div>
           <div className="sm:text-right">
             <div className="font-display text-xl font-semibold">Tax invoice</div>
@@ -361,6 +371,7 @@ export function InvoiceDetails() {
         </div>
         <p className="mt-4 text-sm">Amount in words: <span className="font-medium">Rupees {words(rupees)}{paise ? ` and ${words(paise)} Paise` : ''} only</span></p>
         <p className="mt-6 text-xs text-muted-foreground">Payment due within {inv.order?.paymentTerms?.creditPeriod ?? 0} days of delivery. Intra-state supply — GST split equally between CGST and SGST.</p>
+        {seller?.invoiceTerms && <p className="mt-2 whitespace-pre-line text-xs text-muted-foreground">{seller.invoiceTerms}</p>}
       </article>
     </div>
   );

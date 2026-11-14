@@ -5,7 +5,7 @@ describe('Platform behaviour (e2e)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    await resetDatabase(t.prisma);
+    await resetDatabase(t);
   });
   afterAll(() => t.close());
 
@@ -51,9 +51,13 @@ describe('Platform behaviour (e2e)', () => {
     });
   });
 
-  it('sends security headers and allows any origin by default (as before)', async () => {
-    const res = await t.api().get(url('/health')).set('Origin', 'http://localhost:5173').expect(200);
-    expect(res.headers['access-control-allow-origin']).toBe('*');
+  it('sends security headers and allows only the configured frontend origin, with credentials', async () => {
+    // Multi-tenancy: the refresh cookie needs credentialed CORS, which browsers refuse with a wildcard.
+    const res = await t.api().get(url('/health')).set('Origin', 'http://app.test').expect(200);
+    expect(res.headers['access-control-allow-origin']).toBe('http://app.test');
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+    const other = await t.api().get(url('/health')).set('Origin', 'http://evil.example').expect(200);
+    expect(other.headers['access-control-allow-origin']).toBeUndefined();
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(res.headers['x-powered-by']).toBeUndefined();
@@ -63,7 +67,7 @@ describe('Platform behaviour (e2e)', () => {
     const res = await t
       .api()
       .options(url('/orders'))
-      .set('Origin', 'http://localhost:5173')
+      .set('Origin', 'http://app.test')
       .set('Access-Control-Request-Method', 'PUT')
       .expect(204);
     expect(res.headers['access-control-allow-methods']).toContain('PUT');

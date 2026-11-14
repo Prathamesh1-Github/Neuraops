@@ -1,11 +1,13 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { BulkDeliverDto, CancelOrderDto, CreateOrderDto, CreditNoteDto, DeliverDto, PaymentDto } from './order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
+@ModuleAccess('sales')
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
@@ -102,6 +104,7 @@ export class OrdersController {
   }
 
   @Put('cancel/:id')
+  @RequirePermission('sales.cancel')
   @ApiOp('Cancel the undelivered part of an order', 'Adds a cancellation credit note on the order and its ledger.')
   @ApiIdParam()
   @ApiOkResponse({ description: '{ message, order }' })
@@ -112,6 +115,7 @@ export class OrdersController {
   }
 
   @Post(':id/payments')
+  @RequirePermission('sales.edit')
   @HttpCode(HttpStatus.CREATED)
   @ApiOp(
     'Record a customer payment',
@@ -126,6 +130,7 @@ export class OrdersController {
   }
 
   @Post(':id/credit-notes')
+  @RequirePermission('sales.edit')
   @HttpCode(HttpStatus.CREATED)
   @ApiOp('Add a credit note')
   @ApiIdParam()
@@ -175,6 +180,7 @@ export class OrdersController {
 }
 
 @ApiTags('Customer insights')
+@ModuleAccess('sales')
 @Controller()
 export class CustomerInsightsController {
   constructor(private readonly orders: OrdersService) {}

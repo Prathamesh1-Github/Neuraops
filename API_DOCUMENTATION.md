@@ -13,7 +13,21 @@ Enabled by default outside production; set `SWAGGER_ENABLED=true` to enable it i
 
 ## Conventions
 
-**Authentication** — none. The API is open to whoever can reach it (unchanged from the previous backend; see MIGRATION.md §6).
+**Multi-tenancy** — every company sees only its own data. The company of a request is the signed-in user's company, taken from the database on every request — never from the request body, query or headers. Ids of another company's records answer 404, exactly like ids that do not exist. Two companies can use the same codes, SKUs, GST numbers and document numbers.
+
+**Authentication** — every route except `/health`, the `/auth/*` sign-in and token routes and `/webhooks/resend` needs `Authorization: Bearer <accessToken>`.
+
+| Step | Request |
+|---|---|
+| Sign in (Company Admins, employees) | `POST /auth/login { email, password, rememberMe? }` |
+| Sign in (Super Admins) | `POST /auth/platform/login { email, password, rememberMe? }` |
+| Response | `{ accessToken, expiresIn: 900, scope, home }` and an `httpOnly`, `SameSite=Strict` refresh cookie on `/api/v1/auth` |
+| New access token | `POST /auth/refresh` with the cookie and header `X-NeuraOps-CSRF: 1` (rotates the cookie) |
+| Sign out | `POST /auth/logout` with the cookie and `X-NeuraOps-CSRF: 1` |
+
+Browsers must call the API from an origin listed in `CORS_ORIGIN` with credentials enabled. Access tokens last 15 minutes; deactivating a user, changing a password or suspending a company stops existing tokens on the next request.
+
+**Authorization** — a company route works only when all of these hold: the company is `ACTIVE`, the route's module is active in the catalogue and `APPROVED` for the company (with its dependencies), and the user's role has the route's permission. Each section below names its module; unless stated otherwise `GET` needs `<module>.view`, `POST` `<module>.create`, `PUT`/`PATCH` `<module>.edit` and `DELETE` `<module>.delete`. Super Admin routes (`/platform/*`) need a Super Admin session and are refused to company users; ERP routes are refused to Super Admins.
 
 **JSON** — request and response bodies are JSON; bodies are limited to 1 MB.
 
@@ -35,28 +49,42 @@ Enabled by default outside production; set `SWAGGER_ENABLED=true` to enable it i
 { "message": "Service contact is required", "fields": { "supplierContact": "Service contact is required", "machineName": "Machine name is required" } }
 ```
 
+Authentication and access errors also carry a machine-readable `code`, for example `{ "message": "Finance & P&L is not enabled for your company.", "code": "MODULE_NOT_ENABLED" }`.
+
+| Status | `code` values |
+|---|---|
+| 401 | `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `INVALID_CREDENTIALS` |
+| 403 | `MODULE_NOT_ENABLED`, `PERMISSION_DENIED`, `PLATFORM_ONLY`, `COMPANY_ONLY`, `COMPANY_ONBOARDING`, `COMPANY_SUSPENDED`, `COMPANY_ARCHIVED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED`, `EMAIL_NOT_VERIFIED`, `PRIVILEGE_ESCALATION`, `SELF_CHANGE`, `CSRF` |
+| 404 / 410 | Links from emails: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_USED`, `INVITATION_INVALID`, `INVITATION_EXPIRED`, `INVITATION_REVOKED`, `INVITATION_ACCEPTED` |
+| 400 / 409 | Workflows: `DEPENDENCY_MISSING`, `INVALID_TRANSITION`, `LAST_ADMIN`, `ONBOARDING_INCOMPLETE` |
+
 | Status | When |
 |---|---|
 | 400 | Validation failed (`fields` maps each invalid field — dotted paths for lists, e.g. `rawMaterials.0.quantity`), a business rule blocked the action (e.g. not enough stock, delete blocked), or a malformed id/JSON body |
 | 404 | Record not found, or unknown route: `Route <METHOD> <url> does not exist` |
 | 409 | A unique value is already used: `A record with <field> "<value>" already exists` |
 | 413 | Body larger than 1 MB |
-| 429 | Rate limit exceeded (default 1000 requests per minute per client IP) |
+| 401 / 403 | See the `code` table above |
+| 429 | Rate limit exceeded (default 1000 requests per minute per client IP; sign-in, reset and invitation routes allow 5–30 per minute) |
 | 500 | Unexpected error (details are not exposed in production) |
 
 **Atomicity** — every write that touches several records (stock movements, orders and their ledgers, batches) is a single database transaction: it either fully succeeds or changes nothing.
 
-## Endpoints (106)
+## Endpoints (168)
 
 Generated from the OpenAPI document of the running API.
 
 ### Health
+
+Public.
 
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/health` | Liveness check |
 
 ### Machines
+
+Module: `machines`.
 
 | Method | Path | Summary |
 |---|---|---|
@@ -68,6 +96,8 @@ Generated from the OpenAPI document of the running API.
 | DELETE | `/machine/:id` | Delete a machine |
 
 ### Raw materials
+
+Module: `inventory`.
 
 | Method | Path | Summary |
 |---|---|---|
@@ -81,6 +111,8 @@ Generated from the OpenAPI document of the running API.
 
 ### Packaging materials
 
+Module: `inventory`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/packaging-materials` | List materials |
@@ -91,6 +123,8 @@ Generated from the OpenAPI document of the running API.
 | DELETE | `/packaging-materials/:id` | Delete a packaging material |
 
 ### Suppliers
+
+Module: `suppliers`.
 
 | Method | Path | Summary |
 |---|---|---|
@@ -103,6 +137,8 @@ Generated from the OpenAPI document of the running API.
 
 ### Business customers
 
+Module: `customers`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/businessCustomer` | List customers |
@@ -113,6 +149,8 @@ Generated from the OpenAPI document of the running API.
 | DELETE | `/businessCustomer/:id` | Delete a customer |
 
 ### Manual jobs
+
+Module: `products`.
 
 | Method | Path | Summary |
 |---|---|---|
@@ -125,6 +163,8 @@ Generated from the OpenAPI document of the running API.
 
 ### Products
 
+Module: `products` (`POST /product/cost-preview` needs `products.view`).
+
 | Method | Path | Summary |
 |---|---|---|
 | POST | `/product/cost-preview` | Preview product costs |
@@ -136,6 +176,8 @@ Generated from the OpenAPI document of the running API.
 | DELETE | `/product/:id` | Delete a product |
 
 ### Machine production (OEE)
+
+Module: `production`.
 
 | Method | Path | Summary |
 |---|---|---|
@@ -150,6 +192,8 @@ Generated from the OpenAPI document of the running API.
 
 ### Product production (stock movements)
 
+Module: `production` (`POST /productproduction/estimated` and `/actual` need `production.view`).
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/productproduction/productproductionusage` | Raw-material consumption per day and daily average |
@@ -162,12 +206,16 @@ Generated from the OpenAPI document of the running API.
 
 ### Stock intake (GRN)
 
+Module: `grn`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/rawmaterialstock` | List goods received notes |
 | POST | `/rawmaterialstock` | Record a goods received note |
 
 ### Orders
+
+Module: `sales` (`PUT /orders/cancel/:id` needs `sales.cancel`; payments and credit notes need `sales.edit`).
 
 | Method | Path | Summary |
 |---|---|---|
@@ -192,12 +240,16 @@ Generated from the OpenAPI document of the running API.
 
 ### Customer insights
 
+Module: `sales`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/customer-insights/churn` | Churn and volume trend |
 | GET | `/customers/:id` | One customer (bare object) |
 
 ### Ledgers & invoices
+
+Module: `ledgers`; the `/financial/invoice…` routes belong to `invoicing` (`invoicing.view`, `.create`, `.edit` for status).
 
 | Method | Path | Summary |
 |---|---|---|
@@ -219,6 +271,8 @@ Generated from the OpenAPI document of the running API.
 
 ### Monthly finance
 
+Module: `finance`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/finance/suggest` | Suggest a month’s figures from system data |
@@ -231,12 +285,118 @@ Generated from the OpenAPI document of the running API.
 
 ### Dashboard
 
+Module: `dashboard`. Sections of `/dashboard/summary` the user cannot see (module not enabled or no view permission) are `null` and their alerts are left out. `GET /dashboard/inventory` needs `inventory.view`.
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/dashboard/summary` | Overview page data |
 | GET | `/dashboard/inventory` | Inventory analytics |
 
+### Authentication
+
+Public unless marked. Responses never reveal whether an email address has an account.
+
+| Method | Path | Summary |
+|---|---|---|
+| POST | `/auth/login` | Sign in to the company portal; sets the refresh cookie |
+| POST | `/auth/platform/login` | Sign in to the Super Admin portal |
+| POST | `/auth/refresh` | New access token from the refresh cookie (needs `X-NeuraOps-CSRF: 1`); rotates the cookie, and reuse of a rotated token revokes the session |
+| POST | `/auth/logout` | Revoke this browser's session (needs `X-NeuraOps-CSRF: 1`) |
+| GET | `/auth/me` | Signed in: user, scope, company profile, role, effective permissions and module statuses |
+| POST | `/auth/password/change` | Signed in: change password; signs out every other session |
+| POST | `/auth/password/forgot` | Email a reset link (always 202 with the same message) |
+| GET | `/auth/password/reset/:token` | Check a reset link |
+| POST | `/auth/password/reset` | Set a new password with a reset link (single use, 1 hour) |
+| GET | `/auth/email/verify/:token` | Check a confirmation link (`needsPassword` for new Super Admins) |
+| POST | `/auth/email/verify` | Confirm an email address (and set the password of a new Super Admin) |
+| POST | `/auth/email/resend` | Send a new confirmation link (always 202) |
+| GET | `/auth/invitations/:token` | Open an invitation: company, email, role, expiry, whether terms must be accepted |
+| POST | `/auth/invitations/accept` | Accept: create the account and sign in when the company allows it |
+
+### Company administration
+
+The company is always the signed-in user's. Available while the company is onboarding.
+
+| Method | Path | Permission | Summary |
+|---|---|---|---|
+| GET | `/company` | `settings.view` | Company profile and settings |
+| PUT | `/company` | `settings.edit` | Update profile, GST, invoice numbering, logo, preferences |
+| GET | `/company/onboarding` | `settings.view` | Onboarding checklist |
+| POST | `/company/onboarding/complete` | `settings.edit` | Submit onboarding (profile complete, at least one module requested) |
+| GET | `/company/modules` | `settings.modules` | Catalogue with this company's status, dependencies and blockers |
+| GET | `/company/module-requests` | `settings.modules` | Request history (without the platform's internal notes) |
+| POST | `/company/module-requests` | `settings.modules` | Request modules `{ moduleKeys, reason? }`; dependencies must be approved, pending or requested together |
+| POST | `/company/module-requests/:id/cancel` | `settings.modules` | Cancel a pending request |
+| GET | `/company/permissions` | `employees.view` | Permission catalogue grouped by module |
+| GET | `/company/roles` | `employees.view` | Roles with permissions and member counts |
+| POST | `/company/roles` | `employees.roles` | Create a custom role (only with permissions you hold) |
+| PUT | `/company/roles/:id` | `employees.roles` | Change a role (the Company Admin role is locked) |
+| DELETE | `/company/roles/:id` | `employees.roles` | Delete an unused custom role |
+| GET | `/company/employees` | `employees.view` | Employees |
+| PATCH | `/company/employees/:id` | `employees.edit` | Edit name, phone, job title, role (not your own role; never demote the last Company Admin) |
+| POST | `/company/employees/:id/deactivate` | `employees.deactivate` | Deactivate and sign out everywhere |
+| POST | `/company/employees/:id/activate` | `employees.deactivate` | Reactivate |
+| GET | `/company/invitations` | `employees.view` | Invitations with state and email delivery status |
+| POST | `/company/invitations` | `employees.invite` | Invite `{ email, name, roleId, jobTitle? }` |
+| POST | `/company/invitations/:id/resend` | `employees.invite` | New link and expiry; the old link stops working |
+| POST | `/company/invitations/:id/revoke` | `employees.invite` | Revoke a pending invitation |
+| GET | `/company/audit-logs` | `settings.audit` | This company's audit log (paginated) |
+
+### Platform (Super Admin)
+
+Paginated lists accept `page`, `pageSize` (≤ 100), `search`, `order` and answer `{ items, total, page, pageSize }`.
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/platform/dashboard` | Platform metrics and monthly series |
+| GET | `/platform/companies` | Companies (`status`, `sort` = `createdAt` / `name` / `status`) |
+| POST | `/platform/companies` | Create a company (INVITED) and invite its Company Admin |
+| GET | `/platform/companies/:id` | Company details (no operational data) |
+| PUT | `/platform/companies/:id` | Edit the company profile |
+| POST | `/platform/companies/:id/status` | `activate`, `suspend`, `reactivate`, `archive`, `unarchive` (`reason` required to suspend or archive) |
+| GET | `/platform/companies/:id/employees` | Who works there: names, roles, status |
+| GET | `/platform/companies/:id/invitations` | Invitations of the company |
+| POST | `/platform/companies/:id/invitations` | Invite another Company Admin |
+| GET | `/platform/companies/:id/modules` | Every module and the company's entitlement |
+| POST | `/platform/companies/:id/modules/:key` | `grant`, `suspend`, `restore`, `revoke` a module (`reason` required to suspend or revoke) |
+| GET | `/platform/companies/:id/module-history` | Entitlement history (append-only) |
+| GET | `/platform/modules` | Module catalogue with usage counts |
+| PATCH | `/platform/modules/:key` | Switch a module off for everyone, hide it, or change its description |
+| GET | `/platform/module-requests` | Requests (`status`, `companyId`, `moduleKey`) |
+| POST | `/platform/module-requests/decide` | Approve or reject `{ requestIds, decision, decisionNote?, internalNote? }` (bulk) |
+| GET | `/platform/invitations` | All invitations (`state`, `kind`) |
+| POST | `/platform/invitations/:id/resend` | Resend an invitation |
+| POST | `/platform/invitations/:id/revoke` | Revoke an invitation |
+| GET | `/platform/admins` | Super Admin accounts |
+| POST | `/platform/admins` | Add a Super Admin (emailed a link to confirm and set a password) |
+| POST | `/platform/admins/:id/suspend` | Suspend a Super Admin (not yourself, not the last one) |
+| POST | `/platform/admins/:id/activate` | Reactivate a Super Admin |
+| GET | `/platform/emails` | Email outbox with delivery status |
+| POST | `/platform/emails/:id/retry` | Retry a failed notification (emails with one-time links are re-issued instead) |
+| GET | `/platform/audit-logs` | Platform audit log (`companyId`, `actorId`, `action`) |
+
+### Webhooks
+
+| Method | Path | Summary |
+|---|---|---|
+| POST | `/webhooks/resend` | Resend delivery events, verified with `RESEND_WEBHOOK_SECRET` (Svix signature), applied once per event id. Not in Swagger. |
+
 ## Examples
+
+Sign in (company user), then send the token with every request:
+
+```http
+POST /api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "priya@acme-plastics.example", "password": "…", "rememberMe": false }
+```
+
+```json
+{ "accessToken": "eyJhbGciOiJIUzI1NiIs…", "expiresIn": 900, "scope": "company", "home": "/dashboard" }
+```
+
+The examples below omit it, but each one needs `Authorization: Bearer <accessToken>`, and the module and permission listed for its section.
 
 Create an order (order number, GST, totals, receivable and financial status are calculated; the credit period defaults to the customer's terms):
 

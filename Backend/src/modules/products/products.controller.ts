@@ -1,11 +1,13 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
 import { ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { CrudController } from '../masters/crud-controller.factory';
 import { ProductCostPreviewDto, ProductDto } from './product.dto';
 import { ProductsService } from './products.service';
 
 @ApiTags('Products')
+@ModuleAccess('products')
 @Controller('product')
 export class ProductsController extends CrudController({
   dto: ProductDto,
@@ -23,6 +25,7 @@ export class ProductsController extends CrudController({
   }
 
   @Post('cost-preview')
+  @RequirePermission('products.view')
   @HttpCode(HttpStatus.OK)
   @ApiOp('Preview product costs', 'Calculates costs for an unsaved product form. Nothing is stored.')
   @ApiOkResponse({

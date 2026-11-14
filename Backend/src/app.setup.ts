@@ -2,7 +2,9 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { runWithContext } from './common/context/request-context';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ERROR_SCHEMA } from './common/swagger';
 import { createValidationPipe } from './common/validation/validation.pipe';
@@ -14,11 +16,24 @@ export const API_PREFIX = 'api/v1';
 export function configureApp(app: NestExpressApplication): INestApplication {
   const config = app.get<ConfigService<AppConfig, true>>(ConfigService);
 
+  // Every request runs in its own context; the access guard fills in the trusted user and company.
+  app.use(
+    (req: { ip?: string; headers: Record<string, string | string[] | undefined> }, _res: unknown, next: () => void) => {
+      const ua = req.headers['user-agent'];
+      runWithContext({ ip: req.ip, userAgent: typeof ua === 'string' ? ua : undefined }, next);
+    },
+  );
   app.useBodyParser('json', { limit: '1mb' });
+  app.use(cookieParser());
   app.setGlobalPrefix(API_PREFIX);
   // The API is called cross-origin by the frontend, so resources must be readable cross-origin.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.enableCors({ origin: config.get('corsOrigins', { infer: true }) });
+  // Credentials (the refresh cookie) are only accepted from the configured frontend origins.
+  app.enableCors({
+    origin: config.get('corsOrigins', { infer: true }),
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-NeuraOps-CSRF'],
+  });
   app.set('trust proxy', 1);
   app.useGlobalPipes(createValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter(config.get('isProduction', { infer: true })));
@@ -29,9 +44,17 @@ export function configureApp(app: NestExpressApplication): INestApplication {
       .setTitle('NeuraOps ERP API')
       .setDescription(
         'Plastics injection-moulding ERP: master data, production & OEE, stock, orders, ledgers, invoices, monthly finance. ' +
-          'All errors are returned as `{ message, fields? }`. The API has no authentication (unchanged from the previous backend).',
+          'Multi-tenant: every company sees only its own data. All errors are returned as `{ message, fields?, code? }`.\n\n' +
+          '**Authentication.** Sign in with `POST /auth/login` (company users) or `POST /auth/platform/login` (Super Admins). ' +
+          'Send the returned `accessToken` as `Authorization: Bearer …` (valid 15 minutes); `POST /auth/refresh` (refresh cookie + ' +
+          '`X-NeuraOps-CSRF: 1`) issues a new one.\n\n' +
+          '**Authorization.** ERP routes need: an ACTIVE company, the route’s module active and APPROVED for the company (with its ' +
+          'dependencies), and the user’s role holding the permission (`module.action`, e.g. `sales.create`). Each route documents it. ' +
+          '401 codes: UNAUTHENTICATED, TOKEN_EXPIRED, SESSION_REVOKED. 403 codes: MODULE_NOT_ENABLED, PERMISSION_DENIED, ' +
+          'COMPANY_SUSPENDED, ACCOUNT_DEACTIVATED, PLATFORM_ONLY.',
       )
-      .setVersion('2.0.0')
+      .setVersion('3.0.0')
+      .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' })
       .addServer(`/`)
       .build();
     const document = SwaggerModule.createDocument(app, doc);
