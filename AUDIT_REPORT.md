@@ -4,6 +4,8 @@
 
 This audit read the backend, database schema and the frontend screens that call the changed endpoints. It checked every calculation on the money and stock paths against the code and against how an injection-moulding plant actually works. Defects were fixed in place, and each fix is pinned by a test that fails on the old code.
 
+> **Update (second pass, 2026-11-18).** The audit continued: Super Admin and Company Admin workflows, every Intelligence report, the full frontend, infrastructure, and Phase 1 of the roadmap (stock movement ledger). Twelve more defects were fixed (R15–R26); tests are now 117 unit and 186 e2e. Start with [docs/REAL_WORLD_APPLICATION_AUDIT.md](docs/REAL_WORLD_APPLICATION_AUDIT.md). The open decisions in section 4 are analysed in [docs/BUSINESS_RULE_DECISIONS.md](docs/BUSINESS_RULE_DECISIONS.md), and every fix is logged with its evidence in [docs/REMEDIATION_LOG.md](docs/REMEDIATION_LOG.md). **Correction:** the first summary said frontend lint was clean, but only the changed files had been linted. Four pre-existing errors existed and are now fixed. Infrastructure items in the Gaps table (Dockerfile, CI, backups, readiness check) are done; see [docs/PRODUCTION_READINESS_CHECKLIST.md](docs/PRODUCTION_READINESS_CHECKLIST.md).
+
 ## Summary
 
 | | Before | After |

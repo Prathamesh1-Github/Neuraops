@@ -100,6 +100,7 @@ Someone can use a module only when **the company is active**, **the module is ac
 | **Payment / credit note** | Recorded on the order and the sales ledger together; invoices are marked paid when the order is settled. A *Refunded* credit note is limited to the money received. |
 | **Invoice status** | Follows the money: Paid only when the order is settled. A delivered tax invoice can't be set to Cancelled; use a credit note. |
 | **Product cost** | Material, component, labour, machine and overhead cost per unit. A material price change re-costs every product built from it, at every level of the BOM. |
+| **Stock count** | On an item's stock card (Inventory › click the item): the counted quantity becomes the balance and the difference is recorded with your reason. Every receipt, issue, delivery and adjustment is on the stock card; Inventory warns if any balance doesn't match its movements. |
 | **Monthly finance** | COGS, gross/net profit, break-even and inventory turnover are calculated. "Fill from system data" pre-fills revenue, volumes, material cost, inventory and cash flow. |
 | **Module request** | The NeuraOps team is emailed; approval enables the module (and activates a newly onboarded company). |
 | **Invitation** | Saved first, then emailed through Resend; the email status is shown, and it can be resent if delivery fails. |
@@ -117,7 +118,13 @@ Every ERP form saves a draft in the browser as you type. Leave, refresh or close
 | Document | What's in it |
 |---|---|
 | [AUDIT_REPORT.md](AUDIT_REPORT.md) | Production-readiness audit: defects found and fixed, areas verified, missing modules. |
+| [docs/REAL_WORLD_APPLICATION_AUDIT.md](docs/REAL_WORLD_APPLICATION_AUDIT.md) | Second audit pass: where the app stands for daily plant use, and an index of the documents below. |
 | [docs/BUSINESS_RULE_DECISIONS.md](docs/BUSINESS_RULE_DECISIONS.md) | Accounting, stock and production rules awaiting the owner's decision, with options and recommendations. |
+| [docs/MODULE_COMPLETENESS_MATRIX.md](docs/MODULE_COMPLETENESS_MATRIX.md) | 35 ERP capabilities rated, missing links, phased roadmap. |
+| [docs/REMEDIATION_LOG.md](docs/REMEDIATION_LOG.md) | Every defect fixed: original behaviour, cause, fix, impact, evidence. |
+| [docs/PRODUCTION_READINESS_CHECKLIST.md](docs/PRODUCTION_READINESS_CHECKLIST.md) | Go-live checklist, release, rollback and recovery steps. |
+| [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | What NeuraOps doesn't do yet, and workarounds. |
+| [docs/](docs/) | Also: security, data accuracy, frontend routes, user personas, workflow tests. |
 | [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md) | Reports, KPI definitions and data audit behind them. |
 | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | Every endpoint, with examples. Live Swagger UI at `/api/docs` outside production. |
 | [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md) | How companies are isolated (application filter, row-level security, composite keys, triggers). |

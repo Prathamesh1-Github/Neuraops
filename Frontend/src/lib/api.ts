@@ -93,7 +93,10 @@ export function errorMessage(err: unknown, fallback = 'Something went wrong. Ple
     const e = err as AxiosError<ApiErrorBody>;
     if (!e.response) return 'Cannot reach the server. Check that the backend is running and try again.';
     if (e.response.status === 429) return 'Too many attempts. Wait a minute and try again.';
-    return e.response.data?.message || e.response.data?.error || fallback;
+    const message = e.response.data?.message || e.response.data?.error || fallback;
+    // Server errors carry a request id: show its start so support can find the log line.
+    const ref = (e.response.data as { requestId?: string } | undefined)?.requestId;
+    return e.response.status >= 500 && ref ? `${message} (reference ${ref.slice(0, 8)})` : message;
   }
   if (err instanceof Error) return err.message;
   return fallback;
