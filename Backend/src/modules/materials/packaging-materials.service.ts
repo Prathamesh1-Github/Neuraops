@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
+import { lockPackagingMaterials } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
-import { MasterCrudService } from '../masters/master-crud.service';
+import { AuditService } from '../audit/audit.service';
+import { auditStockEdit, MasterCrudService } from '../masters/master-crud.service';
 import type { PackagingMaterialDto } from './material.dto';
 import { packagingToDraft, serializePackaging, validatePackaging, type PackagingRow } from './material.rules';
 
@@ -12,8 +14,34 @@ const INCLUDE = { productsUsedFor: { orderBy: { position: 'asc' }, include: { pr
 export class PackagingMaterialsService extends MasterCrudService<PackagingRow, PackagingMaterialDto> {
   protected readonly names = { label: 'Packaging material', listKey: 'materials', itemKey: 'material' };
 
-  constructor(prisma: PrismaService) {
+  constructor(
+    prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {
     super(prisma);
+  }
+
+  protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
+    await lockPackagingMaterials(tx, [id]);
+  }
+
+  protected override async afterUpdate(tx: Tx, before: PackagingRow, id: string): Promise<void> {
+    const after = await tx.packagingMaterial.findUniqueOrThrow({ where: { id } });
+    await auditStockEdit(
+      this.audit,
+      tx,
+      { type: 'PackagingMaterial', id, code: after.rawMaterialCode, name: after.rawMaterialName },
+      before.currentStockLevel,
+      after.currentStockLevel,
+    );
+  }
+
+  /** Same rule as raw materials: receipt history must keep pointing at a real material. */
+  protected override async beforeDelete(m: PackagingRow): Promise<void> {
+    await MasterCrudService.blockIf(
+      this.prisma.stockIntake.count({ where: { materialType: 'PACKAGING', rawMaterialId: m.rawMaterialCode } }),
+      `${m.rawMaterialName} has stock intake records and cannot be deleted.`,
+    );
   }
 
   protected findAll(): Promise<PackagingRow[]> {

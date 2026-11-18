@@ -79,6 +79,14 @@ export class StockIntakeService {
       rawMaterialId: code,
       unitOfMeasurement: input.unitOfMeasurement || Uoms.toApi(material.purchaseUOM),
     });
+    // Stock is held in the material's unit and there are no conversion factors, so a receipt in another
+    // unit would be added as if it were the same (50 Boxes → +50 Kg). Refuse it instead.
+    if (grn.unitOfMeasurement !== material.purchaseUOM) {
+      throw new BadRequestError(
+        `${material.rawMaterialName} is stocked in ${Uoms.toApi(material.purchaseUOM)}; enter the quantity received in ${Uoms.toApi(material.purchaseUOM)} (received in ${Uoms.toApi(grn.unitOfMeasurement)})`,
+        { unitOfMeasurement: `Must be ${Uoms.toApi(material.purchaseUOM)}, the unit this material is stocked in` },
+      );
+    }
 
     if (packaging) await lockPackagingMaterials(tx, [material.id]);
     else await lockRawMaterialsByCode(tx, [code]);

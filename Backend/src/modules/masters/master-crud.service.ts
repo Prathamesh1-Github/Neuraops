@@ -1,6 +1,8 @@
 import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
 import { mergeDefined, type JsonObject } from '../../common/serialization/json';
+import { currentCompanyId } from '../../common/context/request-context';
 import type { PrismaService, Tx } from '../../database/prisma.service';
+import type { AuditService } from '../audit/audit.service';
 
 export interface CrudNames {
   /** Human label used in messages, e.g. "Machine". */
@@ -42,6 +44,16 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
   /** Runs after a successful write, inside the same transaction. */
   protected afterSave(_tx: Tx, _id: string): Promise<void> | void {}
 
+  /**
+   * Lock the row before an update reads it. Rows whose stock is moved by other operations (GRN,
+   * production, delivery) must override this: an update writes every field back, so without the
+   * lock a stock movement committed between the read and the write would be silently undone.
+   */
+  protected lockForUpdate(_tx: Tx, _id: string): Promise<void> | void {}
+
+  /** Runs after an update, inside the same transaction, with the row as it was before. */
+  protected afterUpdate(_tx: Tx, _before: Row, _id: string): Promise<void> | void {}
+
   /** Throw a BadRequestError to block deletion. */
   protected beforeDelete(_row: Row): Promise<void> | void {}
 
@@ -68,11 +80,13 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
 
   async update(id: string, input: Partial<Draft>): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
+      await this.lockForUpdate(tx, id);
       const existing = await this.findById(id, tx);
       if (!existing) throw new NotFoundError(`${this.names.label} not found`);
       const draft = await this.prepare(mergeDefined(this.toDraft(existing), input), existing, tx);
       await this.write(tx, id, draft);
       await this.afterSave(tx, id);
+      await this.afterUpdate(tx, existing, id);
     });
     const row = await this.require(id);
     return { message: `${this.names.label} updated`, [this.names.itemKey]: this.serialize(row, false) };
@@ -97,6 +111,30 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
   protected static async blockIf(count: Promise<number> | number, message: string): Promise<void> {
     if ((await count) > 0) throw new BadRequestError(message);
   }
+}
+
+/**
+ * Audit a stock level changed directly (not by a GRN, production or delivery) — e.g. a correction
+ * after a physical count through PUT. No-op when the level is unchanged or there is no auditor.
+ */
+export async function auditStockEdit(
+  audit: AuditService | undefined,
+  tx: Tx,
+  entity: { type: string; id: string; code: string; name: string },
+  from: number,
+  to: number,
+): Promise<void> {
+  if (!audit || Math.abs(from - to) < 1e-9) return;
+  await audit.record(
+    {
+      action: 'inventory.stock_adjusted',
+      entityType: entity.type,
+      entityId: entity.id,
+      companyId: currentCompanyId() ?? null,
+      metadata: { code: entity.code, name: entity.name, from, to, change: Math.round((to - from) * 10000) / 10000 },
+    },
+    tx,
+  );
 }
 
 /** Turn "a, b; c" into ["a","b","c"] — forms may send arrays or comma-separated text. */

@@ -1,21 +1,28 @@
-import { Injectable } from '@nestjs/common';
-import { MachineStatuses } from '../../common/enums';
+import { Injectable, Optional } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
+import { MachineStatuses, Shifts } from '../../common/enums';
 import { BadRequestError, NotFoundError, ValidationFailedError } from '../../common/errors/app-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
 import { mergeDefined } from '../../common/serialization/json';
-import { PrismaService, type Db } from '../../database/prisma.service';
-import type { Machine, Production } from '../../generated/prisma/client';
+import { advisoryLock } from '../../database/locks';
+import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
+import type { Machine, Prisma, Production } from '../../generated/prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { aggregateOee, groupBy } from './oee';
 import type { ProductionDto, ProductionQueryDto } from './production.dto';
 import { dateRange, productionToDraft, serializeProduction, validateProduction, windowDays } from './production.rules';
 
 /** Insertion order — the order MongoDB returned unsorted queries in. */
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+const MINUTES_PER_DAY = 1440;
 
 @Injectable()
 export class ProductionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   private async assertMachine(machineId: string | null | undefined, db: Db = this.prisma): Promise<Machine> {
     const code = (machineId || '').toUpperCase();
@@ -43,12 +50,50 @@ export class ProductionService {
     return { productions: rows.map((r) => serializeProduction(r, r.product)) };
   }
 
+  /**
+   * One machine can't be booked twice for the same shift and product, nor for more than 24 hours of
+   * planned time in a day — either would double-count units, downtime and OEE. Serialised per
+   * machine-day so two concurrent saves can't both pass the check.
+   */
+  private async assertNoOverlap(
+    tx: Tx,
+    m: Machine,
+    data: Prisma.ProductionUncheckedCreateInput,
+    selfId?: string,
+  ): Promise<void> {
+    const day = startOfDay(data.productionDate);
+    await advisoryLock(tx, `production:${m.machineId}:${dayKey(day)}`);
+    const sameDay = await tx.production.findMany({
+      where: {
+        machineId: m.machineId,
+        productionDate: { gte: day, lt: addDays(day, 1) },
+        ...(selfId ? { id: { not: selfId } } : {}),
+      },
+      select: { shift: true, productId: true, plannedProductionTime: true },
+    });
+    const shift = data.shift ?? 'GENERAL';
+    if (sameDay.some((e) => e.shift === shift && (e.productId ?? null) === (data.productId ?? null))) {
+      throw new BadRequestError(
+        `${m.machineName} already has a ${Shifts.toApi(shift)} shift entry for this product on ${dayKey(day)}. Edit that entry instead.`,
+      );
+    }
+    const planned = sameDay.reduce((s, e) => s + e.plannedProductionTime, 0) + Number(data.plannedProductionTime);
+    if (planned > MINUTES_PER_DAY) {
+      throw new BadRequestError(
+        `${m.machineName} would have ${planned} minutes of planned production on ${dayKey(day)}; a day has ${MINUTES_PER_DAY}.`,
+      );
+    }
+  }
+
   /** POST /production — one entry. */
   async create(body: ProductionDto): Promise<JsonObject> {
     await this.assertMachine(body.machineId);
     const data = validateProduction(mergeDefined({}, body));
     await this.assertProduct(data.productId);
-    const row = await this.prisma.production.create({ data });
+    const row = await this.prisma.transaction(async (tx) => {
+      await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data);
+      return tx.production.create({ data });
+    });
     return { message: 'Production entry saved', productionData: serializeProduction(row) };
   }
 
@@ -57,19 +102,23 @@ export class ProductionService {
     const list = Array.isArray(entries) ? entries : [];
     if (!list.length) throw new BadRequestError('Enter data for at least one machine');
     const saved = await this.prisma.transaction(async (tx) => {
-      const rows: Production[] = [];
+      // Validate every line first, so field errors are reported before any overlap check.
+      const valid: Array<{ m: Machine; data: Prisma.ProductionUncheckedCreateInput }> = [];
       for (const e of list) {
         const m = await this.assertMachine(e.machineId, tx);
-        let data;
         try {
-          data = validateProduction(mergeDefined({}, e));
+          valid.push({ m, data: validateProduction(mergeDefined({}, e)) });
         } catch (err) {
           if (err instanceof ValidationFailedError) {
             throw new BadRequestError(`${m.machineName}: ${(err.getResponse() as { message: string }).message}`);
           }
           throw err;
         }
+      }
+      const rows: Production[] = [];
+      for (const { m, data } of valid) {
         await this.assertProduct(data.productId, tx);
+        await this.assertNoOverlap(tx, m, data); // also sees lines saved earlier in this batch
         rows.push(await tx.production.create({ data }));
       }
       return rows;
@@ -86,13 +135,34 @@ export class ProductionService {
     if (body.machineId) await this.assertMachine(body.machineId);
     const data = validateProduction(mergeDefined(productionToDraft(existing), body));
     await this.assertProduct(data.productId);
-    const row = await this.prisma.production.update({ where: { id }, data });
+    const row = await this.prisma.transaction(async (tx) => {
+      await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data, id);
+      return tx.production.update({ where: { id }, data });
+    });
     return { message: 'Production entry updated', productionData: serializeProduction(row) };
   }
 
   async remove(id: string): Promise<JsonObject> {
-    const { count } = await this.prisma.production.deleteMany({ where: { id } });
-    if (!count) throw new NotFoundError('Production entry not found');
+    await this.prisma.transaction(async (tx) => {
+      const entry = await tx.production.findUnique({ where: { id } });
+      if (!entry) throw new NotFoundError('Production entry not found');
+      await tx.production.delete({ where: { id } });
+      await this.audit?.record(
+        {
+          action: 'production.machine_entry_deleted',
+          entityType: 'Production',
+          entityId: id,
+          companyId: currentCompanyId() ?? null,
+          metadata: {
+            machineId: entry.machineId,
+            productionDate: entry.productionDate,
+            shift: Shifts.toApi(entry.shift),
+            totalUnitsProduced: entry.totalUnitsProduced,
+          },
+        },
+        tx,
+      );
+    });
     return { message: 'Production entry deleted' };
   }
 

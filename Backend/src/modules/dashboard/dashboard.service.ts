@@ -6,6 +6,7 @@ import { round2 } from '../../common/utils/math';
 import { PrismaService } from '../../database/prisma.service';
 import { ledgerFromRow, ledgerTotals, SALES_LEDGER_INCLUDE } from '../orders/order.model';
 import { purchaseLedgerTotals } from '../ledgers/purchase-ledger.rules';
+import { oldestOverdue, overdueAmount, RECEIVABLE_INCLUDE, receivableOf } from '../ledgers/receivables';
 import { aggregateOee, groupBy } from '../production/oee';
 
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -78,8 +79,9 @@ export class DashboardService {
     const orderingCost = Number(q.orderingCost) || INVENTORY_DEFAULTS.orderingCost;
     const setupCost = Number(q.setupCost) || INVENTORY_DEFAULTS.setupCost;
     const holdingRate = Number(q.holdingRate) || INVENTORY_DEFAULTS.holdingRate;
-    const days = Number(q.days) || INVENTORY_DEFAULTS.windowDays;
-    const since = addDays(startOfDay(), -days);
+    const days = Math.min(Math.max(Math.floor(Number(q.days)) || INVENTORY_DEFAULTS.windowDays, 1), 365);
+    // `days` calendar days including today, so usage ÷ days is a true daily average.
+    const since = addDays(startOfDay(), -(days - 1));
 
     const [raws, packaging, products, productions, invoices] = await Promise.all([
       this.prisma.rawMaterial.findMany({ orderBy: NATURAL }),
@@ -200,10 +202,16 @@ export class DashboardService {
           orderBy: NATURAL,
         }),
         this.prisma.invoice.findMany({
-          where: { issueDate: { gte: new Date(today.getFullYear(), today.getMonth(), 1) } },
+          where: {
+            issueDate: { gte: new Date(today.getFullYear(), today.getMonth(), 1) },
+            status: { not: 'CANCELLED' },
+          },
           orderBy: NATURAL,
         }),
-        this.prisma.salesLedger.findMany({ include: { ...SALES_LEDGER_INCLUDE, customer: true }, orderBy: NATURAL }),
+        this.prisma.salesLedger.findMany({
+          include: { ...SALES_LEDGER_INCLUDE, ...RECEIVABLE_INCLUDE, customer: true },
+          orderBy: NATURAL,
+        }),
         this.prisma.purchaseLedger.findMany({
           include: { paidPayments: { orderBy: { position: 'asc' } } },
           orderBy: NATURAL,
@@ -239,8 +247,12 @@ export class DashboardService {
     });
 
     const [fin, finPrev] = finances;
-    const s = sales.map((l) => ({ row: l, ...ledgerTotals(ledgerFromRow(l)) }));
-    const receivable = round2(s.reduce((t, l) => t + Math.max(l.balance, 0), 0));
+    // Receivable = invoiced and unpaid; goods not yet delivered are not owed (see ledgers/receivables.ts).
+    const s = sales.map((l) => ({
+      row: l,
+      ...receivableOf(ledgerTotals(ledgerFromRow(l)).balance, l.order, l.invoices, l.dueDate),
+    }));
+    const receivable = round2(s.reduce((t, l) => t + l.outstanding, 0));
     const payable = round2(
       purchases.reduce((t, l) => t + Math.max(purchaseLedgerTotals(l.totalAmount, l.paidPayments).balance, 0), 0),
     );
@@ -271,12 +283,16 @@ export class DashboardService {
         link: `/orders/${o.id}`,
       });
     }
-    for (const l of s.filter((x) => x.balance > 0.5 && x.row.dueDate < today)) {
+    // Only invoiced amounts past their invoice due date — a late delivery is a delivery alert, not a payment one.
+    for (const l of s) {
+      const overdue = overdueAmount(l, today);
+      const since = oldestOverdue(l, today);
+      if (overdue <= 0.5 || !since) continue;
       alerts.push({
         type: 'payment',
         severity: 'medium',
         title: `Payment overdue from ${l.row.customer?.customerName || 'customer'}`,
-        detail: `₹${n(l.balance)} was due ${new Date(l.row.dueDate).toLocaleDateString('en-IN')}`,
+        detail: `₹${n(overdue)} was due ${since.toLocaleDateString('en-IN')}`,
         link: '/ledgermanagement',
       });
     }

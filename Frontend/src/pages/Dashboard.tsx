@@ -391,7 +391,7 @@ function SalesTab({ s, orders, byCustomer }: { s: Filled; orders: Order[]; byCus
         <KpiTile label="Invoiced this month" value={inrCompact(s.sales.monthRevenue)} footer="Ex-GST" to="/invoices" />
         <KpiTile label="Open orders" value={num(s.sales.openOrders)} footer={`${inrCompact(s.sales.openOrderValue)} still to deliver`} to="/in-progressorders" />
         <KpiTile label="Late deliveries" value={num(s.sales.delayedOrders)} footer="Past the promised date" to="/orderupdate" />
-        <KpiTile label="Receivable" value={inrCompact(s.sales.receivable)} footer="Customer balances" to="/ledgermanagement" />
+        <KpiTile label="Receivable" value={inrCompact(s.sales.receivable)} footer="Invoiced, not yet paid" to="/ledgermanagement" />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Next deliveries" actions={<Link to="/orderupdate" className="text-xs text-primary hover:underline">Record deliveries</Link>} bodyClassName="p-0">

@@ -41,6 +41,8 @@ Design: [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md). API reference: [API_DOCU
 
 Reports & Manufacturing Intelligence (data audit, report catalogue, KPI definitions, roadmap): [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md).
 
+Production-readiness audit (defects fixed, verified areas, open decisions, missing modules): [AUDIT_REPORT.md](AUDIT_REPORT.md).
+
 ## Who can do what
 
 | | Signs in at | Can |

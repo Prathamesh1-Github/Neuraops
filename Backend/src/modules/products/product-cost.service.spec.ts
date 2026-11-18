@@ -8,8 +8,11 @@ function fakeDb(data: {
   products?: Array<{ id: string; totalProductionCost: number }>;
   machines?: string[];
   jobs?: Array<{ id: string; expectedTimePerUnit: number }>;
+  /** BOM component lines: product → component. */
+  edges?: Array<{ productId: string; componentProductId: string }>;
 }): Db {
   return {
+    productComponent: { findMany: async () => data.edges ?? [] },
     rawMaterial: {
       findMany: async ({ where }: { where: { rawMaterialCode: { in: string[] } } }) =>
         (data.raws ?? []).filter((r) => where.rawMaterialCode.in.includes(r.rawMaterialCode)),
@@ -95,5 +98,32 @@ describe('ProductCostService.compute', () => {
     );
     expect(costs.rawMaterials).toEqual([]);
     expect(costs.totalProductionCost).toBe(0);
+  });
+});
+
+describe('ProductCostService.compute — component loops', () => {
+  const service = new ProductCostService();
+  // pack is made from bottle, bottle is made from preform.
+  const db = fakeDb({
+    products: [
+      { id: 'preform', totalProductionCost: 1 },
+      { id: 'bottle', totalProductionCost: 2 },
+      { id: 'pack', totalProductionCost: 30 },
+    ],
+    edges: [
+      { productId: 'bottle', componentProductId: 'preform' },
+      { productId: 'pack', componentProductId: 'bottle' },
+    ],
+  });
+
+  it('rejects an indirect loop (preform cannot be made from the pack built from it)', async () => {
+    await expect(service.compute({ components: [{ productId: 'pack', quantity: 1 }] }, 'preform', db)).rejects.toThrow(
+      'is already made from this product',
+    );
+  });
+
+  it('allows the same component tree without a loop', async () => {
+    const costs = await service.compute({ components: [{ productId: 'bottle', quantity: 12 }] }, 'pack', db);
+    expect(costs.totalMaterialCost).toBe(24);
   });
 });

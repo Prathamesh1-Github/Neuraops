@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
+import { lockRawMaterials } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { RawMaterial } from '../../generated/prisma/client';
-import { MasterCrudService } from '../masters/master-crud.service';
+import { AuditService } from '../audit/audit.service';
+import { auditStockEdit, MasterCrudService } from '../masters/master-crud.service';
 import { ProductCostService } from '../products/product-cost.service';
 import type { MaterialDto } from './material.dto';
 import { materialToDraft, serializeRawMaterial, validateRawMaterial } from './material.rules';
@@ -15,8 +17,24 @@ export class RawMaterialsService extends MasterCrudService<RawMaterial, Material
   constructor(
     prisma: PrismaService,
     private readonly costs: ProductCostService,
+    @Optional() private readonly audit?: AuditService,
   ) {
     super(prisma);
+  }
+
+  protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
+    await lockRawMaterials(tx, [id]);
+  }
+
+  protected override async afterUpdate(tx: Tx, before: RawMaterial, id: string): Promise<void> {
+    const after = await tx.rawMaterial.findUniqueOrThrow({ where: { id } });
+    await auditStockEdit(
+      this.audit,
+      tx,
+      { type: 'RawMaterial', id, code: after.rawMaterialCode, name: after.rawMaterialName },
+      before.currentStockLevel,
+      after.currentStockLevel,
+    );
   }
 
   protected findAll(): Promise<RawMaterial[]> {
@@ -54,7 +72,7 @@ export class RawMaterialsService extends MasterCrudService<RawMaterial, Material
       `${rm.rawMaterialName} is used in a product's bill of materials. Remove it there first.`,
     );
     await MasterCrudService.blockIf(
-      this.prisma.stockIntake.count({ where: { rawMaterialId: rm.rawMaterialCode } }),
+      this.prisma.stockIntake.count({ where: { materialType: 'RAW', rawMaterialId: rm.rawMaterialCode } }),
       `${rm.rawMaterialName} has stock intake records and cannot be deleted.`,
     );
   }

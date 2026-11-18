@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
+import { lockProducts } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
-import { MasterCrudService } from '../masters/master-crud.service';
+import { AuditService } from '../audit/audit.service';
+import { auditStockEdit, MasterCrudService } from '../masters/master-crud.service';
 import { ProductCostService } from './product-cost.service';
 import type { ProductCostPreviewDto, ProductDto } from './product.dto';
 import { productToDraft, validateProduct } from './product.rules';
@@ -15,8 +17,24 @@ export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
   constructor(
     prisma: PrismaService,
     private readonly costs: ProductCostService,
+    @Optional() private readonly audit?: AuditService,
   ) {
     super(prisma);
+  }
+
+  protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
+    await lockProducts(tx, [id]);
+  }
+
+  protected override async afterUpdate(tx: Tx, before: ProductRow, id: string): Promise<void> {
+    const after = await tx.product.findUniqueOrThrow({ where: { id } });
+    await auditStockEdit(
+      this.audit,
+      tx,
+      { type: 'Product', id, code: after.productId, name: after.productName },
+      before.currentStock,
+      after.currentStock,
+    );
   }
 
   protected findAll(): Promise<ProductRow[]> {

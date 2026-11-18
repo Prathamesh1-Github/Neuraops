@@ -1,13 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { CreditNoteReasons, CreditNoteStatuses, OrderStatuses, PaymentModes } from '../../common/enums';
 import { BadRequestError, NotFoundError, ValidationFailedError } from '../../common/errors/app-errors';
+import { currentCompanyId } from '../../common/context/request-context';
 import { assertObjectId } from '../../common/pipes/object-id.pipe';
-import { addDays } from '../../common/utils/dates';
+import { addDays, startOfDay } from '../../common/utils/dates';
 import { round2 } from '../../common/utils/math';
 import { newObjectId } from '../../common/utils/object-id';
 import { lockOrder, lockPackagingMaterials, lockProducts } from '../../database/locks';
 import { nextInvoiceNumber, nextNumber } from '../../database/numbering';
 import type { Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import type { CreateOrderDto, CreditNoteDto, PaymentDto } from './order.dto';
 import {
   applyOrderRules,
@@ -32,6 +34,9 @@ const blank = (v: unknown) => v === undefined || v === null || v === '';
  */
 @Injectable()
 export class OrderFinanceService {
+  /** Optional so scripts (seed) can construct the service without an audit trail. */
+  constructor(@Optional() private readonly audit?: AuditService) {}
+
   // ── persistence ──
 
   async loadOrder(tx: Tx, id: string): Promise<OrderDoc | null> {
@@ -255,6 +260,9 @@ export class OrderFinanceService {
       payments: [],
       creditNotes: [],
     };
+    // Checked on creation only, so older records are never blocked from being delivered.
+    if (startOfDay(order.deliveryDate) < startOfDay(order.orderDate))
+      throw new ValidationFailedError({ deliveryDate: 'Delivery date cannot be before the order date' });
     applyOrderRules(order); // validate before anything is written (legacy order.validate())
 
     const t = totalsOf(order);
@@ -331,14 +339,26 @@ export class OrderFinanceService {
     const amount = round2(note.amount);
     if (!(amount > 0)) throw new BadRequestError('Credit note amount must be greater than 0');
     if (!note.reason) throw new BadRequestError('Credit note reason is required');
-    const pending = totalsOf(order).pendingAmount;
-    if (amount > pending + 0.5)
-      throw new BadRequestError(`Credit note ₹${amount} is more than the pending amount ₹${pending}`);
     const index = order.creditNotes.length;
     const reason = CreditNoteReasons.fromApi(note.reason);
     const status = note.status ? CreditNoteStatuses.fromApi(note.status) : 'ADJUSTED';
     if (!reason) throw new ValidationFailedError({ [`creditNotes.${index}.reason`]: CreditNoteReasons.choiceMessage });
     if (!status) throw new ValidationFailedError({ [`creditNotes.${index}.status`]: CreditNoteStatuses.choiceMessage });
+    // A refunded credit note is money paid back: it reduces what was received, not what is owed,
+    // so it is limited by the payments not yet refunded (and works on a fully paid order).
+    // Any other credit note reduces what is owed and is limited by the pending amount.
+    const refunded = status === 'REFUNDED';
+    const t = totalsOf(order);
+    if (refunded) {
+      const alreadyRefunded = order.creditNotes
+        .filter((n) => n.status === 'REFUNDED')
+        .reduce((s, n) => s + n.amount, 0);
+      const refundable = round2(t.totalPaidAmount - alreadyRefunded);
+      if (amount > refundable + 0.5)
+        throw new BadRequestError(`Refund ₹${amount} is more than the ₹${refundable} received and not yet refunded`);
+    } else if (amount > t.pendingAmount + 0.5) {
+      throw new BadRequestError(`Credit note ₹${amount} is more than the pending amount ₹${t.pendingAmount}`);
+    }
     const date = note.date || new Date();
 
     order.creditNotes.push({
@@ -353,7 +373,9 @@ export class OrderFinanceService {
     });
     await this.saveOrder(tx, order);
     const ledger = await this.loadLedger(tx, order.salesLedgerId);
-    if (ledger) {
+    // Keep the ledger balance equal to the order's pending amount: the order leaves refunded notes out
+    // of its credits, so the ledger must not book them as an adjustment either.
+    if (ledger && !refunded) {
       ledger.adjustments.push({
         id: newObjectId(),
         amount,
@@ -365,6 +387,21 @@ export class OrderFinanceService {
       await this.saveLedger(tx, ledger);
     }
     await this.markInvoicesPaidIfSettled(tx, order);
+    await this.audit?.record(
+      {
+        action: 'order.credit_note_added',
+        entityType: 'Order',
+        entityId: order.id,
+        companyId: currentCompanyId() ?? null,
+        metadata: {
+          orderNumber: order.orderNumber,
+          amount,
+          reason: note.reason,
+          status: CreditNoteStatuses.toApi(status),
+        },
+      },
+      tx,
+    );
     return { order, ledger };
   }
 
@@ -378,7 +415,10 @@ export class OrderFinanceService {
     quantity: unknown,
     date: Date = new Date(),
   ): Promise<{ order: OrderDoc; invoice: InvoiceRow }> {
-    const qty = Math.floor(Number(quantity));
+    const qty = Number(quantity);
+    // Finished goods are counted in whole units; a fractional quantity used to be floored silently.
+    if (Number.isFinite(qty) && !Number.isInteger(qty))
+      throw new BadRequestError('Delivery quantity must be a whole number of units');
     const order = await this.requireOrder(tx, orderId);
     if (order.status !== 'IN_PROGRESS') {
       throw new BadRequestError(
@@ -504,6 +544,22 @@ export class OrderFinanceService {
       });
       await this.saveLedger(tx, ledger);
     }
+    await this.audit?.record(
+      {
+        action: 'order.cancelled',
+        entityType: 'Order',
+        entityId: order.id,
+        companyId: currentCompanyId() ?? null,
+        metadata: {
+          orderNumber: order.orderNumber,
+          status: OrderStatuses.toApi(order.status),
+          undeliveredUnits: undelivered,
+          credit,
+          notes: notes || null,
+        },
+      },
+      tx,
+    );
     return { order };
   }
 }

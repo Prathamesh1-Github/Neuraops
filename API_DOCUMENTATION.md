@@ -196,7 +196,7 @@ Module: `production`.
 | GET | `/production/summary` | Production summary |
 | GET | `/production/latest` | Entries from the most recent production day |
 | GET | `/production/machineaverage` | All-time aggregated OEE per machine |
-| POST | `/production/batch` | Save a shift for several machines |
+| POST | `/production/batch` | Save a shift for several machines (one entry per machine, day, shift and product; at most 1,440 planned minutes per machine per day) |
 | GET | `/production` | List production entries |
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry |
@@ -223,7 +223,7 @@ Module: `grn`.
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/rawmaterialstock` | List goods received notes |
-| POST | `/rawmaterialstock` | Record a goods received note |
+| POST | `/rawmaterialstock` | Record a goods received note (the unit must be the material's stock unit) |
 
 ### Orders
 
@@ -240,11 +240,11 @@ Module: `sales` (`PUT /orders/cancel/:id` needs `sales.cancel`; payments and cre
 | GET | `/orders/customer-insights` | Customer activity and top customers by order value |
 | GET | `/orders/sales-pipeline` | Order value by status (incl. GST) |
 | PUT | `/orders/bulk-deliver` | Apply deliveries, payments and credit notes to several orders |
-| PUT | `/orders/deliver/:id` | Deliver units against an order |
+| PUT | `/orders/deliver/:id` | Deliver units against an order (whole units only) |
 | PUT | `/orders/complete/:id` | Deliver everything that remains |
 | PUT | `/orders/cancel/:id` | Cancel the undelivered part of an order |
 | POST | `/orders/:id/payments` | Record a customer payment |
-| POST | `/orders/:id/credit-notes` | Add a credit note |
+| POST | `/orders/:id/credit-notes` | Add a credit note (a `Refunded` note is capped by the amount received and not posted to the ledger as an adjustment) |
 | GET | `/orders/customer/:id` | Orders of one customer |
 | GET | `/orders/:id` | One order with its sales ledger and invoices |
 | GET | `/orders` | All orders |
@@ -265,7 +265,7 @@ Module: `ledgers`; the `/financial/invoice…` routes belong to `invoicing` (`in
 
 | Method | Path | Summary |
 |---|---|---|
-| GET | `/financial/overview` | Financial dashboard |
+| GET | `/financial/overview` | Financial dashboard. `receivable` = invoiced and unpaid (aged by invoice due date); `customerAdvances` = received ahead of delivery; `unbilledOrderValue` = open orders not yet invoiced |
 | GET | `/financial/sales-ledger/active` | Receivables with an outstanding balance |
 | GET | `/financial/sales-ledger` | All receivables |
 | POST | `/financial/sales-ledger` | Not supported |
@@ -276,7 +276,7 @@ Module: `ledgers`; the `/financial/invoice…` routes belong to `invoicing` (`in
 | GET | `/financial/purchase-ledger/:id` | One payable (GRN populated) |
 | PUT | `/financial/purchase-ledger/:id` | Record a supplier payment |
 | GET | `/financial/invoice/order/:orderId` | Invoices of one order |
-| PUT | `/financial/invoice/:id/status` | Change an invoice status |
+| PUT | `/financial/invoice/:id/status` | Change an invoice status. `Paid` only when the order is settled, `Issued` only while money is pending; `Cancelled`/`Draft` are refused (reverse with a credit note) |
 | GET | `/financial/invoice` | All invoices |
 | POST | `/financial/invoice` | Not supported |
 | GET | `/financial/invoice/:id` | One invoice |

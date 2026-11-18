@@ -38,6 +38,9 @@ export function validateProduction(d: ProductionDto): Prisma.ProductionUnchecked
     reworkUnits: v.number('reworkUnits', 0, { min: 0 }),
   };
 
+  if (n(d.availableMachineTime) > 1440) {
+    v.invalidate('availableMachineTime', 'Available machine time cannot exceed 1,440 minutes (24 hours)');
+  }
   if (n(d.plannedProductionTime) > n(d.availableMachineTime)) {
     v.invalidate('plannedProductionTime', 'Planned time cannot exceed available machine time');
   }

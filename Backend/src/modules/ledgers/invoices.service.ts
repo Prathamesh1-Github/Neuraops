@@ -18,8 +18,11 @@ import {
   SALES_LEDGER_INCLUDE,
   serializeInvoice,
   serializeSalesLedger,
+  totalsOf,
 } from '../orders/order.model';
+import { AuditService } from '../audit/audit.service';
 import { PURCHASE_LEDGER_INCLUDE, purchaseLedgerTotals } from './purchase-ledger.rules';
+import { overdueAmount, RECEIVABLE_INCLUDE, receivableOf } from './receivables';
 
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const ORDER_FIELDS = [
@@ -51,7 +54,10 @@ function invoiceView(i: InvoiceView, salesLedger?: JsonObject | null): JsonObjec
 
 @Injectable()
 export class InvoicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(): Promise<JsonObject> {
     const rows = await this.prisma.invoice.findMany({
@@ -80,15 +86,61 @@ export class InvoicesService {
     return { success: true, invoices: rows.map((r) => invoiceView(r)) };
   }
 
+  /**
+   * Invoice status follows the money, so it cannot be set to something the ledger contradicts:
+   * - Paid only when the order is settled (it is also set automatically when the last payment lands);
+   * - Issued only while the order still has money outstanding (to undo a wrong "Paid");
+   * - Cancelled / Draft are refused: a tax invoice raised for a delivery is reversed with a credit note,
+   *   which also corrects the receivable — flipping the status alone would leave stock and ledger unchanged.
+   */
   async updateStatus(id: string, label: string | null | undefined): Promise<JsonObject> {
-    const existing = await this.prisma.invoice.findUnique({ where: { id }, select: { id: true } });
-    if (!existing) throw new NotFoundError('Invoice not found');
     const status = label ? InvoiceStatuses.fromApi(label) : undefined;
     if (!status) throw new BadRequestError(InvoiceStatuses.choiceMessage, { status: InvoiceStatuses.choiceMessage });
-    const row = await this.prisma.invoice.update({
-      where: { id },
-      data: { status },
-      include: { items: { orderBy: { position: 'asc' } } },
+    const row = await this.prisma.transaction(async (tx) => {
+      const existing = await tx.invoice.findUnique({
+        where: { id },
+        include: { order: { include: ORDER_INCLUDE } },
+      });
+      if (!existing) throw new NotFoundError('Invoice not found');
+      if (existing.status === status) {
+        return tx.invoice.findUniqueOrThrow({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
+      }
+      if (status === 'CANCELLED' || status === 'DRAFT') {
+        throw new BadRequestError(
+          `Invoice ${existing.invoiceNumber} was raised for a delivery and cannot be set to ${InvoiceStatuses.toApi(status)}. Add a credit note to the order to reverse it.`,
+        );
+      }
+      if (existing.status === 'CANCELLED') {
+        throw new BadRequestError(`Invoice ${existing.invoiceNumber} is cancelled and cannot be reopened.`);
+      }
+      const pending = totalsOf(orderFromRow(existing.order)).pendingAmount;
+      if (status === 'PAID' && pending > 0.5) {
+        throw new BadRequestError(
+          `₹${pending} is still pending on ${existing.order.orderNumber}. Record the payment on the order — its invoices are marked paid when it is settled.`,
+        );
+      }
+      if (status === 'ISSUED' && pending <= 0.5) {
+        throw new BadRequestError(`${existing.order.orderNumber} is fully settled, so its invoices stay Paid.`);
+      }
+      await this.audit.record(
+        {
+          action: 'invoice.status_changed',
+          entityType: 'Invoice',
+          entityId: id,
+          companyId: existing.companyId,
+          metadata: {
+            invoiceNumber: existing.invoiceNumber,
+            from: InvoiceStatuses.toApi(existing.status),
+            to: InvoiceStatuses.toApi(status),
+          },
+        },
+        tx,
+      );
+      return tx.invoice.update({
+        where: { id },
+        data: { status },
+        include: { items: { orderBy: { position: 'asc' } } },
+      });
     });
     return { success: true, invoice: serializeInvoice(row) };
   }
@@ -100,13 +152,20 @@ export class InvoicesService {
   /** GET /financial/overview — receivables/payables, aging, last 6 months, top debtors. */
   async overview(): Promise<JsonObject> {
     const [sales, purchases, invoices, orders] = await Promise.all([
-      this.prisma.salesLedger.findMany({ include: { ...SALES_LEDGER_INCLUDE, customer: true }, orderBy: NATURAL }),
+      this.prisma.salesLedger.findMany({
+        include: { ...SALES_LEDGER_INCLUDE, ...RECEIVABLE_INCLUDE, customer: true },
+        orderBy: NATURAL,
+      }),
       this.prisma.purchaseLedger.findMany({ include: PURCHASE_LEDGER_INCLUDE, orderBy: NATURAL }),
-      this.prisma.invoice.findMany({ orderBy: NATURAL }),
+      this.prisma.invoice.findMany({ where: { status: { not: 'CANCELLED' } }, orderBy: NATURAL }),
       this.prisma.order.findMany({ where: { status: { not: 'FULLY_CANCELLED' } }, orderBy: NATURAL }),
     ]);
     const today = startOfDay();
-    const s = sales.map((l) => ({ row: l, ...ledgerTotals(ledgerFromRow(l)) }));
+    // Receivable = invoiced and unpaid (see receivables.ts); the undelivered part of an order is not owed yet.
+    const s = sales.map((l) => {
+      const { balance } = ledgerTotals(ledgerFromRow(l));
+      return { row: l, balance, ...receivableOf(balance, l.order, l.invoices, l.dueDate) };
+    });
     const p = purchases.map((l) => ({ row: l, ...purchaseLedgerTotals(l.totalAmount, l.paidPayments) }));
 
     const ageBucket = (due: Date) => {
@@ -116,17 +175,15 @@ export class InvoicesService {
       if (days <= 60) return '31-60';
       return '60+';
     };
-    const aging = (list: Array<{ balance: number; row: { dueDate: Date } }>) =>
-      list
-        .filter((l) => l.balance > 0.5)
-        .reduce<Record<string, number>>(
-          (a, l) => {
-            const b = ageBucket(l.row.dueDate);
-            a[b] = round2((a[b] || 0) + l.balance);
-            return a;
-          },
-          { current: 0, '1-30': 0, '31-60': 0, '60+': 0 },
-        );
+    const buckets = () => ({ current: 0, '1-30': 0, '31-60': 0, '60+': 0 }) as Record<string, number>;
+    const aging = (parts: Array<{ amount: number; dueDate: Date }>) =>
+      parts
+        .filter((x) => x.amount > 0.5)
+        .reduce((a, x) => {
+          const b = ageBucket(x.dueDate);
+          a[b] = round2((a[b] || 0) + x.amount);
+          return a;
+        }, buckets());
 
     // Monthly invoiced revenue (ex-GST), receipts and supplier payments for the last 6 months.
     const months = Array.from({ length: 6 }, (_, k) => {
@@ -148,16 +205,21 @@ export class InvoicesService {
       purchased: round2(purchases.filter((l) => inRange(l.purchaseDate, m)).reduce((t, l) => t + l.totalAmount, 0)),
     }));
 
-    const receivable = round2(s.reduce((t, l) => t + Math.max(l.balance, 0), 0));
+    const receivable = round2(s.reduce((t, l) => t + l.outstanding, 0));
     const payable = round2(p.reduce((t, l) => t + Math.max(l.balance, 0), 0));
-    const overdue = (list: Array<{ balance: number; row: { dueDate: Date } }>) =>
-      round2(list.filter((l) => l.balance > 0.5 && l.row.dueDate < today).reduce((t, l) => t + l.balance, 0));
+    const overduePayable = round2(
+      p.filter((l) => l.balance > 0.5 && l.row.dueDate < today).reduce((t, l) => t + l.balance, 0),
+    );
     return {
       receivable,
       payable,
       netPosition: round2(receivable - payable),
-      overdueReceivable: overdue(s),
-      overduePayable: overdue(p),
+      overdueReceivable: round2(s.reduce((t, l) => t + overdueAmount(l, today), 0)),
+      overduePayable,
+      /** Received from customers ahead of delivery (owed back as goods or refund). */
+      customerAdvances: round2(s.reduce((t, l) => t + l.advance, 0)),
+      /** Open order book not yet delivered/invoiced (incl. GST and delivery charges still to bill). */
+      unbilledOrderValue: round2(s.reduce((t, l) => t + l.unbilled, 0)),
       totalInvoiced: round2(invoices.reduce((t, i) => t + i.totalAmount, 0)),
       invoiceCount: invoices.length,
       openOrderValue: round2(
@@ -175,18 +237,19 @@ export class InvoicesService {
             0,
           ),
       ),
-      receivableAging: aging(s),
-      payableAging: aging(p),
+      receivableAging: aging(s.flatMap((l) => l.parts)),
+      payableAging: aging(p.filter((l) => l.balance > 0.5).map((l) => ({ amount: l.balance, dueDate: l.row.dueDate }))),
       monthly,
       topDebtors: s
-        .filter((l) => l.balance > 0.5)
-        .sort((a, b) => b.balance - a.balance)
+        .filter((l) => l.outstanding > 0.5)
+        .sort((a, b) => b.outstanding - a.outstanding)
         .slice(0, 5)
         .map((l) => ({
           ledgerId: l.row.id,
           customerName: l.row.customer?.customerName,
-          balance: l.balance,
-          dueDate: l.row.dueDate,
+          balance: l.outstanding,
+          // Earliest due date of what is still owed.
+          dueDate: l.parts.reduce((d, x) => (x.dueDate < d ? x.dueDate : d), l.parts[0].dueDate),
         })),
     };
   }

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
 import { Shifts, Uoms } from '../../common/enums';
 import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
 import { assertObjectId } from '../../common/pipes/object-id.pipe';
@@ -10,6 +11,7 @@ import { isValidDate } from '../../common/validation/cast';
 import { RecordValidator } from '../../common/validation/record-validator';
 import { lockProducts, lockRawMaterialsByCode } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { dateRange, windowDays } from '../production/production.rules';
 import type { DateRangeQueryDto } from '../production/production.dto';
 import type { ProductProductionDto } from './product-production.dto';
@@ -24,7 +26,11 @@ const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
 @Injectable()
 export class ProductProductionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** Optional so scripts (seed) can construct the service without an audit trail. */
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   /**
    * Save one product-production entry and move stock:
@@ -40,6 +46,9 @@ export class ProductProductionService {
       include: { rawMaterials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
     });
     if (!bom) throw new BadRequestError('Selected product does not exist');
+    const machineCode = input.machineId ? String(input.machineId).toUpperCase() : null;
+    if (machineCode && !(await tx.machine.count({ where: { machineId: machineCode } })))
+      throw new BadRequestError(`Machine ${machineCode} does not exist`);
 
     const total = Number(input.totalUnitsProduced) || 0;
     const { materials: estimated, components } = estimateUsage(bom, total);
@@ -115,7 +124,7 @@ export class ProductProductionService {
       data: {
         id,
         productId,
-        machineId: input.machineId || null,
+        machineId: machineCode,
         productionDate: draft.productionDate,
         shift,
         totalUnitsProduced: totalUnits,
@@ -314,6 +323,21 @@ export class ProductProductionService {
         });
       }
       await tx.productProduction.delete({ where: { id } });
+      await this.audit?.record(
+        {
+          action: 'production.product_entry_deleted',
+          entityType: 'ProductProduction',
+          entityId: id,
+          companyId: currentCompanyId() ?? null,
+          metadata: {
+            productId: entry.productId,
+            productionDate: entry.productionDate,
+            goodUnitsReversed: entry.goodUnitsProduced,
+            materialsRestored: Object.fromEntries(entry.materials.map((m) => [m.materialCode, m.actualQuantity])),
+          },
+        },
+        tx,
+      );
     });
     return { message: 'Production entry deleted and stock restored' };
   }

@@ -63,6 +63,15 @@ export class ProductCostService {
     const compById = new Map(comps.map((p) => [p.id, p]));
     if (compIds.some((id) => !compById.has(id)))
       throw new BadRequestError('One or more component products no longer exist');
+    if (selfId && compIds.length) {
+      const via = await findComponentCycle(db, selfId, compIds);
+      if (via) {
+        const name = compById.get(via)?.productName ?? 'a component';
+        throw new BadRequestError(
+          `${name} is already made from this product (directly or through its components), so it cannot also be one of its components`,
+        );
+      }
+    }
 
     const machineCodes = machineLines.map((l) => String(l.machineId).toUpperCase());
     const machineCount = await db.machine.count({ where: { machineId: { in: machineCodes } } });
@@ -128,18 +137,15 @@ export class ProductCostService {
     });
   }
 
-  /** Recalculate every product that uses `productId` as a component (one level, as before). */
+  /**
+   * Recalculate every product built from `productId`, at every level (preform → bottle → multipack),
+   * each one after all of its changed components so it reads their new cost.
+   */
   async refreshDependentCosts(tx: Tx, productId: string): Promise<void> {
-    const dependents = await tx.productComponent.findMany({
-      where: { componentProductId: productId },
-      select: { productId: true },
-      distinct: ['productId'],
-      orderBy: { productId: 'asc' },
-    });
-    for (const d of dependents) await this.recost(tx, d.productId);
+    await this.recostUpwards(tx, [productId], false);
   }
 
-  /** A material's price changed: re-cost the products using it, and their dependants. */
+  /** A material's price changed: re-cost the products using it, and everything built from them. */
   async recostProductsUsingMaterial(tx: Tx, materialCode: string): Promise<void> {
     const users = await tx.productRawMaterial.findMany({
       where: { rawMaterialId: materialCode },
@@ -147,11 +153,83 @@ export class ProductCostService {
       distinct: ['productId'],
       orderBy: { productId: 'asc' },
     });
-    for (const u of users) {
-      await this.recost(tx, u.productId);
-      await this.refreshDependentCosts(tx, u.productId);
+    await this.recostUpwards(
+      tx,
+      users.map((u) => u.productId),
+      true,
+    );
+  }
+
+  /** Re-cost `start` (if `includeStart`) and all products above them, in dependency order. */
+  private async recostUpwards(tx: Tx, start: string[], includeStart: boolean): Promise<void> {
+    if (!start.length) return;
+    const edges = await tx.productComponent.findMany({ select: { productId: true, componentProductId: true } });
+    const parentsOf = new Map<string, Set<string>>();
+    for (const e of edges) {
+      if (!parentsOf.has(e.componentProductId)) parentsOf.set(e.componentProductId, new Set());
+      parentsOf.get(e.componentProductId)!.add(e.productId);
+    }
+    // Everything affected: the start products (optionally) and every product above them.
+    const affected = new Set<string>(includeStart ? start : []);
+    const queue = [...start];
+    while (queue.length) {
+      for (const parent of parentsOf.get(queue.shift()!) ?? []) {
+        if (!affected.has(parent)) {
+          affected.add(parent);
+          queue.push(parent);
+        }
+      }
+    }
+    // Topological order inside the affected set: a product goes after its affected components.
+    const pending = new Map<string, number>();
+    for (const id of affected) pending.set(id, 0);
+    for (const e of edges) {
+      if (affected.has(e.productId) && affected.has(e.componentProductId) && e.productId !== e.componentProductId)
+        pending.set(e.productId, pending.get(e.productId)! + 1);
+    }
+    const ready = [...affected].filter((id) => pending.get(id) === 0).sort();
+    const done = new Set<string>();
+    while (ready.length) {
+      const id = ready.shift()!;
+      done.add(id);
+      await this.recost(tx, id);
+      for (const parent of parentsOf.get(id) ?? []) {
+        if (!affected.has(parent) || done.has(parent)) continue;
+        const left = pending.get(parent)! - 1;
+        pending.set(parent, left);
+        if (left === 0) ready.push(parent);
+      }
+    }
+    // Legacy data with a cycle: cost what is left once rather than looping.
+    for (const id of [...affected].filter((x) => !done.has(x)).sort()) await this.recost(tx, id);
+  }
+}
+
+/**
+ * Would making `componentIds` components of `selfId` close a loop? Returns the component through
+ * which `selfId` is reached (i.e. that component is already built from `selfId`), or null.
+ */
+async function findComponentCycle(db: Db, selfId: string, componentIds: string[]): Promise<string | null> {
+  const edges = await db.productComponent.findMany({ select: { productId: true, componentProductId: true } });
+  const childrenOf = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.productId === selfId) continue; // selfId's own lines are being replaced by `componentIds`
+    const list = childrenOf.get(e.productId) ?? [];
+    list.push(e.componentProductId);
+    childrenOf.set(e.productId, list);
+  }
+  for (const start of componentIds) {
+    const seen = new Set<string>();
+    const stack = [start];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === selfId) return start;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(childrenOf.get(id) ?? []));
     }
   }
+  return null;
 }
 
 export function costInputOf(p: ProductRow): ProductCostInput {

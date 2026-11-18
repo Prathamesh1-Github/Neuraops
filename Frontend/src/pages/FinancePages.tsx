@@ -21,6 +21,7 @@ import { PAYMENT_MODES, type FinanceRecord, type Invoice, type PurchaseLedger, t
 
 interface Overview {
   receivable: number; payable: number; netPosition: number; overdueReceivable: number; overduePayable: number; totalInvoiced: number; invoiceCount: number; openOrderValue: number;
+  /** Received ahead of delivery (owed back as goods or a refund). */ customerAdvances?: number;
   receivableAging: Record<string, number>; payableAging: Record<string, number>;
   monthly: { period: string; invoiced: number; received: number; paid: number; purchased: number }[];
   topDebtors: { ledgerId: string; customerName: string; balance: number; dueDate: string }[];
@@ -57,7 +58,7 @@ export function FinancialDashboard() {
         actions={<><Button variant="outline" asChild><Link to="/ledgermanagement"><BookOpen className="mr-1.5 h-4 w-4" />Ledgers</Link></Button><Button asChild><Link to="/finance"><CalendarRange className="mr-1.5 h-4 w-4" />Monthly finance</Link></Button></>} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiTile label="Receivable" value={inrCompact(d.receivable)} footer={<span className={cn(d.overdueReceivable > 0 && 'text-destructive')}>{inrCompact(d.overdueReceivable)} overdue</span>} to="/ledgermanagement" />
+        <KpiTile label="Receivable" value={inrCompact(d.receivable)} footer={<span><span className={cn(d.overdueReceivable > 0 && 'text-destructive')}>{inrCompact(d.overdueReceivable)} overdue</span>{d.customerAdvances ? ` · ${inrCompact(d.customerAdvances)} advances held` : ''}</span>} to="/ledgermanagement" />
         <KpiTile label="Payable" value={inrCompact(d.payable)} footer={<span className={cn(d.overduePayable > 0 && 'text-warning')}>{inrCompact(d.overduePayable)} overdue</span>} to="/ledgermanagement?tab=purchase" />
         <KpiTile label="Net position" value={inrCompact(d.netPosition)} footer="Receivable − payable" />
         <KpiTile label="Open order book" value={inrCompact(d.openOrderValue)} footer={`${num(d.invoiceCount)} invoices · ${inrCompact(d.totalInvoiced)} billed to date`} to="/in-progressorders" />

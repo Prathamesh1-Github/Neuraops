@@ -43,6 +43,11 @@ export class SuppliersService extends MasterCrudService<Supplier, SupplierDto> {
       this.prisma.stockIntake.count({ where: { supplierName: s.supplierName } }),
       `${s.supplierName} has stock intake records and cannot be deleted.`,
     );
+    // GRNs match by name, so a renamed supplier is caught here: its payables point at it by id.
+    await MasterCrudService.blockIf(
+      this.prisma.purchaseLedger.count({ where: { supplierId: s.id } }),
+      `${s.supplierName} has purchase ledger entries and cannot be deleted.`,
+    );
   }
 
   protected async deleteRow(id: string): Promise<void> {

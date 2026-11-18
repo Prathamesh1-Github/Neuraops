@@ -21,6 +21,11 @@ export async function lockRawMaterialsByCode(tx: Tx, codes: readonly string[]): 
   await tx.$queryRaw`SELECT id FROM "raw_materials" WHERE raw_material_code = ANY(${[...codes]}::text[]) ORDER BY id FOR UPDATE`;
 }
 
+export async function lockRawMaterials(tx: Tx, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  await tx.$queryRaw`SELECT id FROM "raw_materials" WHERE id = ANY(${[...ids]}::char(24)[]) ORDER BY id FOR UPDATE`;
+}
+
 export async function lockPackagingMaterials(tx: Tx, ids: readonly string[]): Promise<void> {
   if (!ids.length) return;
   await tx.$queryRaw`SELECT id FROM "packaging_materials" WHERE id = ANY(${[...ids]}::char(24)[]) ORDER BY id FOR UPDATE`;
