@@ -39,6 +39,8 @@ Upgrading a database that already has data? See *Upgrading an existing database 
 
 Design: [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md). API reference: [API_DOCUMENTATION.md](API_DOCUMENTATION.md).
 
+Reports & Manufacturing Intelligence (data audit, report catalogue, KPI definitions, roadmap): [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md).
+
 ## Who can do what
 
 | | Signs in at | Can |

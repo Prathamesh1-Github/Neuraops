@@ -8,6 +8,7 @@ import { PrismaModule } from './database/prisma.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { HealthController } from './modules/health/health.controller';
+import { IntelligenceModule } from './modules/intelligence/intelligence.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { LedgersModule } from './modules/ledgers/ledgers.module';
 import { MachinesModule } from './modules/machines/machines.module';
@@ -45,6 +46,7 @@ import { TenancyModule } from './modules/tenancy.module';
     LedgersModule,
     FinanceModule,
     DashboardModule,
+    IntelligenceModule,
   ],
   controllers: [HealthController],
   providers: [

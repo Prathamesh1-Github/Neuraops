@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -29,6 +29,14 @@ export const NAV: NavGroup[] = [
     items: [
       { title: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard.view', description: 'Live OEE, stock health, sales and alerts', keywords: 'home kpi' },
       { title: 'All modules', path: '/links', icon: LayoutGrid, description: 'Every screen in one place', keywords: 'links menu' },
+    ],
+  },
+  {
+    title: 'Intelligence',
+    items: [
+      { title: 'Reports', path: '/reports', icon: BarChart3, permission: 'reports.view', description: 'Production, quality, inventory, procurement, cost and sales reports', keywords: 'analytics oee kpi intelligence pareto profitability' },
+      { title: 'KPI definitions', path: '/reports/kpis', icon: Sigma, permission: 'reports.view', description: 'Formula, inputs and aggregation of every KPI', keywords: 'formula metric registry' },
+      { title: 'Data quality', path: '/reports/data-quality', icon: ShieldCheck, permission: 'reports.view', description: 'Checks on the records reports rely on', keywords: 'validation missing duplicate reconcile' },
     ],
   },
   {
@@ -114,7 +122,9 @@ export const visibleCreatePages = (can: (permission: string) => boolean) => CREA
 /** Find the nav item + group for a pathname (used for breadcrumbs and the active state). */
 export function findPage(pathname: string): { group?: NavGroup; item?: NavItem } {
   for (const group of NAV) {
-    const item = group.items.find((i) => i.path === pathname || i.createPath === pathname.replace(/\/[a-f0-9]{24}$/, ''));
+    const item =
+      group.items.find((i) => i.path === pathname || i.createPath === pathname.replace(/\/[a-f0-9]{24}$/, '')) ??
+      (pathname.startsWith('/reports/') ? group.items.find((i) => i.path === '/reports') : undefined);
     if (item) return { group, item };
   }
   const create = CREATE_PAGES.find((c) => pathname.startsWith(c.path));

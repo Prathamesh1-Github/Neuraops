@@ -9,6 +9,7 @@
 
 export type ModuleKey =
   | 'dashboard'
+  | 'reports'
   | 'machines'
   | 'products'
   | 'inventory'
@@ -52,6 +53,25 @@ export const MODULES: readonly ModuleDefinition[] = [
     core: true,
     dependsOn: [],
     actions: [VIEW],
+  },
+  {
+    key: 'reports',
+    name: 'Reports & Intelligence',
+    description:
+      'Manufacturing reports, KPI definitions and data quality checks. Each report also needs view access to the modules it reads.',
+    category: 'Overview',
+    icon: 'BarChart3',
+    core: true,
+    dependsOn: [],
+    actions: [
+      { action: 'view', name: 'View', description: 'Open reports for modules the role can already view' },
+      { action: 'export', name: 'Export', description: 'Download reports as CSV' },
+      {
+        action: 'financial',
+        name: 'Financial figures',
+        description: 'See cost sheets, margins, profitability and stock valuation',
+      },
+    ],
   },
   {
     key: 'machines',
@@ -277,7 +297,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     key: 'PRODUCTION_MANAGER',
     name: 'Production Manager',
     description: 'Runs production: machines, products, BOM and daily entries.',
-    permissions: [...view('dashboard', 'inventory'), ...all('machines'), ...all('products'), ...all('production')],
+    permissions: [
+      ...view('dashboard', 'inventory', 'reports'),
+      'reports.export',
+      ...all('machines'),
+      ...all('products'),
+      ...all('production'),
+    ],
   },
   {
     key: 'PRODUCTION_OPERATOR',
@@ -289,14 +315,21 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     key: 'INVENTORY_MANAGER',
     name: 'Inventory Manager',
     description: 'Materials, stock and goods receipt.',
-    permissions: [...view('dashboard', 'products'), ...all('inventory'), ...all('grn'), ...all('suppliers')],
+    permissions: [
+      ...view('dashboard', 'products'),
+      ...all('reports'),
+      ...all('inventory'),
+      ...all('grn'),
+      ...all('suppliers'),
+    ],
   },
   {
     key: 'SALES_MANAGER',
     name: 'Sales Manager',
     description: 'Customers, orders, deliveries and invoices.',
     permissions: [
-      ...view('dashboard', 'products', 'inventory', 'invoicing'),
+      ...view('dashboard', 'products', 'inventory', 'invoicing', 'reports'),
+      'reports.export',
       ...all('customers'),
       ...all('sales'),
       'invoicing.create',
@@ -306,14 +339,20 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     key: 'PURCHASE_MANAGER',
     name: 'Purchase Manager',
     description: 'Suppliers, goods receipt and payables.',
-    permissions: [...view('dashboard', 'inventory', 'ledgers'), ...all('suppliers'), ...all('grn')],
+    permissions: [
+      ...view('dashboard', 'inventory', 'ledgers', 'reports'),
+      'reports.export',
+      ...all('suppliers'),
+      ...all('grn'),
+    ],
   },
   {
     key: 'ACCOUNTANT',
     name: 'Accountant',
     description: 'Ledgers, invoices and monthly finance.',
     permissions: [
-      ...view('dashboard', 'sales', 'customers', 'suppliers', 'grn', 'inventory', 'production'),
+      ...view('dashboard', 'sales', 'customers', 'suppliers', 'grn', 'inventory', 'production', 'products'),
+      ...all('reports'),
       ...all('ledgers'),
       ...all('invoicing'),
       ...all('finance'),

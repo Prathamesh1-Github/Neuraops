@@ -82,6 +82,18 @@ Public.
 |---|---|---|
 | GET | `/health` | Liveness check |
 
+### Reports & intelligence
+
+Module: `reports` (included for every company). Every route needs `reports.view`; export also needs `reports.export`. Each report additionally needs view access to every module it reads, and `reports.financial` for cost, margin and valuation reports (403 `PERMISSION_DENIED` otherwise). Details: [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md) §10.
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/intelligence/catalog` | Report catalogue with availability and whether the caller can open each report |
+| GET | `/intelligence/kpis` | KPI registry (formula, unit, inputs, aggregation, thresholds, version) |
+| GET | `/intelligence/data-quality` | Data quality checks (`days`, 7–365, default 90) |
+| GET | `/intelligence/reports/:key` | Run a report (`from`, `to`, `compare`, filters, options) |
+| GET | `/intelligence/reports/:key/export` | The same report as CSV |
+
 ### Machines
 
 Module: `machines`.

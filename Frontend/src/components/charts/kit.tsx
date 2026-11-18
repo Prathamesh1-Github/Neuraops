@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { TooltipProps } from 'recharts';
 
 /** Categorical slots in fixed order (validated palette, see index.css). Never cycled. */
-export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'] as const;
+export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'] as const;
 
 /** Recessive axes and grid. */
 export const axisProps = {

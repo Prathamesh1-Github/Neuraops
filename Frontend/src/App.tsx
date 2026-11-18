@@ -13,6 +13,10 @@ import LinksPage from '@/pages/LinksPage';
 import InventoryPage from '@/pages/InventoryPage';
 import ProductionPage from '@/pages/ProductionPage';
 import CustomerInsightsPage from '@/pages/CustomerInsightsPage';
+import ReportsHome from '@/pages/intelligence/ReportsHome';
+import ReportView from '@/pages/intelligence/ReportView';
+import KpiRegistryPage from '@/pages/intelligence/KpiRegistryPage';
+import DataQualityPage from '@/pages/intelligence/DataQualityPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -105,6 +109,12 @@ export default function App() {
               <Route index element={<CompanyHome />} />
               <Route path="dashboard" element={P('dashboard.view', <Dashboard />)} />
               <Route path="links" element={<LinksPage />} />
+
+              {/* Reports & Intelligence */}
+              <Route path="reports" element={P('reports.view', <ReportsHome />)} />
+              <Route path="reports/kpis" element={P('reports.view', <KpiRegistryPage />)} />
+              <Route path="reports/data-quality" element={P('reports.view', <DataQualityPage />)} />
+              <Route path="reports/:key" element={P('reports.view', <ReportView />)} />
               <Route path="account" element={<AccountPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
 

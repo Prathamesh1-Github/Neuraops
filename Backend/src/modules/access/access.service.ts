@@ -1,7 +1,7 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import type { CompanyStatus, EntitlementStatus } from '../../generated/prisma/client';
-import { MODULES, PERMISSIONS, moduleOfPermission, type ModuleKey } from './catalog';
+import { MODULES, PERMISSIONS, SYSTEM_ROLES, moduleOfPermission, type ModuleKey } from './catalog';
 
 export interface CatalogModule {
   key: ModuleKey;
@@ -90,6 +90,7 @@ export class AccessService implements OnModuleInit {
       await tx.moduleDependency.createMany({
         data: MODULES.flatMap((m) => m.dependsOn.map((d) => ({ moduleKey: m.key, dependsOnKey: d }))),
       });
+      const known = new Set((await tx.permission.findMany({ select: { key: true } })).map((p) => p.key));
       for (const p of PERMISSIONS) {
         await tx.permission.upsert({
           where: { key: p.key },
@@ -102,6 +103,22 @@ export class AccessService implements OnModuleInit {
             position: p.position,
           },
         });
+      }
+      // A permission introduced by this release goes to the existing system roles whose definition has it,
+      // once. Later changes made by a Company Admin are never overridden: known permissions are skipped.
+      const added = new Set(PERMISSIONS.filter((p) => !known.has(p.key)).map((p) => p.key));
+      if (added.size) {
+        for (const def of SYSTEM_ROLES) {
+          const grant = def.permissions.filter((p) => added.has(p));
+          if (!grant.length) continue;
+          const roles = await tx.role.findMany({ where: { key: def.key }, select: { id: true } });
+          if (!roles.length) continue;
+          const { count } = await tx.rolePermission.createMany({
+            data: roles.flatMap((r) => grant.map((permissionKey) => ({ roleId: r.id, permissionKey }))),
+            skipDuplicates: true,
+          });
+          if (count) this.logger.log(`Granted ${grant.join(', ')} to ${roles.length} existing ${def.name} role(s)`);
+        }
       }
       const removed = await tx.permission.deleteMany({ where: { key: { notIn: PERMISSIONS.map((p) => p.key) } } });
       if (removed.count) this.logger.warn(`Removed ${removed.count} permission(s) no longer in the catalogue`);

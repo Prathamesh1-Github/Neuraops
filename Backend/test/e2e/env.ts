@@ -25,8 +25,9 @@ process.env.SWAGGER_ENABLED = 'true';
 process.env.JWT_ACCESS_SECRET = 'e2e-test-secret-e2e-test-secret-e2e-test-secret';
 process.env.APP_URL = 'http://app.test';
 process.env.CORS_ORIGIN = 'http://app.test';
-// Emails go to the in-memory transport (tests read links from it); never to Resend.
-delete process.env.RESEND_API_KEY;
+// Emails go to the in-memory transport (tests read links from it); never to Resend. Set to empty rather
+// than deleted: ConfigModule re-reads .env and would restore a deleted key from a developer's .env.
+process.env.RESEND_API_KEY = '';
 // Known webhook secret so tests can sign Resend (Svix) webhook payloads.
 export const WEBHOOK_SECRET = `whsec_${Buffer.from('neuraops-e2e-webhook-secret-32b!').toString('base64')}`;
 process.env.RESEND_WEBHOOK_SECRET = WEBHOOK_SECRET;
