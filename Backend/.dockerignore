@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+backups
+.dev-mailbox
+.env
+.env.*
+!.env.example
+src/generated
+tools/mongo-migration/output
+*.log

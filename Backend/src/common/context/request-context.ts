@@ -17,6 +17,8 @@ export interface RequestContext {
   role?: string;
   ip?: string;
   userAgent?: string;
+  /** Correlates log lines and error responses with one request (X-Request-Id). */
+  requestId?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

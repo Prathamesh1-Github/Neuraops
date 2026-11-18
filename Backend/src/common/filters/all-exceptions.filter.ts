@@ -1,3 +1,4 @@
+import { requestContext } from '../context/request-context';
 import {
   type ArgumentsHost,
   Catch,
@@ -29,10 +30,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const { status, body } = this.toResponse(exception, req);
 
     if (status >= 500) {
+      const c = requestContext();
+      const who = [
+        c?.requestId && `req=${c.requestId}`,
+        c?.userId && `user=${c.userId}`,
+        c?.companyId && `company=${c.companyId}`,
+      ]
+        .filter(Boolean)
+        .join(' ');
       this.logger.error(
-        `${req.method} ${req.originalUrl} → ${status}`,
+        `${req.method} ${req.originalUrl} → ${status}${who ? ` [${who}]` : ''}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
+      // Quote-able reference for support; no internal detail.
+      if (c?.requestId) (body as ApiErrorBody & { requestId?: string }).requestId = c.requestId;
     }
     res.status(status).json(body);
   }

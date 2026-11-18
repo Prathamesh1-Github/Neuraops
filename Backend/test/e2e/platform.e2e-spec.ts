@@ -9,6 +9,20 @@ describe('Platform behaviour (e2e)', () => {
   });
   afterAll(() => t.close());
 
+  it('every response carries a request id; a safe caller id is echoed, an unsafe one replaced', async () => {
+    const own = await t.api().get(url('/health')).expect(200);
+    expect(own.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    const given = await t.api().get(url('/health')).set('X-Request-Id', 'lb-trace-12345678').expect(200);
+    expect(given.headers['x-request-id']).toBe('lb-trace-12345678');
+    const unsafe = await t.api().get(url('/health')).set('X-Request-Id', '<script>injected</script>').expect(200);
+    expect(unsafe.headers['x-request-id']).not.toContain('injected');
+  });
+
+  it('GET /health/ready checks the database', async () => {
+    const res = await t.api().get(url('/health/ready')).expect(200);
+    expect(res.body).toMatchObject({ ok: true, database: 'up' });
+  });
+
   it('GET /health', async () => {
     const res = await t.api().get(url('/health')).expect(200);
     expect(res.body).toEqual({ ok: true, time: expect.any(String) });

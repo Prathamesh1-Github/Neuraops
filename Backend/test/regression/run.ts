@@ -17,6 +17,35 @@ import { runWriteScenario } from './write-suite';
 /** Known, documented, intentional differences (see MIGRATION.md §Compatibility). */
 export const IGNORE_KEYS = new Set(['__v']);
 
+/**
+ * Endpoints whose answers now differ from the legacy API ON PURPOSE: the legacy behaviour was a defect
+ * found in the production-readiness audit (AUDIT_REPORT.md, docs/REMEDIATION_LOG.md). Their differences
+ * are still printed for review but not counted as failures. Anything not listed here must match.
+ */
+export const INTENTIONAL_DIFFERENCES: Array<{ name: RegExp; reason: string }> = [
+  {
+    name: /^PUT \/financial\/invoice\/:id\/status$/,
+    reason: 'Audit #4: invoice status follows the money; Cancelled is refused (reverse with a credit note).',
+  },
+  {
+    name: /^GET \/financial\/overview$/,
+    reason:
+      'Audit #1: receivable is invoiced-and-unpaid, not the open order book; adds customerAdvances and unbilledOrderValue; cancelled invoices excluded.',
+  },
+  {
+    name: /^GET \/dashboard\/summary$/,
+    reason:
+      'Audit #1/#2/#12: invoiced-basis receivable, payment alerts only for overdue invoices, cancelled invoices excluded from revenue.',
+  },
+  {
+    name: /^GET \/dashboard\/inventory/,
+    reason: 'Audit #12: usage window is exactly `days` days (was days + 1, overstating daily usage).',
+  },
+];
+
+export const intentionalReason = (name: string): string | undefined =>
+  INTENTIONAL_DIFFERENCES.find((x) => x.name.test(name))?.reason;
+
 export interface CaseResult {
   name: string;
   status: [number, number];
@@ -63,12 +92,16 @@ export function compare(
 }
 
 export function printResults(title: string, results: CaseResult[]): number {
-  const failed = results.filter((r) => r.differences.length);
-  process.stdout.write(`\n=== ${title}: ${results.length - failed.length}/${results.length} identical ===\n`);
+  const differing = results.filter((r) => r.differences.length);
+  const failed = differing.filter((r) => !intentionalReason(r.name));
+  process.stdout.write(
+    `\n=== ${title}: ${results.length - differing.length}/${results.length} identical, ${differing.length - failed.length} intentionally different ===\n`,
+  );
   for (const r of results) {
-    const mark = r.differences.length ? '✗' : '✓';
+    const why = r.differences.length ? intentionalReason(r.name) : undefined;
+    const mark = !r.differences.length ? '✓' : why ? '≠' : '✗';
     process.stdout.write(
-      `${mark} ${r.name}  [${r.status.join(' / ')}]${r.differences.length ? `  ${r.differences.length} difference(s)` : ''}\n`,
+      `${mark} ${r.name}  [${r.status.join(' / ')}]${r.differences.length ? `  ${r.differences.length} difference(s)` : ''}${why ? `  (intentional — ${why})` : ''}\n`,
     );
     for (const d of r.differences.slice(0, 8)) {
       process.stdout.write(

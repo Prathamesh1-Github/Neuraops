@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -17,10 +18,19 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   const config = app.get<ConfigService<AppConfig, true>>(ConfigService);
 
   // Every request runs in its own context; the access guard fills in the trusted user and company.
+  // A request id (the caller's X-Request-Id if it looks safe, else a new one) is echoed in the response
+  // header and in server-error logs and bodies, so a user's report can be matched to the log line.
   app.use(
-    (req: { ip?: string; headers: Record<string, string | string[] | undefined> }, _res: unknown, next: () => void) => {
+    (
+      req: { ip?: string; headers: Record<string, string | string[] | undefined> },
+      res: { setHeader: (name: string, value: string) => void },
+      next: () => void,
+    ) => {
       const ua = req.headers['user-agent'];
-      runWithContext({ ip: req.ip, userAgent: typeof ua === 'string' ? ua : undefined }, next);
+      const given = req.headers['x-request-id'];
+      const requestId = typeof given === 'string' && /^[A-Za-z0-9._-]{8,64}$/.test(given) ? given : randomUUID();
+      res.setHeader('X-Request-Id', requestId);
+      runWithContext({ ip: req.ip, userAgent: typeof ua === 'string' ? ua : undefined, requestId }, next);
     },
   );
   app.useBodyParser('json', { limit: '1mb' });

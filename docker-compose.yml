@@ -1,0 +1,64 @@
+# NeuraOps — single-host deployment: PostgreSQL, migrations, API, web.
+#   cp deploy.env.example deploy.env   # fill in the secrets (never commit deploy.env)
+#   docker compose --env-file deploy.env up -d --build
+# `migrate` applies pending migrations and exits; the API starts only if it succeeded.
+# Upgrades: take a backup first (Backend/scripts/backup.sh), then `docker compose up -d --build`.
+# Rollback: docs/PRODUCTION_READINESS_CHECKLIST.md.
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: neuraops
+      POSTGRES_USER: ${POSTGRES_USER:-neuraops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d neuraops']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: { context: ./Backend, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-neuraops}:${POSTGRES_PASSWORD}@db:5432/neuraops?schema=public
+    depends_on:
+      db: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    build: { context: ./Backend }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-neuraops}:${POSTGRES_PASSWORD}@db:5432/neuraops?schema=public
+      # Every pooled connection switches to this role: no BYPASSRLS, so row-level security applies.
+      DATABASE_APP_ROLE: neuraops_app
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in deploy.env}
+      APP_URL: ${APP_URL:?set APP_URL in deploy.env}
+      CORS_ORIGIN: ${APP_URL}
+      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY in deploy.env}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:?set RESEND_FROM_EMAIL in deploy.env}
+      RESEND_FROM_NAME: ${RESEND_FROM_NAME:-NeuraOps}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    ports:
+      - '${API_PORT:-3000}:3000'
+
+  web:
+    build:
+      context: ./Frontend
+      args:
+        VITE_API_URL: ${PUBLIC_API_URL:?set PUBLIC_API_URL in deploy.env}
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - '${WEB_PORT:-8080}:8080'
+
+volumes:
+  pgdata:
