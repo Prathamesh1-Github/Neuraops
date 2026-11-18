@@ -11,6 +11,7 @@ import { Allowed, CompanyHome, FullScreenLoader, PublicOnly, RequireCompany, Req
 import Dashboard from '@/pages/Dashboard';
 import LinksPage from '@/pages/LinksPage';
 import InventoryPage from '@/pages/InventoryPage';
+import StockCardPage from '@/pages/StockCardPage';
 import ProductionPage from '@/pages/ProductionPage';
 import CustomerInsightsPage from '@/pages/CustomerInsightsPage';
 import ReportsHome from '@/pages/intelligence/ReportsHome';
@@ -141,6 +142,7 @@ export default function App() {
 
               {/* Inventory */}
               <Route path="inventory" element={P('inventory.view', <InventoryPage />)} />
+              <Route path="inventory/:type/:id" element={P('inventory.view', <StockCardPage />)} />
               <Route path="rawmaterialstock-entry" element={P('grn.create', <RawMaterialStockInputForm />)} />
               <Route path="stock-intake" element={P('grn.view', <StockIntakePage />)} />
               <Route path="rawmaterial" element={P('inventory.view', <MaterialsPage key="raw" kind="raw" />)} />

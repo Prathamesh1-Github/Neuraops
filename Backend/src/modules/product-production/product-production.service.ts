@@ -12,6 +12,7 @@ import { RecordValidator } from '../../common/validation/record-validator';
 import { lockProducts, lockRawMaterialsByCode } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { recordMovements, type MovementInput } from '../inventory/stock-ledger';
 import { dateRange, windowDays } from '../production/production.rules';
 import type { DateRangeQueryDto } from '../production/production.dto';
 import type { ProductProductionDto } from './product-production.dto';
@@ -81,13 +82,27 @@ export class ProductProductionService {
         );
       }
       materialCost += used * rm.pricePerUnit;
-      return { id: rm.id, currentStockLevel: round4(rm.currentStockLevel - used) };
+      return {
+        id: rm.id,
+        code: rm.rawMaterialCode,
+        name: rm.rawMaterialName,
+        used,
+        price: rm.pricePerUnit,
+        currentStockLevel: round4(rm.currentStockLevel - used),
+      };
     });
     const compUpdates = comps.map((c) => {
       const used = components[c.id];
       if (c.currentStock < used) shortages.push(`${c.productName}: need ${used}, have ${c.currentStock}`);
       materialCost += used * (c.totalProductionCost || 0);
-      return { id: c.id, currentStock: c.currentStock - used };
+      return {
+        id: c.id,
+        code: c.productId,
+        name: c.productName,
+        used,
+        cost: c.totalProductionCost,
+        currentStock: c.currentStock - used,
+      };
     });
     if (shortages.length)
       throw new BadRequestError(`${product.productName} — not enough stock. ${shortages.join('; ')}`);
@@ -151,6 +166,50 @@ export class ProductProductionService {
         },
       },
     });
+    const ref = {
+      referenceType: 'ProductProduction',
+      referenceId: id,
+      referenceNumber: `${product.productId} ${dayKey(draft.productionDate)}`,
+      occurredAt: new Date(draft.productionDate),
+    };
+    await recordMovements(tx, [
+      ...rawUpdates.map((u) => ({
+        ...ref,
+        itemType: 'RAW_MATERIAL' as const,
+        itemId: u.id,
+        itemCode: u.code,
+        itemName: u.name,
+        movementType: 'PRODUCTION_ISSUE' as const,
+        quantity: -u.used,
+        balanceAfter: u.currentStockLevel,
+        unitValue: u.price,
+        reason: `For ${totalUnits} ${product.productName}`,
+      })),
+      ...compUpdates.map((u) => ({
+        ...ref,
+        itemType: 'PRODUCT' as const,
+        itemId: u.id,
+        itemCode: u.code,
+        itemName: u.name,
+        movementType: 'PRODUCTION_ISSUE' as const,
+        quantity: -u.used,
+        balanceAfter: u.currentStock,
+        unitValue: u.cost,
+        reason: `Component of ${totalUnits} ${product.productName}`,
+      })),
+      {
+        ...ref,
+        itemType: 'PRODUCT',
+        itemId: productId,
+        itemCode: product.productId,
+        itemName: product.productName,
+        movementType: 'PRODUCTION_OUTPUT',
+        quantity: good,
+        balanceAfter: product.currentStock + good,
+        unitValue: product.totalProductionCost,
+        reason: `${good} good of ${totalUnits} (${scrapUnits} scrap)`,
+      },
+    ]);
     return tx.productProduction.findUniqueOrThrow({ where: { id }, include: PRODUCT_PRODUCTION_INCLUDE });
   }
 
@@ -297,7 +356,17 @@ export class ProductProductionService {
       const entry = await tx.productProduction.findUnique({ where: { id }, include: PRODUCT_PRODUCTION_INCLUDE });
       if (!entry) throw new NotFoundError('Production entry not found');
       await lockProducts(tx, [entry.productId, ...entry.components.map((c) => c.componentProductId)].sort());
+      const codes = entry.materials.filter((m) => m.actualQuantity !== null).map((m) => m.materialCode);
+      await lockRawMaterialsByCode(tx, [...codes].sort());
       const product = await tx.product.findUnique({ where: { id: entry.productId } });
+      const ref = {
+        movementType: 'PRODUCTION_REVERSAL' as const,
+        referenceType: 'ProductProduction',
+        referenceId: id,
+        referenceNumber: `${product?.productId ?? ''} ${dayKey(entry.productionDate)}`.trim(),
+        reason: 'Production entry deleted',
+      };
+      const movements: MovementInput[] = [];
       if (product) {
         if (product.currentStock < entry.goodUnitsProduced) {
           throw new BadRequestError(
@@ -308,6 +377,16 @@ export class ProductProductionService {
           where: { id: product.id },
           data: { currentStock: product.currentStock - entry.goodUnitsProduced },
         });
+        movements.push({
+          ...ref,
+          itemType: 'PRODUCT',
+          itemId: product.id,
+          itemCode: product.productId,
+          itemName: product.productName,
+          quantity: -entry.goodUnitsProduced,
+          balanceAfter: product.currentStock - entry.goodUnitsProduced,
+          unitValue: product.totalProductionCost,
+        });
       }
       for (const m of entry.materials) {
         if (m.actualQuantity === null) continue;
@@ -315,13 +394,38 @@ export class ProductProductionService {
           where: { rawMaterialCode: m.materialCode },
           data: { currentStockLevel: { increment: m.actualQuantity } },
         });
+        const rm = await tx.rawMaterial.findFirst({ where: { rawMaterialCode: m.materialCode } });
+        if (rm)
+          movements.push({
+            ...ref,
+            itemType: 'RAW_MATERIAL',
+            itemId: rm.id,
+            itemCode: rm.rawMaterialCode,
+            itemName: rm.rawMaterialName,
+            quantity: m.actualQuantity,
+            balanceAfter: rm.currentStockLevel,
+            unitValue: rm.pricePerUnit,
+          });
       }
       for (const c of entry.components) {
         await tx.product.updateMany({
           where: { id: c.componentProductId },
           data: { currentStock: { increment: c.quantity } },
         });
+        const comp = await tx.product.findUnique({ where: { id: c.componentProductId } });
+        if (comp)
+          movements.push({
+            ...ref,
+            itemType: 'PRODUCT',
+            itemId: comp.id,
+            itemCode: comp.productId,
+            itemName: comp.productName,
+            quantity: c.quantity,
+            balanceAfter: comp.currentStock,
+            unitValue: comp.totalProductionCost,
+          });
       }
+      await recordMovements(tx, movements);
       await tx.productProduction.delete({ where: { id } });
       await this.audit?.record(
         {

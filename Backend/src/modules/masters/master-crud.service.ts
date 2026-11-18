@@ -2,7 +2,9 @@ import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
 import { mergeDefined, type JsonObject } from '../../common/serialization/json';
 import { currentCompanyId } from '../../common/context/request-context';
 import type { PrismaService, Tx } from '../../database/prisma.service';
+import type { StockItemType } from '../../generated/prisma/client';
 import type { AuditService } from '../audit/audit.service';
+import { recordMovements } from '../inventory/stock-ledger';
 
 export interface CrudNames {
   /** Human label used in messages, e.g. "Machine". */
@@ -51,6 +53,9 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
    */
   protected lockForUpdate(_tx: Tx, _id: string): Promise<void> | void {}
 
+  /** Runs after a create, inside the same transaction (e.g. record an opening stock movement). */
+  protected afterCreate(_tx: Tx, _id: string): Promise<void> | void {}
+
   /** Runs after an update, inside the same transaction, with the row as it was before. */
   protected afterUpdate(_tx: Tx, _before: Row, _id: string): Promise<void> | void {}
 
@@ -72,6 +77,7 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
       const draft = await this.prepare(mergeDefined({} as Draft, input), null, tx);
       const newId = await this.write(tx, null, draft);
       await this.afterSave(tx, newId);
+      await this.afterCreate(tx, newId);
       return newId;
     });
     const row = await this.require(id);
@@ -113,25 +119,67 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
   }
 }
 
+export interface StockItemRef {
+  itemType: StockItemType;
+  /** Audit entity type, e.g. "RawMaterial". */
+  entityType: string;
+  id: string;
+  code: string;
+  name: string;
+  unitValue: number;
+}
+
+/** Opening movement for an item created with stock (no-op for zero). */
+export async function recordOpeningStock(tx: Tx, item: StockItemRef, quantity: number): Promise<void> {
+  await recordMovements(tx, [
+    {
+      itemType: item.itemType,
+      itemId: item.id,
+      itemCode: item.code,
+      itemName: item.name,
+      movementType: 'OPENING',
+      quantity,
+      balanceAfter: quantity,
+      unitValue: item.unitValue,
+      reason: 'Opening stock entered with the new item',
+    },
+  ]);
+}
+
 /**
- * Audit a stock level changed directly (not by a GRN, production or delivery) — e.g. a correction
- * after a physical count through PUT. No-op when the level is unchanged or there is no auditor.
+ * A stock level changed directly on the master record (not by a GRN, production or delivery), e.g. a
+ * correction through PUT: recorded as an ADJUSTMENT movement and audited. No-op when unchanged.
  */
-export async function auditStockEdit(
+export async function recordStockEdit(
   audit: AuditService | undefined,
   tx: Tx,
-  entity: { type: string; id: string; code: string; name: string },
+  item: StockItemRef,
   from: number,
   to: number,
+  reason = 'Changed on the master record',
 ): Promise<void> {
-  if (!audit || Math.abs(from - to) < 1e-9) return;
-  await audit.record(
+  if (Math.abs(from - to) < 1e-9) return;
+  const change = Math.round((to - from) * 10000) / 10000;
+  await recordMovements(tx, [
+    {
+      itemType: item.itemType,
+      itemId: item.id,
+      itemCode: item.code,
+      itemName: item.name,
+      movementType: 'ADJUSTMENT',
+      quantity: change,
+      balanceAfter: to,
+      unitValue: item.unitValue,
+      reason,
+    },
+  ]);
+  await audit?.record(
     {
       action: 'inventory.stock_adjusted',
-      entityType: entity.type,
-      entityId: entity.id,
+      entityType: item.entityType,
+      entityId: item.id,
       companyId: currentCompanyId() ?? null,
-      metadata: { code: entity.code, name: entity.name, from, to, change: Math.round((to - from) * 10000) / 10000 },
+      metadata: { code: item.code, name: item.name, from, to, change, reason },
     },
     tx,
   );

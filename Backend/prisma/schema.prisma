@@ -1097,6 +1097,68 @@ model FinanceCostReduction {
   @@map("finance_cost_reductions")
 }
 
+// ───────────────────────────── Stock ledger ─────────────────────────────
+
+enum StockItemType {
+  RAW_MATERIAL @map("raw")
+  PACKAGING    @map("packaging")
+  PRODUCT      @map("product")
+
+  @@map("stock_item_type")
+}
+
+enum StockMovementType {
+  /// Balance carried in: when the ledger started, or an item created with stock.
+  OPENING             @map("opening")
+  /// Goods received (GRN).
+  RECEIPT             @map("receipt")
+  /// Raw material or component consumed by a product entry.
+  PRODUCTION_ISSUE    @map("production_issue")
+  /// Good units of a product entry.
+  PRODUCTION_OUTPUT   @map("production_output")
+  /// A deleted product entry: its issues and output reversed.
+  PRODUCTION_REVERSAL @map("production_reversal")
+  /// Finished goods or packaging out with a delivery.
+  DELIVERY            @map("delivery")
+  /// Counted or corrected stock, with a reason.
+  ADJUSTMENT          @map("adjustment")
+
+  @@map("stock_movement_type")
+}
+
+/// Append-only record of every stock change. For each item, balance = Σ quantity (see the reconciliation
+/// endpoint). Polymorphic item reference without FK, so history survives master-data deletion.
+model StockMovement {
+  id              String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId       String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  itemType        StockItemType     @map("item_type")
+  itemId          String            @map("item_id") @db.Char(24)
+  itemCode        String            @map("item_code")
+  itemName        String            @map("item_name")
+  movementType    StockMovementType @map("movement_type")
+  /// Signed: + in, − out.
+  quantity        Float
+  balanceAfter    Float             @map("balance_after")
+  /// ₹ per unit when known (receipt price, standard cost).
+  unitValue       Float?            @map("unit_value")
+  referenceType   String?           @map("reference_type")
+  referenceId     String?           @map("reference_id")
+  referenceNumber String?           @map("reference_number")
+  reason          String?
+  /// Business date of the movement (receipt date, production date, delivery date).
+  occurredAt      DateTime          @map("occurred_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById     String?           @map("created_by_id") @db.Char(24)
+  createdByEmail  String?           @map("created_by_email")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, itemType, itemId, createdAt])
+  @@index([companyId, occurredAt])
+  @@index([companyId, referenceType, referenceId])
+  @@map("stock_movements")
+}
+
 // ───────────────────────────── Platform: tenants, users, access ─────────────────────────────
 //
 // These tables are not under row-level security: the platform (Super Admin) services and the
@@ -1257,6 +1319,7 @@ model Company {
   salesLedgers       SalesLedger[]
   invoices           Invoice[]
   finances           Finance[]
+  stockMovements     StockMovement[]
 
   @@index([status])
   @@index([createdAt])

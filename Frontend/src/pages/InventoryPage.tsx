@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { Link } from 'react-router-dom';
-import { Boxes, PackagePlus, Layers } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Boxes, PackagePlus, Layers, ShieldAlert } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
 import { inr, num } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,9 @@ const TYPES = [
 
 export default function InventoryPage() {
   const { can } = useAuth();
+  const navigate = useNavigate();
+  // Every balance should equal the sum of its stock movements; anything else needs a count.
+  const recon = useFetch<{ mismatches: Array<{ type: string; _id: string; name: string; difference: number }> }>('/inventory/reconciliation');
   const [type, setType] = useState<(typeof TYPES)[number]['value']>('all');
   const [a, setA] = useState({ orderingCost: 2000, setupCost: 5000, holdingRate: 20 });
   const [applied, setApplied] = useState(a);
@@ -57,7 +60,9 @@ export default function InventoryPage() {
     { key: 'value', header: 'Value', align: 'right', value: (r) => r.stockValue, cell: (r) => inr(r.stockValue) },
     {
       key: 'act', header: '',
-      cell: (r) => <Button asChild size="sm" variant="ghost" className="h-7 px-2"><Link to={r.type === 'product' ? '/productproduction-entry' : '/rawmaterialstock-entry'}>{r.type === 'product' ? 'Produce' : 'Receive'}</Link></Button>,
+      cell: (r) => (r.type === 'product' ? can('production.create') : can('grn.create'))
+        ? <Button asChild size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => e.stopPropagation()}><Link to={r.type === 'product' ? '/productproduction-entry' : '/rawmaterialstock-entry'}>{r.type === 'product' ? 'Produce' : 'Receive'}</Link></Button>
+        : null,
     },
   ];
 
@@ -65,13 +70,25 @@ export default function InventoryPage() {
     <div className="mx-auto max-w-[1400px]">
       <PageHeader
         title="Stock overview"
-        description="Every material and product against its reorder point, with days of cover and economic order quantities from the last 30 days of actual usage."
+        description="Every material and product against its reorder point, with days of cover and economic order quantities from the last 30 days of actual usage. Click an item for its stock card."
         icon={Boxes}
         actions={<>
           {can('production.create') && <Button variant="outline" asChild><Link to="/productproduction-entry"><Layers className="mr-1.5 h-4 w-4" />Record production</Link></Button>}
           {can('grn.create') && <Button asChild><Link to="/rawmaterialstock-entry"><PackagePlus className="mr-1.5 h-4 w-4" />Receive stock</Link></Button>}
         </>}
       />
+      {(recon.data?.mismatches.length ?? 0) > 0 && (
+        <div className="mb-4 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <span>
+            {recon.data!.mismatches.length} item{recon.data!.mismatches.length === 1 ? '' : 's'} where the stock balance differs from its recorded movements:{' '}
+            {recon.data!.mismatches.slice(0, 5).map((m, i) => (
+              <span key={m._id}>{i > 0 && ', '}<Link className="font-medium text-primary hover:underline" to={`/inventory/${m.type}/${m._id}`}>{m.name}</Link></span>
+            ))}
+            . Open the stock card and record a count to correct it.
+          </span>
+        </div>
+      )}
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiTile label="Material stock value" value={inr(data?.totals.materialValue)} />
         <KpiTile label="Finished goods value" value={inr(data?.totals.finishedGoodsValue)} footer="At production cost" />
@@ -93,7 +110,7 @@ export default function InventoryPage() {
         </form>
       </div>
 
-      <DataTable rows={rows} loading={loading} error={error} onRetry={reload} columns={columns} rowKey={(r) => `${r.type}-${r._id}`} exportName="stock-overview" pageSize={30} initialSort={{ key: 'status', dir: 'asc' }} searchPlaceholder="Search items…" />
+      <DataTable rows={rows} loading={loading} error={error} onRetry={reload} columns={columns} rowKey={(r) => `${r.type}-${r._id}`} onRowClick={(r) => navigate(`/inventory/${r.type}/${r._id}`)} exportName="stock-overview" pageSize={30} initialSort={{ key: 'status', dir: 'asc' }} searchPlaceholder="Search items…" />
       <p className="mt-3 text-xs text-muted-foreground">
         EOQ = √(2 × annual demand × cost per order ÷ (holding % × unit cost)); for products it's the economic production batch using the setup cost.
         Suggested reorder point = average daily use × lead time + safety stock. Unit costs: materials at standard price, products at production cost.

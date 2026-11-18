@@ -40,6 +40,7 @@ export const TENANT_MODELS = [
   'Finance',
   'FinanceUpcomingPayment',
   'FinanceCostReduction',
+  'StockMovement',
 ] as const satisfies ReadonlyArray<Prisma.ModelName>;
 
 /** Property names on the client, e.g. `stockIntake`. */

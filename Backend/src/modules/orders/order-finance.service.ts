@@ -10,6 +10,7 @@ import { lockOrder, lockPackagingMaterials, lockProducts } from '../../database/
 import { nextInvoiceNumber, nextNumber } from '../../database/numbering';
 import type { Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { recordMovements, type MovementInput } from '../inventory/stock-ledger';
 import type { CreateOrderDto, CreditNoteDto, PaymentDto } from './order.dto';
 import {
   applyOrderRules,
@@ -446,6 +447,7 @@ export class OrderFinanceService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     await lockPackagingMaterials(tx, packaging.map((p) => p.id).sort());
+    const movements: MovementInput[] = [];
     for (const mat of packaging) {
       const fresh = await tx.packagingMaterial.findUniqueOrThrow({ where: { id: mat.id } });
       const needed = Math.ceil(qty / mat.productsUsedFor[0].unitsPerPackage);
@@ -458,8 +460,30 @@ export class OrderFinanceService {
         where: { id: mat.id },
         data: { currentStockLevel: round2(fresh.currentStockLevel - needed) },
       });
+      movements.push({
+        itemType: 'PACKAGING',
+        itemId: fresh.id,
+        itemCode: fresh.rawMaterialCode,
+        itemName: fresh.rawMaterialName,
+        movementType: 'DELIVERY',
+        quantity: -needed,
+        balanceAfter: round2(fresh.currentStockLevel - needed),
+        unitValue: fresh.pricePerUnit,
+        reason: `Packing ${qty} ${product.productName}`,
+      });
     }
     await tx.product.update({ where: { id: product.id }, data: { currentStock: product.currentStock - qty } });
+    movements.push({
+      itemType: 'PRODUCT',
+      itemId: product.id,
+      itemCode: product.productId,
+      itemName: product.productName,
+      movementType: 'DELIVERY',
+      quantity: -qty,
+      balanceAfter: product.currentStock - qty,
+      unitValue: product.totalProductionCost,
+      reason: `${order.orderNumber}`,
+    });
 
     if (!order.salesLedgerId) throw new ValidationFailedError({ salesLedger: 'Path `salesLedger` is required.' });
     const isFinal = qty === order.remainingQuantity;
@@ -496,6 +520,16 @@ export class OrderFinanceService {
       include: INVOICE_ITEMS,
     });
 
+    await recordMovements(
+      tx,
+      movements.map((m) => ({
+        ...m,
+        referenceType: 'Invoice',
+        referenceId: invoice.id,
+        referenceNumber: invoiceNumber,
+        occurredAt: date,
+      })),
+    );
     order.quantityDelivered += qty;
     order.deliveries.push({ id: newObjectId(), date, quantity: qty, invoiceId: invoice.id, isNew: true });
     if (isFinal) order.orderCompletionDate = date;

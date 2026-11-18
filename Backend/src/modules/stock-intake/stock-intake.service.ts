@@ -14,6 +14,7 @@ import {
   serializePurchaseLedger,
   serializeStockIntake,
 } from '../ledgers/purchase-ledger.rules';
+import { recordMovements } from '../inventory/stock-ledger';
 import type { StockIntakeDto } from './stock-intake.dto';
 
 interface IntakeResult {
@@ -106,6 +107,23 @@ export class StockIntakeService {
     const grnRow = await tx.stockIntake.create({
       data: { id: grnId, grnNumber, ...grn, materialName: material.rawMaterialName },
     });
+    await recordMovements(tx, [
+      {
+        itemType: packaging ? 'PACKAGING' : 'RAW_MATERIAL',
+        itemId: material.id,
+        itemCode: code,
+        itemName: material.rawMaterialName,
+        movementType: 'RECEIPT',
+        quantity: grn.quantityReceived,
+        balanceAfter: updated.currentStockLevel,
+        unitValue: grn.pricePerUnit,
+        referenceType: 'GRN',
+        referenceId: grnId,
+        referenceNumber: grnNumber,
+        reason: `${supplier.supplierName}, batch ${grn.batchNumber}`,
+        occurredAt: received,
+      },
+    ]);
     const ledger = await tx.purchaseLedger.create({
       data: {
         id: ledgerId,

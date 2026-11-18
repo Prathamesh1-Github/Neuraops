@@ -28,6 +28,12 @@ GRANT USAGE ON SCHEMA public TO neuraops_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO neuraops_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO neuraops_app;
 REVOKE INSERT, UPDATE, DELETE ON "_prisma_migrations" FROM neuraops_app;
+-- Append-only ledgers: the API role may append, never change or remove (triggers also enforce this).
+DO $$ BEGIN
+  IF to_regclass('public.stock_movements') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON "stock_movements" FROM neuraops_app;
+  END IF;
+END $$;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO neuraops_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO neuraops_app;
 SQL
