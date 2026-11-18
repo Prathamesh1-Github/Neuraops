@@ -273,7 +273,7 @@ export function ProductionInputForm() {
             {dup.length > 0 && (
               <div className="mx-5 mb-3 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
-                Already recorded for this date and shift ({num(dup.reduce((s, d) => s + d.totalUnitsProduced, 0))} units). Saving again adds another entry — switch this machine off if it's a repeat.
+                Already recorded for this date and shift ({num(dup.reduce((s, d) => s + d.totalUnitsProduced, 0))} units). The same product can't be entered twice for a shift — switch this machine off, or to correct the figures delete the entry on the Production page and enter it again.
               </div>
             )}
             {e.ran && expanded && (

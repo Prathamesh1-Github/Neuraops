@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '@/lib/auth';
 import { Link } from 'react-router-dom';
 import { Boxes, PackagePlus, Layers } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
@@ -26,6 +27,7 @@ const TYPES = [
 ] as const;
 
 export default function InventoryPage() {
+  const { can } = useAuth();
   const [type, setType] = useState<(typeof TYPES)[number]['value']>('all');
   const [a, setA] = useState({ orderingCost: 2000, setupCost: 5000, holdingRate: 20 });
   const [applied, setApplied] = useState(a);
@@ -66,8 +68,8 @@ export default function InventoryPage() {
         description="Every material and product against its reorder point, with days of cover and economic order quantities from the last 30 days of actual usage."
         icon={Boxes}
         actions={<>
-          <Button variant="outline" asChild><Link to="/productproduction-entry"><Layers className="mr-1.5 h-4 w-4" />Record production</Link></Button>
-          <Button asChild><Link to="/rawmaterialstock-entry"><PackagePlus className="mr-1.5 h-4 w-4" />Receive stock</Link></Button>
+          {can('production.create') && <Button variant="outline" asChild><Link to="/productproduction-entry"><Layers className="mr-1.5 h-4 w-4" />Record production</Link></Button>}
+          {can('grn.create') && <Button asChild><Link to="/rawmaterialstock-entry"><PackagePlus className="mr-1.5 h-4 w-4" />Receive stock</Link></Button>}
         </>}
       />
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

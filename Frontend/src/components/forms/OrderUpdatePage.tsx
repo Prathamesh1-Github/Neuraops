@@ -14,6 +14,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { KpiTile, StatusBadge, EmptyState, ErrorState, LoadingState, Meter } from '@/components/common/ui';
 import { NumberInput, PlainSelect } from '@/components/form/fields';
 import { PAYMENT_MODES, type Order } from '@/types';
+import { ConfirmDialog } from '@/components/admin/kit';
 
 type Update = {
   quantityDelivered: number | null;
@@ -34,6 +35,7 @@ export default function OrderUpdatePage() {
   const form = useDraftForm<Values>({ key: 'order-updates', initial: { updates: {} } });
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
 
   const open = useMemo(() => (orders.data ?? []).filter((o) => o.status === 'In Progress').sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate)), [orders.data]);
   const unpaid = useMemo(() => (orders.data ?? []).filter((o) => o.pendingAmount > 0.5 && o.status !== 'Fully Cancelled').sort((a, b) => String(a.paymentDueDate).localeCompare(String(b.paymentDueDate))), [orders.data]);
@@ -68,7 +70,8 @@ export default function OrderUpdatePage() {
   const deliveringUnits = changes.reduce((s, [, x]) => s + (x.quantityDelivered ?? 0), 0);
   const receiving = changes.reduce((s, [, x]) => s + (x.payAmount ?? 0), 0);
 
-  const save = async () => {
+  // Deliveries cannot be undone (stock leaves, a numbered tax invoice is raised), so every save is reviewed first.
+  const review = () => {
     if (Object.keys(problems).length) {
       toast({ variant: 'destructive', title: 'Fix the highlighted rows', description: Object.values(problems)[0] });
       return;
@@ -77,6 +80,25 @@ export default function OrderUpdatePage() {
       toast({ title: 'Nothing to save', description: 'Enter a delivery quantity, payment or credit note first.' });
       return;
     }
+    setReviewing(true);
+  };
+  const byId = new Map((orders.data ?? []).map((o) => [o._id, o]));
+  const summary = changes.flatMap(([id, x]) => {
+    const o = byId.get(id);
+    const name = o?.orderNumber ?? 'Order';
+    const lines: string[] = [];
+    const q = x.quantityDelivered ?? 0;
+    if (q > 0 && o) {
+      const final = q === o.remainingQuantity;
+      const value = q * o.sellingPrice * (1 + (o.gstRate || 0) / 100) + (final ? o.deliveryCost || 0 : 0);
+      lines.push(`${name}: deliver ${num(q)} ${o.productId?.productName ?? 'units'} → ${final ? 'final' : 'partial'} tax invoice ≈ ${inr2(value)}`);
+    }
+    if ((x.payAmount ?? 0) > 0) lines.push(`${name}: payment received ${inr2(x.payAmount ?? 0)} (${x.payMode})`);
+    if ((x.creditAmount ?? 0) > 0) lines.push(`${name}: credit note ${inr2(x.creditAmount ?? 0)} — ${x.creditReason}`);
+    return lines;
+  });
+
+  const save = async () => {
     setSaving(true);
     try {
       const { data } = await api.put('/orders/bulk-deliver', {
@@ -93,7 +115,9 @@ export default function OrderUpdatePage() {
       setLastSaved(data.message);
       toast({ title: 'Saved', description: data.message });
       orders.reload();
+      setReviewing(false);
     } catch (e) {
+      setReviewing(false);
       toast({ variant: 'destructive', title: 'Nothing was saved', description: errorMessage(e) });
     } finally {
       setSaving(false);
@@ -116,7 +140,7 @@ export default function OrderUpdatePage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiTile label="Open orders" value={num(open.length)} icon={PackageCheck} footer={`${num(open.reduce((s, o) => s + o.remainingQuantity, 0))} units to deliver`} />
         <KpiTile label="Late deliveries" value={num(delayed)} icon={AlertTriangle} footer="Past the promised date" />
-        <KpiTile label="Receivable" value={inr(unpaid.reduce((s, o) => s + o.pendingAmount, 0))} icon={IndianRupee} footer={`${unpaid.length} orders with a balance`} />
+        <KpiTile label="Unpaid order value" value={inr(unpaid.reduce((s, o) => s + o.pendingAmount, 0))} icon={IndianRupee} footer={`${unpaid.length} orders · includes goods not yet delivered`} />
         <KpiTile label="Payments overdue" value={num(overdue)} icon={Receipt} footer="Past the credit period" />
       </div>
 
@@ -254,12 +278,25 @@ export default function OrderUpdatePage() {
               'Enter quantities or payments above'
             )}
           </div>
-          <Button onClick={save} disabled={saving || !changes.length} className="min-w-[10rem]">
+          <Button onClick={review} disabled={saving || !changes.length} className="min-w-[10rem]">
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
             Save {changes.length || ''} update{changes.length === 1 ? '' : 's'}
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={reviewing}
+        onOpenChange={setReviewing}
+        title={`Save ${summary.length} change${summary.length === 1 ? '' : 's'}?`}
+        description={
+          <span className="block space-y-1">
+            {summary.map((line) => <span key={line} className="block">{line}</span>)}
+            {deliveringUnits > 0 && <span className="block pt-2 font-medium text-foreground">Deliveries move stock and raise numbered tax invoices. They cannot be undone — only reversed with a credit note.</span>}
+          </span>
+        }
+        confirmLabel={deliveringUnits > 0 ? 'Deliver and invoice' : 'Save'}
+        onConfirm={save}
+      />
     </div>
   );
 }

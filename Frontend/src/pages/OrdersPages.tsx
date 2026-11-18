@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '@/lib/auth';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ListChecks, CheckCheck, Plus, Truck, Ban, Loader2, FileText, ArrowLeft, IndianRupee } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
@@ -78,6 +79,7 @@ export function OrdersListPage({ mode }: { mode: 'open' | 'closed' }) {
 export function OrderDetailPage() {
   const { orderId } = useParams();
   const { toast } = useToast();
+  const { can } = useAuth();
   const { data, loading, error, reload } = useFetch<{ order: Order; invoices: Invoice[] }>(`/orders/${orderId}`);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelNote, setCancelNote] = useState('');
@@ -86,7 +88,7 @@ export function OrderDetailPage() {
   if (loading && !data) return <LoadingState />;
   if (error || !data) return <ErrorState message={error ?? 'Order not found'} onRetry={reload} className="mx-auto mt-10 max-w-lg" />;
   const { order: o, invoices } = data;
-  const canCancel = o.status === 'In Progress';
+  const canCancel = o.status === 'In Progress' && can('sales.cancel');
 
   const cancel = async () => {
     setBusy(true);

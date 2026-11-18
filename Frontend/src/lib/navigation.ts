@@ -134,3 +134,10 @@ export function findPage(pathname: string): { group?: NavGroup; item?: NavItem }
   }
   return {};
 }
+
+/** Permission needed to open `path` (from the navigation above), or undefined when none is declared. */
+export function permissionForPath(path: string): string | undefined {
+  const bare = path.split('?')[0];
+  for (const g of NAV) for (const i of g.items) if (i.path === bare) return i.permission;
+  return undefined;
+}

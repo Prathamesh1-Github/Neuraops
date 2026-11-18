@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useAuth } from '@/lib/auth';
+import { permissionForPath } from '@/lib/navigation';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Box, Archive, Package, Building2, Handshake, Cog, Hand, ClipboardList, PackagePlus } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
@@ -12,11 +14,17 @@ import { DetailSheet } from '@/components/common/DetailSheet';
 import { StatusBadge, EmptyState, Meter, KpiTile } from '@/components/common/ui';
 import type { Customer, Machine, ManualJob, Material, Product, StockIntake, Supplier } from '@/types';
 
-const AddButton = ({ to, label }: { to: string; label: string }) => (
-  <Button asChild>
-    <Link to={to}><Plus className="mr-1.5 h-4 w-4" />{label}</Link>
-  </Button>
-);
+/** Link button to an entry form, shown only to roles allowed to open that form. */
+const AddButton = ({ to, label, variant }: { to: string; label: string; variant?: 'outline' }) => {
+  const { can } = useAuth();
+  const permission = permissionForPath(to);
+  if (permission && !can(permission)) return null;
+  return (
+    <Button asChild variant={variant}>
+      <Link to={to}>{variant ? <PackagePlus className="mr-1.5 h-4 w-4" /> : <Plus className="mr-1.5 h-4 w-4" />}{label}</Link>
+    </Button>
+  );
+};
 
 const stockTone = (stock: number, reorder: number, safety: number) => (stock <= safety ? 'bad' : stock <= reorder ? 'warn' : 'good');
 const statusOf = (stock: number, reorder: number, safety: number) => (stock <= safety ? 'Critical' : stock <= reorder ? 'Reorder' : 'Healthy');
@@ -110,7 +118,7 @@ export function MaterialsPage({ kind }: { kind: 'raw' | 'packaging' }) {
     { key: 'price', header: 'Price', align: 'right', value: (m) => m.pricePerUnit, cell: (m) => `${inrUnit(m.pricePerUnit)}/${m.purchaseUOM}`, hideOnMobile: true },
     { key: 'value', header: 'Value', align: 'right', value: (m) => m.currentStockLevel * m.pricePerUnit, cell: (m) => inr(m.currentStockLevel * m.pricePerUnit) },
     { key: 'lead', header: 'Lead time', align: 'right', value: (m) => m.leadTime, cell: (m) => `${m.leadTime} d`, hideOnMobile: true },
-    { key: 'actions', header: '', cell: (m) => <RowActions name={m.rawMaterialName} editTo={`${entry}/${m._id}`} deleteUrl={`${endpoint}/${m._id}`} onDeleted={reload} extra={[{ label: 'Receive stock', icon: PackagePlus, onSelect: () => navigate('/rawmaterialstock-entry') }]} />, className: 'w-10' },
+    { key: 'actions', header: '', cell: (m) => <RowActions name={m.rawMaterialName} editTo={`${entry}/${m._id}`} deleteUrl={`${endpoint}/${m._id}`} onDeleted={reload} extra={[{ label: 'Receive stock', icon: PackagePlus, permission: 'grn.create', onSelect: () => navigate('/rawmaterialstock-entry') }]} />, className: 'w-10' },
   ];
 
   const total = (data ?? []).reduce((s, m) => s + m.currentStockLevel * m.pricePerUnit, 0);
@@ -123,7 +131,7 @@ export function MaterialsPage({ kind }: { kind: 'raw' | 'packaging' }) {
         description={packaging ? 'Cartons and bags. Dispatches use them automatically according to the products they pack.' : 'Resins and masterbatches. Production consumes them according to each product\'s bill of materials.'}
         icon={packaging ? Package : Archive}
         actions={<>
-          <Button variant="outline" asChild><Link to="/rawmaterialstock-entry"><PackagePlus className="mr-1.5 h-4 w-4" />Receive stock</Link></Button>
+          <AddButton to="/rawmaterialstock-entry" label="Receive stock" variant="outline" />
           <AddButton to={entry} label={packaging ? 'Add packaging' : 'Add material'} />
         </>}
       />
