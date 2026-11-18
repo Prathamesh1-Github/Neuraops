@@ -1,0 +1,203 @@
+# NeuraOps — Living Project Memory
+
+> **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
+> Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
+> **Last updated:** 2026-11-19 · **Updated by:** AI-assisted audit (Claude Code) · **Branch:** `pre-development` (from `audit/production-readiness` @ `6e5dbc4`)
+
+**Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
+
+---
+
+## 1. Project identity
+
+- **Name:** NeuraOps. A project by Prathamesh, Smit and Yash.
+- **What:** a multi-tenant SaaS ERP for **plastics injection-moulding manufacturers** (PET preforms, caps, closures, bottles).
+- **Objective:** a reliable, production-grade manufacturing ERP covering the whole lifecycle, not a set of CRUD screens. Plants should be able to drop their spreadsheets.
+- **Two admin levels:** **NeuraOps Super Admin** (onboards companies, approves module entitlements, never sees company operational data) and **Company Admin** (employees, roles, permissions, company operations). Employees get what their role allows within the company's approved modules.
+- **History:** started as a MongoDB/Express app (branches `11-4-2025-yash` etc.); rebuilt on NestJS + PostgreSQL (`MIGRATION.md`); multi-tenancy added (`MULTI_TENANCY_PLAN.md`); Manufacturing Intelligence added (`MANUFACTURING_INTELLIGENCE.md`); production-readiness audit with 26 defect fixes (`AUDIT_REPORT.md`, `docs/REMEDIATION_LOG.md`).
+
+## 2. Technology stack (verified 2026-11-18)
+
+- **Frontend (`Frontend/`):** React 18.3, TypeScript, Vite 5.4, React Router 7, Tailwind 3.4, shadcn/Radix, Axios, Recharts. Forms autosave drafts in the browser. **No automated frontend tests.**
+- **Backend (`Backend/`):** NestJS 11.2, TypeScript strict, Prisma 7.10 with `@prisma/adapter-pg`, PostgreSQL (16 recommended; dev runs 18), class-validator, Helmet, Throttler, Swagger (`/api/docs`, off in production), Resend (email), Argon2, Jest 30 + Supertest.
+- **Infra:** Dockerfiles (non-root API, unprivileged nginx web), `docker-compose.yml` (db, one-off migrate, api, web), `.github/workflows/ci.yml` (**never executed: branch not pushed**), `Backend/scripts/backup.sh` / `restore.sh`.
+- **API base:** `/api/v1`. Liveness `GET /health`; readiness `GET /health/ready`.
+
+## 3. Architecture
+
+- **Modules:** one NestJS module per business area in `Backend/src/modules/` (`access, audit, auth, companies, company-admin, customers, dashboard, email, entitlements, finance, health, intelligence, inventory, invitations, ledgers, machines, manual-jobs, masters, materials, orders, platform, product-production, production, products, stock-intake, suppliers`). `moulds/` and `process/` are **empty leftover directories** (no code).
+- **Tenancy (4 layers) [TEST-PG]:** (1) `PrismaService` proxy refuses tenant-model queries without a company and adds `companyId` to every `where`; (2) `set_config('app.company_id')`, transaction-local; (3) **forced RLS** on every ERP table, failing closed; (4) composite `(company_id, id)` FKs plus `assert_same_company()` triggers on nullable FKs. The API refuses to boot in production under a role that bypasses RLS. App role: `neuraops_app`.
+- **Auth [TEST-PG]:** Argon2id; short-lived HS256 JWT kept in memory on the web; rotating refresh token in an httpOnly cookie plus CSRF header; reuse of a rotated token revokes the family; token version for "sign out everywhere"; equal-timing login; lockout after 5 failures. **No MFA.**
+- **Authorisation [TEST-PG/UNIT]:** global guard, deny by default. Every route needs `@Public`, `@Authenticated`, `@PlatformOnly`, `@ModuleAccess` or `@RequirePermission` (`route-coverage.spec.ts` enforces this). Access = active company + active module + approved entitlement + role permission. Catalogue in `src/modules/access/catalog.ts`.
+- **Transactions:** every multi-step write uses `prisma.transaction()`. Stock rows are locked `FOR UPDATE` in sorted order (`src/database/locks.ts`). Master services that hold stock override `lockForUpdate`. Production entries use a per-machine-day advisory lock.
+- **Numbering:** `nextNumber` / `nextInvoiceNumber` (`src/database/numbering.ts`): advisory lock + numeric max.
+- **Stock ledger:** `recordMovements(tx, …)` in `src/modules/inventory/stock-ledger.ts` must be called in the same transaction as any balance change. The `stock_movements` table is append-only (trigger + grants).
+- **Audit:** `AuditService.record(…, tx)` in the same transaction. `audit_logs` is append-only.
+- **Money:** `double precision`, rounded with `round2` (quantities `round4`), ₹0.50 settle tolerance (D5 pending).
+- **Calculations live on the server.** Forms mirror them for live feedback only.
+
+## 4. Business lifecycle (target)
+
+Master Data → Procurement → Goods Receipt → Material Inspection → Inventory → Production Planning → Production Scheduling → Production Execution → Quality Control → Finished Goods → Dispatch → GST Invoice → Payments → Financial Reports → Manufacturing Intelligence.
+
+**As built today:** GRN → material stock ↑ + payable · machine entry → OEE (no stock) · product entry → BOM consumed, FG ↑ · order → sales ledger · delivery → FG + packaging ↓, tax invoice · payment/credit note → order + ledger · monthly finance → P&L · 20 reports.
+**Missing links:** demand → production (no production orders), purchasing → receipt (no POs), inspection/quarantine, allocation of machines and moulds, parameter monitoring, traceability.
+
+## 5. Module implementation status (35 capabilities)
+
+Totals (2026-11-18 audit): **✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10**
+
+| # | Capability | Status | Note |
+|---|---|---|---|
+| 1 | Company & tenant mgmt | ✅ | onboarding.e2e 40, tenancy-isolation.e2e 19 |
+| 2 | Users, roles, permissions | ✅ | auth.e2e 22; no MFA |
+| 3 | Dashboard & mgmt intelligence | 🟨 | exec overview + 10 reports fixture-tested only |
+| 4 | Machine mgmt | 🟨 | master only; no hour rate/status history |
+| 5 | Mould mgmt | ⬜ | cavities = one number on Machine |
+| 6 | Product & SKU | ✅ | no HSN |
+| 7 | BOM & recipes | ✅ | cycle check, multi-level re-cost; no versions |
+| 8 | Material master | ✅ | no unit conversions |
+| 9 | Inventory & warehouse | 🟧 | ledger ✅ verified; no warehouses/batches/count sheets |
+| 10 | Procurement & POs | ⬜ | |
+| 11 | Goods receipt | ✅ | no reversal/purchase return |
+| 12 | Material inspection | ⬜ | |
+| 13 | Production planning | ⬜ | blocked by D8 |
+| 14 | Production scheduling | ⬜ | |
+| 15 | Production execution | 🟧 | double entry (D8) |
+| 16 | Shift mgmt | 🟧 | enum only |
+| 17 | Machine parameter monitoring | ⬜ | |
+| 18 | IM process mgmt | ⬜ | |
+| 19 | Quality mgmt | 🟧 | counts + report only |
+| 20 | Rejection & rework | 🟧 | counts only |
+| 21 | Batch & lot traceability | ⬜ | GRN batch field only |
+| 22 | Maintenance | ⬜ | dates + typed MTBF/MTTR + due alert |
+| 23 | Sales & customers | 🟧 | **one product per order** |
+| 24 | Dispatch & delivery | ✅ | no challan/e-way bill |
+| 25 | Invoicing | 🟧 | **no IGST / place of supply / HSN** |
+| 26 | Financial mgmt | 🟧 | manual monthly P&L; no GL/GST returns |
+| 27 | Product costing | 🟧 | standard cost; packaging excluded (D4) |
+| 28 | Supplier mgmt | ✅ | |
+| 29 | Customer & supplier ledgers | ✅ | invoiced-basis receivable |
+| 30 | Energy monitoring | ⬜ | field only |
+| 31 | Notifications & alerts | 🟧 | computed, not stored |
+| 32 | Reports & analytics | 🟨 | 20/46 built; 10 reconciled e2e |
+| 33 | Audit logs | ✅ | gaps: price/BOM/payment edits |
+| 34 | System settings | ✅ | INR + fixed UOM enum |
+| 35 | Integrations | 🟧 | Resend email only |
+
+## 6. Verified completed features ([TEST-PG] unless marked)
+
+- Tenant isolation, onboarding, entitlements, roles, auth/session security.
+- GRN → stock → payable (unit check; receipt movement).
+- Product entry → BOM consumption → FG; negative stock refused; deletion reverses movements (audited).
+- Machine entry → OEE (sums; perf ≤ 100%); duplicates and > 24 h refused.
+- Order → delivery (FG + whole packages) → per-delivery invoice → payments/credit notes → ledger; concurrency-safe.
+- Receivable = invoiced − received − credits; advances and unbilled value separate; FIFO ageing.
+- Invoice status follows money; Cancelled refused (D7).
+- Multi-level BOM costing with cycle detection.
+- Stock movement ledger, stock card, counted adjustment with reason, reconciliation, append-only.
+- Document numbering past padding.
+- 10 reports reconciled with operational data; P&L maths [TEST-UNIT].
+- Readiness, request ids, graceful shutdown.
+
+## 7. Partial features (exists → outstanding)
+
+Inventory (ledger → warehouses, batches, quarantine, count sheets) · Production execution (two entries → one entry + production orders + downtime reasons) · Shift (enum → shift master) · Quality/rework (counts → inspections, defect codes, hold) · Sales (single-line → multi-line, quotations, returns) · Invoicing (numbering → IGST, HSN, credit-note docs, e-invoice) · Finance (manual P&L → GL/GST returns or Tally export) · Costing (standard → packaging, hour rate, avg cost) · Alerts (computed → stored/acknowledged) · Reports (20 → reconcile 10 more; 26 need new data) · Integrations (email → accounting, GST portals, machines, import).
+
+## 8. Missing features
+
+Moulds · purchase orders/requisitions · GRN reversal and purchase returns · material inspection/quarantine · production orders/MRP · scheduling · parameter monitoring · process sheets · batch traceability · maintenance work orders · energy metering · sales returns to stock · multi-line orders · quotations · MFA · CSP · frontend tests.
+
+## 9. Business-rule decisions (register: `docs/BUSINESS_RULE_DECISIONS.md`)
+
+| # | Topic | Status | Current behaviour (verified in code) | Proposed | Blocks |
+|---|---|---|---|---|---|
+| D1 | OEE quality vs rework | 🟥 awaiting owner | quality = good ÷ total, rework = good (`production/oee.ts`); FPY separate | (c) strict headline OEE + keep old as "OEE (rework accepted)"; recompute history | OEE change; Phase 6 metric |
+| D2 | Cancelled order financial status | 🟥 awaiting owner | fully cancelled unpaid → "Fully Paid" (`orders/order.model.ts:249`) | add `Cancelled` status + relabel migration | report accuracy |
+| D3 | Sales returns | 🟥 awaiting owner | Return credit note reduces receivable; no stock movement | quarantine → inspect → release/scrap | returns; Phase 6 |
+| D4 | Costing basis | 🟥 awaiting owner | standard cost; GRN updates `lastPurchasePrice`; manual labour/machine/overhead; no packaging | weighted avg + hour rate × cycle + packaging | Phase 10 |
+| D5 | Money precision | 🟥 awaiting owner | `double precision` everywhere | `numeric(14,2)` / qty `numeric(14,4)` after dry run + backup | Phase 11 |
+| D6 | Stock movement ledger | 🟩 approved | **implemented, tested**; not applied to dev DB | — | Phases 2, 6, 7 |
+| D7 | Invoice cancellation | 🟩 approved | Cancelled/Draft refused; credit note required; tested | — | — |
+| D8 | Machine vs product entry | 🟥 awaiting owner | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
+
+**Open questions raised 2026-11-18 (not yet in the register):** (Q1) GST: how to treat already-issued intra-state invoices when adding IGST; is HSN mandatory? (Q2) Accounting scope: full GL/GST returns or Tally export? (Q3) Multi-line sales orders and how to map history.
+
+## 10. Roadmap progress
+
+| # | Phase | Status | Depends on / approval |
+|---|---|---|---|
+| 1 | Stock movement ledger | 🟨 built + 9 e2e; **dev DB migration pending** | owner OK + backup to fix dev DB |
+| 2 | Physical stock count | 🟧 single-item count only | 1 |
+| 3 | Mould management | ⬜ | drop empty orphan tables first (approval) |
+| 4 | Production orders | ⬜ | 1, 3, **D8** |
+| 5 | Purchase orders (+ GRN reversal, purchase return) | ⬜ | 1 |
+| 6 | Quality management | ⬜ | 1, **D3**, D1 |
+| 7 | Batch traceability | ⬜ | 1, 6 |
+| 8 | Maintenance | ⬜ | 3 |
+| 9 | Process parameters & energy | ⬜ | 3 |
+| 10 | Costing upgrade | ⬜ | **D4** |
+| 11 | Financial precision | ⬜ | **D5** |
+| — | GST invoice correctness (proposed insert) | ⬜ | Q1 |
+
+Every phase is a vertical slice: DB → rules → API → frontend → permissions → audit → e2e tests → docs. A screen or a schema alone never counts as done.
+
+## 11. Current development state
+
+- **Branch:** `pre-development` (created 2026-11-19 from `audit/production-readiness` @ `6e5dbc4`, which came from `feat/manufacturing-intelligence`). The only extra commit is the audit docs (`Memory.md`, `NEURAOPS_CURRENT_PROJECT_STATUS.md`). `audit/production-readiness` is left unchanged. **17 commits ahead of `origin/main`, no upstream: never pushed.**
+- **Latest commits:** `6e5dbc4` docs: second-pass audit · `3ce2fc8` frontend dependency advisories · `06b94d7` feat(inventory): stock movement ledger · `a9d90bf` README + decisions · `4dc981b` Docker/CI/backup/readiness · `58dd4be` delivery review, permission-gated UI · `e8b0cc1` numbering past padding · `0f4af67` audit fixes R1–R14.
+- **Current phase:** Phase 1 (stock ledger) close-out.
+- **Latest update (2026-11-18):** full re-audit; tests re-run (117 unit + 186 e2e all pass); 35 capabilities re-rated (8 changes vs the matrix); new findings A1 (GST), A3 (CI never ran), A5 (audit gaps), A8 (API stock edit on master PUT), A9 (pg warning).
+- **Work in progress:** none in the working tree.
+- **Known bugs/defects:** A1 GST type and HSN missing on invoices; A8 master `PUT` accepts a stock change with a generic reason.
+- **Blockers:** dev DB missing `stock_movements` (all stock-moving actions fail there); owner decisions D1–D5, D8.
+- **Dev DB facts [read-only check 2026-11-18]:** orphan migration `20261115120000_process_intelligence` is applied (it has a failed attempt and a finished one); its 11 tables (`moulds`, `mould_events`, `parameter_configs`, `parameter_config_versions`, `parameter_measurements`, `parameter_alerts`, `custom_parameters`, `company_parameter_bundles`, `process_settings`, `kpi_results`, `kpi_settings`) all have **0 rows**; it also added 21 columns to `machines` (e.g. `clamping_force`, `screw_diameter`, `barrel_zones`; sampled columns hold no values) and `productions.mould_code` (all NULL); `stock_movements` absent.
+- **Next immediate task:** with the owner's approval: back up the dev DB, remove the orphan objects (empty tables + extra columns) and the orphan `_prisma_migrations` rows, apply `20261118120000_stock_movements`, verify 0 reconciliation mismatches, then push the branch so CI runs. Next development task: **GST invoice correctness**, then Phase 2.
+
+## 12. Technical risks and known issues
+
+- **Compliance:** inter-state invoices printed as CGST+SGST; no HSN or place of supply (A1).
+- **Inventory:** no GRN reversal; returns never restocked (D3); master `PUT` stock edits (A8); single location.
+- **Production data:** double entry (D8) can make OEE and stock disagree.
+- **Finance:** floating-point money (D5); packaging missing from product cost (D4); D2 mislabels cancelled orders.
+- **Audit:** price, BOM, payment, GRN and finance edits not audited (A5).
+- **Security:** no MFA, no CSP, no error tracker.
+- **Delivery:** CI never executed; Docker never run; no browser click-through; no frontend tests.
+- **Scale:** lists unpaged; every standalone tenant query is a small batch transaction (unmeasured); `pg` concurrent-query deprecation warning (breaks on pg@9).
+- **Re-seed caveat:** `npm run seed` cannot delete old movements (append-only); harmless to reconciliation.
+
+## 13. Testing status (re-run 2026-11-18)
+
+- Backend typecheck, lint, prettier: clean.
+- **Unit:** 117/117 (17 suites). Largest: `intelligence.spec` 27, `order.model.spec` 15, `access.service.spec` 9, `receivables.spec` 7.
+- **E2E on PostgreSQL `neuraops_test` with RLS:** 186/186 (10 suites): onboarding 40, auth 22, integrity 21, operations 21, tenancy-isolation 19, masters 11, platform 11, intelligence-reconciliation 10, stock-ledger 9, intelligence 7. The e2e env refuses any DB whose name lacks `test`.
+- **Regression:** `integrity.e2e` (19 of its 20 tests fail on pre-fix code [DOC]); legacy parity harness `test/regression` not run (needs the old MongoDB API).
+- **Frontend:** `tsc -b` clean; ESLint 0 errors / 23 warnings; **no automated tests**; no click-through.
+- **Outstanding coverage:** e2e reconciliation of 10 reports and the executive overview; D2 behaviour; frontend smoke tests; load tests; Docker runtime; CI run.
+
+## 14. Project conventions
+
+- Read `CLAUDE.md`, `README.md`, `AUDIT_REPORT.md`, `docs/` and this file before changing business logic.
+- **Never** add a Co-Authored-By/AI attribution to commits or PRs. Don't push unless asked. Branch off `main` before committing.
+- Query ERP tables only through `PrismaService`. Raw SQL filters `company_id` explicitly. New ERP models go in `src/database/tenant-models.ts`, with RLS + composite FKs in the migration.
+- Every route has an access decorator.
+- Stock/money read-modify-write: inside `prisma.transaction()`, rows locked first, a stock movement recorded, audited where consequential.
+- Document numbers only via `nextNumber` / `nextInvoiceNumber`.
+- Business rules affecting accounting, stock or production history are never decided silently: add them to `docs/BUSINESS_RULE_DECISIONS.md` and ask the owner.
+- Every defect fix ships with a test that fails on the old code. Keep changes small; don't rewrite working architecture.
+- Master data uses `MasterCrudService` + `crud-controller.factory.ts`. Legacy-compatible route names (`/rawmaterialstock`, `/productproduction`, `/businessCustomer`) are kept.
+- **Dev DB:** never `prisma migrate dev`/reset against `neuraops` without a `pg_dump` and the owner's approval. Tests use `neuraops_test` only.
+- Before committing: Backend `npm run typecheck && npm run lint && npm test && npm run test:e2e`, prettier; Frontend `npx tsc -b && npx eslint .`.
+- **Update this file** after every meaningful change: edit the relevant sections (don't append duplicates), record evidence for status changes, update §11 and the change history.
+
+## 15. Change history
+
+| Date | Change | Evidence |
+|---|---|---|
+| 2026-11-13 | MongoDB → PostgreSQL rebuild (`20261113172038_init`) | `MIGRATION.md` |
+| 2026-11-14 | Multi-tenancy (`20261114120000_multi_tenancy`): companies, RLS, composite FKs, Super Admin portal | `MULTI_TENANCY_PLAN.md`, `MULTI_TENANCY_DATA_MIGRATION_REPORT.md` |
+| 2026-11-15 | Discarded process-intelligence migration attempt; it left an orphan applied migration, 11 empty tables and extra `machines`/`productions` columns on the dev DB | `CLAUDE.md`; [DB-RO] 2026-11-18 |
+| 2026-11-16 | Manufacturing Intelligence: report engine, 20 reports, KPI registry, data quality | `MANUFACTURING_INTELLIGENCE.md`, `9fa74d5` |
+| 2026-11-18 | Production-readiness audit: 26 defects fixed (R1–R26); Docker/CI/backup; stock movement ledger (D6); decisions D1–D8 registered | `AUDIT_REPORT.md`, `docs/REMEDIATION_LOG.md`, commits `0f4af67`…`6e5dbc4` |
+| 2026-11-18 | **This file created.** Full re-audit against code; tests re-run (117 + 186 pass); capability totals recalculated to ✅11/🟨3/🟧11/⬜10 (matrix said ✅15/🟨3/🟧9/⬜8; corrected #3, #21, #22, #23, #25, #26, #27, #32). New findings: GST inter-state/HSN (A1), CI never run (A3), audit gaps (A5), master PUT stock edit (A8), pg warning (A9). Orphan dev-DB tables confirmed empty. Doc staleness found: `AUDIT_REPORT.md` 164 vs 186 e2e; `API_DOCUMENTATION.md` lacks `/inventory/*` and `/health/ready`. | `NEURAOPS_CURRENT_PROJECT_STATUS.md` |
+| 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
