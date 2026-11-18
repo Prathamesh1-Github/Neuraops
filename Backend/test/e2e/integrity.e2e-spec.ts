@@ -8,6 +8,7 @@ import { buildPlant, day, type Plant } from './fixtures';
 describe('Integrity rules from the production-readiness audit (e2e)', () => {
   let t: TestApp;
   let p: Plant;
+  let companyId = '';
   const get = async (path: string) => (await t.api().get(url(path)).expect(200)).body;
   const auditActions = async (action: string) =>
     ((await get(`/company/audit-logs?action=${action}&pageSize=100`)).items as Array<{ metadata: unknown }>).map(
@@ -16,7 +17,7 @@ describe('Integrity rules from the production-readiness audit (e2e)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    await resetDatabase(t);
+    companyId = (await resetDatabase(t)).companyId;
     p = await buildPlant(t);
     // Finished stock to deliver: 2,000 preforms → 2,000 bottles (+ 2,000 of the 10,000 caps).
     await t
@@ -423,6 +424,45 @@ describe('Integrity rules from the production-readiness audit (e2e)', () => {
       expect(await costOf(p.preformId)).toBeCloseTo(preform0 + 0.5, 4);
       expect(await costOf(p.bottleId)).toBeCloseTo(bottle0 + 0.5, 4);
       expect(await costOf(packId)).toBeCloseTo(pack0 + 6, 4);
+    });
+  });
+
+  describe('document numbering', () => {
+    it('keeps counting past the padding (GRN-…-999 → 1000 → 1001) instead of reissuing a used number', async () => {
+      const now = new Date();
+      const prefix = `GRN-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}-`;
+      await t.owner.stockIntake.create({
+        data: {
+          companyId,
+          grnNumber: `${prefix}999`,
+          rawMaterialId: 'RM-PET',
+          batchNumber: 'OLD',
+          dateReceived: now,
+          quantityReceived: 1,
+          unitOfMeasurement: 'KG',
+          pricePerUnit: 1,
+          stockLocation: 'Silo',
+          supplierName: 'Resin Co',
+        },
+      });
+      const grn = async (batch: string) =>
+        (
+          await t
+            .api()
+            .post(url('/rawmaterialstock'))
+            .send({
+              rawMaterialId: 'RM-PET',
+              batchNumber: batch,
+              dateReceived: now.toISOString(),
+              quantityReceived: 1,
+              pricePerUnit: 100,
+              stockLocation: 'Silo',
+              supplierName: 'Resin Co',
+            })
+            .expect(201)
+        ).body.stockEntry.grnNumber as string;
+      expect(await grn('N1')).toBe(`${prefix}1000`);
+      expect(await grn('N2')).toBe(`${prefix}1001`);
     });
   });
 

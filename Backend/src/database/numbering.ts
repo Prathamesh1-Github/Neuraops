@@ -1,36 +1,31 @@
 import { currentCompanyId } from '../common/context/request-context';
 import { advisoryLock } from './locks';
+import { Prisma } from '../generated/prisma/client';
 import type { Tx } from './prisma.service';
 
 export type NumberedDocument = 'order' | 'invoice' | 'grn';
 
-async function lastNumber(tx: Tx, kind: NumberedDocument, prefix: string): Promise<string | null | undefined> {
-  switch (kind) {
-    case 'order':
-      return (
-        await tx.order.findFirst({
-          where: { orderNumber: { startsWith: prefix } },
-          orderBy: { orderNumber: 'desc' },
-          select: { orderNumber: true },
-        })
-      )?.orderNumber;
-    case 'invoice':
-      return (
-        await tx.invoice.findFirst({
-          where: { invoiceNumber: { startsWith: prefix } },
-          orderBy: { invoiceNumber: 'desc' },
-          select: { invoiceNumber: true },
-        })
-      )?.invoiceNumber;
-    case 'grn':
-      return (
-        await tx.stockIntake.findFirst({
-          where: { grnNumber: { startsWith: prefix } },
-          orderBy: { grnNumber: 'desc' },
-          select: { grnNumber: true },
-        })
-      )?.grnNumber;
-  }
+/** Where each numbered document keeps its number (fixed identifiers, never user input). */
+const NUMBER_COLUMNS = {
+  order: Prisma.sql`SELECT order_number AS n FROM orders`,
+  invoice: Prisma.sql`SELECT invoice_number AS n FROM invoices`,
+  grn: Prisma.sql`SELECT grn_number AS n FROM stock_intakes`,
+} as const satisfies Record<NumberedDocument, Prisma.Sql>;
+
+/**
+ * Highest sequence number already used after `prefix`, compared as a NUMBER. Comparing the strings
+ * (the previous approach) breaks as soon as a sequence outgrows its padding: "GRN-202611-999" sorts
+ * after "GRN-202611-1000", so 1000 was handed out again and every later document failed.
+ * The prefix is matched with left() rather than LIKE, so "_" or "%" in a company prefix are literal.
+ */
+async function lastSequence(tx: Tx, kind: NumberedDocument, prefix: string, companyId: string): Promise<number> {
+  const [row] = await tx.$queryRaw<Array<{ seq: string | null }>>`
+    SELECT max(substr(n, char_length(${prefix}) + 1)::numeric)::text AS seq
+      FROM (${NUMBER_COLUMNS[kind]} WHERE company_id = ${companyId}::char(24)) docs
+     WHERE n IS NOT NULL
+       AND left(n, char_length(${prefix})) = ${prefix}
+       AND substr(n, char_length(${prefix}) + 1) ~ '^[0-9]+$'`;
+  return row?.seq ? Number(row.seq) : 0;
 }
 
 /**
@@ -43,8 +38,7 @@ export async function nextNumber(tx: Tx, kind: NumberedDocument, prefix: string,
   const companyId = currentCompanyId();
   if (!companyId) throw new Error('Document numbers can only be generated inside a company');
   await advisoryLock(tx, `doc-number:${companyId}:${prefix}`);
-  const last = await lastNumber(tx, kind, prefix);
-  const lastSeq = last ? parseInt(last.slice(prefix.length), 10) || 0 : 0;
+  const lastSeq = await lastSequence(tx, kind, prefix, companyId);
   return `${prefix}${String(lastSeq + 1).padStart(pad, '0')}`;
 }
 

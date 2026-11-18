@@ -88,8 +88,10 @@ export class CompanyLifecycleService {
         break;
     }
     const updated = await this.prisma.transaction(async (tx) => {
-      const row = await tx.company.update({
-        where: { id: companyId },
+      // Only if the status is still the one checked above: two Super Admins acting at once
+      // (e.g. suspend and archive) must not both pass the transition check.
+      const { count } = await tx.company.updateMany({
+        where: { id: companyId, status: company.status },
         data: {
           status: to,
           statusReason: reason?.trim() || null,
@@ -98,6 +100,14 @@ export class CompanyLifecycleService {
           ...(to === 'ARCHIVED' ? { archivedAt: new Date() } : {}),
         },
       });
+      if (!count) {
+        throw new CodedError(
+          HttpStatus.CONFLICT,
+          'The company status changed while you were working. Reload and try again.',
+          'INVALID_TRANSITION',
+        );
+      }
+      const row = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
       if (to === 'ARCHIVED') {
         await tx.invitation.updateMany({
           where: { companyId, status: 'PENDING' },

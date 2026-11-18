@@ -96,6 +96,19 @@ export function qualityPerformance(ds: Dataset, b: ReportBuilder): void {
   if (!cur.rows.length) b.noData('production entries');
   if (cur.source === 'machine')
     b.note('No product entries in the period: quality is taken from machine entries, without material cost.');
+  else {
+    // Machine entries (OEE) record the same output separately; say so when they tell a different story,
+    // so the rejection rate here can be reconciled with OEE quality on the machine reports.
+    const me = machineEntries(ds, ctx, false);
+    const meTotal = me.reduce((t, e) => t + e.total, 0);
+    if (meTotal > 0) {
+      const meRate = (100 * me.reduce((t, e) => t + e.scrap, 0)) / meTotal;
+      if (s.scrapRate !== null && Math.abs(meRate - s.scrapRate) >= 0.5)
+        b.note(
+          `Rejection here comes from product entries (${fmt.n(s.total)} units). Machine entries for the same period record ${fmt.n(meTotal)} units at ${meRate.toFixed(2)}% rejection — that figure drives OEE quality on the machine reports. Check that both are entered for every run.`,
+        );
+    }
+  }
 
   const claims = (inRange: (d: Date) => boolean) =>
     sum(
@@ -289,6 +302,7 @@ export function qualityPerformance(ds: Dataset, b: ReportBuilder): void {
     }
   }
   b.method(
+    'Source: product entries (they move stock and carry material cost); machine entries only when a period has no product entries.',
     'Rejection = Σ scrap ÷ Σ total; rework = Σ rework ÷ Σ total; first-pass yield = Σ (good − rework) ÷ Σ total.',
     'Scrap material cost = Σ entry material cost ÷ entry total × entry scrap (product entries).',
     'Quality claims = credit notes with reason Quality Issue or Return, dated in the period.',
