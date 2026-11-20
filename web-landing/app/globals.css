@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ */
+/* Napsoroq design tokens                                              */
+/* Matched to the ERP theme (Frontend/src/index.css, dark mode):       */
+/* resin teal for structure and actions, teal-tinted charcoal          */
+/* surfaces, clear-PET off-white, amber only for attention.            */
+/* ------------------------------------------------------------------ */
+:root {
+  --ink-950: #0b1519; /* page — ERP dark background 197 38% 7% */
+  --ink-900: #111d22; /* panels — ERP dark card 197 34% 10% */
+  --ink-850: #162429;
+  --ink-800: #1c2b30; /* ERP dark secondary 197 26% 15% */
+  --ink-700: #25353c; /* ERP dark border 197 24% 19% */
+  --ink-600: #36474e;
+  --steel-500: #6a7b81; /* mould-steel grey */
+  --steel-400: #8d9fa5; /* ERP dark muted text */
+  --steel-300: #b6c5c8;
+  --bluegrey: #547383;
+  --paper: #f3f6f7; /* clear-PET off-white — ERP light background 195 22% 96% */
+  --paper-200: #e3eaed;
+  --paper-300: #cfdadd; /* ERP light border */
+  --white: #ffffff;
+
+  --resin: #2db4be; /* resin teal on dark — ERP dark primary 184 62% 46% */
+  --resin-bright: #41c9d2; /* hover */
+  --resin-deep: #0e6c77; /* resin teal on light — ERP light primary 186 79% 26% */
+  --resin-ink: #0c424b;
+  --resin-tint: #83dce2; /* ERP dark accent text 184 62% 70% */
+
+  --ok: #41aa79; /* ERP dark success */
+  --ok-dark: #2e8a5e;
+  --warn: #eea62b; /* ERP dark warning (amber) */
+  --bad: #d34c45; /* ERP dark destructive */
+
+  /* Chart series: the ERP's validated categorical palette (--series-1/2). */
+  --chart-1-light: #008ea1;
+  --chart-2-light: #bd7206;
+  --chart-1-dark: #1aa3b0;
+  --chart-2-dark: #c4821c;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --nav-h: 72px;
+}
+
+@theme inline {
+  --color-ink-950: var(--ink-950);
+  --color-ink-900: var(--ink-900);
+  --color-ink-850: var(--ink-850);
+  --color-ink-800: var(--ink-800);
+  --color-ink-700: var(--ink-700);
+  --color-ink-600: var(--ink-600);
+  --color-steel-500: var(--steel-500);
+  --color-steel-400: var(--steel-400);
+  --color-steel-300: var(--steel-300);
+  --color-bluegrey: var(--bluegrey);
+  --color-paper: var(--paper);
+  --color-paper-200: var(--paper-200);
+  --color-paper-300: var(--paper-300);
+  --color-resin: var(--resin);
+  --color-resin-bright: var(--resin-bright);
+  --color-resin-deep: var(--resin-deep);
+  --color-resin-ink: var(--resin-ink);
+  --color-resin-tint: var(--resin-tint);
+  --color-ok: var(--ok);
+  --color-ok-dark: var(--ok-dark);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --ease-expo: var(--ease-out-expo);
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+html {
+  background: var(--ink-950);
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+body {
+  background: var(--ink-950);
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  overflow-x: clip;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--resin);
+  color: var(--ink-950);
+}
+
+:focus-visible {
+  outline: 2px solid var(--resin);
+  outline-offset: 3px;
+}
+/* Bright resin is too faint on paper; use the ERP's light-mode teal there. */
+.bg-paper :focus-visible {
+  outline-color: var(--resin-deep);
+}
+
+[id] {
+  scroll-margin-top: var(--nav-h);
+}
+
+/* ------------------------------------------------------------------ */
+/* Typography primitives                                               */
+/* ------------------------------------------------------------------ */
+.display {
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.9;
+  text-transform: uppercase;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem; /* 11px */
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lines of a headline are masked so they can rise into view. */
+.line-mask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+.line-mask > span {
+  display: block;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------ */
+/* Hero entrance: hidden only once JS is known to be running, with a   */
+/* CSS failsafe so the headline is never stuck invisible.              */
+/* ------------------------------------------------------------------ */
+.js [data-hero-reveal] {
+  opacity: 0;
+  animation: hero-failsafe 0.01s linear 4s forwards;
+}
+@keyframes hero-failsafe {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Surfaces                                                            */
+/* ------------------------------------------------------------------ */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mix-blend-mode: overlay;
+}
+
+.hairline-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+.hairline-grid-light {
+  background-image:
+    linear-gradient(to right, rgb(11 21 25 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(11 21 25 / 0.06) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+
+/* Machined-panel look for floating data cards. */
+.panel {
+  background: linear-gradient(180deg, rgb(28 43 48 / 0.92), rgb(17 29 34 / 0.92));
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 24px 48px -24px rgb(0 0 0 / 0.8);
+  backdrop-filter: blur(8px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Dialog                                                              */
+/* ------------------------------------------------------------------ */
+dialog::backdrop {
+  background: rgb(11 21 25 / 0.72);
+  backdrop-filter: blur(6px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion: no smooth scroll, no idle loops.                    */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .js [data-hero-reveal] {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D stack labels (rendered by drei <Html>)                           */
+/* ------------------------------------------------------------------ */
+.stack-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  white-space: nowrap;
+  transform: translate(0, -50%);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--steel-400);
+  transition: color 400ms;
+}
+.stack-label[data-side="left"] {
+  transform: translate(-100%, -50%);
+}
+.stack-label::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
+  align-self: center;
+}
+.stack-label__code {
+  color: var(--steel-500);
+}
+.stack-label[data-active="true"] {
+  color: var(--paper);
+}
+.stack-label[data-active="true"] .stack-label__code {
+  color: var(--resin);
+}
