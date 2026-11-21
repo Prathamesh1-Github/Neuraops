@@ -1225,6 +1225,53 @@ export const vapi: Profile = {
       },
     ],
     settings: { day: -80, rules: { 'cycle-slow': { params: { minDeviation: 20 } } } },
+    fmea: [
+      {
+        processStep: 'Flip-top cap moulding (IMM-23)',
+        failureMode: 'Hinge cracks on first opening',
+        effect: 'Consumer complaint; customer claim',
+        cause: 'Hinge section cooled too fast; mould temperature unstable',
+        detectionControls: 'Flex test on 10 caps per shift',
+        defect: 'HINGE',
+        machine: 'IMM-23',
+        steps: [
+          [
+            -30,
+            {
+              do: 'create',
+              initial: {
+                severity: 7,
+                occurrence: 5,
+                detection: 6,
+                rationale: 'Hinge cracks are the main classified defect on IMM-23.',
+              },
+            },
+          ],
+          [
+            -28,
+            { do: 'plan', action: 'Add a mould-temperature alarm on the hinge circuit', owner: 'production', due: -5 },
+          ],
+        ],
+      },
+      {
+        processStep: 'Dry-offset printing (PRN-01)',
+        failureMode: 'Print smudged or misregistered',
+        effect: 'Container rejected at the customer’s incoming inspection',
+        cause: 'Ink viscosity drifts during the shift',
+        detectionControls: 'Operator checks every container at the out-feed',
+        defect: 'PRINT',
+        machine: 'PRN-01',
+        steps: [
+          [
+            -25,
+            {
+              do: 'create',
+              initial: { severity: 4, occurrence: 6, detection: 3, rationale: 'Frequent but caught at the out-feed.' },
+            },
+          ],
+        ],
+      },
+    ],
     projects: [
       {
         title: 'Body mould cooling channel blockage on IMM-21',

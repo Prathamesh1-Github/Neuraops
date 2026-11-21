@@ -8,12 +8,12 @@ Hand this file to a new session first. Written 2026-11-21 after Operations Intel
 2. Branch: **`feature/operations-intelligence`**, pushed to `origin`. It was cut from `pre-development` @ `98fe522`.
    - `28d83a0` Operations Intelligence phase 1
    - `549d110` phase 2 plus this file (pushed; CI green, incl. Docker image builds)
-   - phase 3 steps 1–3: uncommitted at the time of writing (check `git status`)
+   - `57bf41d` phase 3 steps 1–3; the next commit: steps 4–5 (FMEA, one-pagers). Not pushed.
 3. Check that everything still passes before changing anything (run from `Backend/`):
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 183 unit tests
-   npm run test:e2e    # expect 211 e2e tests on neuraops_test (never the dev DB)
+   npm test            # expect 190 unit tests
+   npm run test:e2e    # expect 217 e2e tests on neuraops_test (never the dev DB)
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
    ```
 
@@ -92,6 +92,11 @@ Pages: dashboard, problems, problem detail, register, project detail, Pareto, fr
 - **5 Whys** (`oi_why_chains`, `WhyChains.tsx` under the project's Causes tab): concluding records the last answer as a *suspected* cause and freezes the chain; verification stays the existing evidence-based cause flow. The fishbone panel already existed.
 - **Demo:** profile `defects:` blocks; Shivneri classifies from day −42 (IMM-01 black-specks episode −21…−15), Rajhans from −35. Uses its own random stream, so the rest of the story is unchanged.
 
+### Phase 3 steps 4–5
+
+- **FMEA** (`operations/fmea.ts`, `fmea.service.ts`, `fmea.controller.ts`, pages `FmeaPage.tsx`, `FmeaDetailPage.tsx`): owner decision **OI-9** — traditional RPN only, labelled as such, never as AIAG & VDA 2019 Action Priority; do not write the AP table from memory. Adding AP later = a new entry in `FMEA_METHODS` (+ allow it in the `fmea.method` setting). Each rating row stores S/O/D, method, method version and result; results are never recalculated. Revised ratings need the action taken; closed items must be reopened before edits.
+- **One-pagers:** `/operations/projects/:id/one-pager` (`OnePagerPage.tsx`), A3 or DMAIC (by methodology, switchable), printable; composed only from the register; empty sections say so.
+
 ### Docs updated
 
 `README.md`, `API_DOCUMENTATION.md`, `MANUFACTURING_INTELLIGENCE.md`, `docs/REMEDIATION_LOG.md` (R27), `Memory.md`.
@@ -148,8 +153,8 @@ Steps 1–3 below are **done** (see "Phase 3 so far"). Continue with step 4.
    - Then add `scrap` by defect type to the Pareto explorer and a defect check sheet.
 2. ~~**SPC.**~~ A p-chart of scrap fraction per entry (attribute data that exists now): centre line, varying control limits, Western Electric rules. Keep control limits clearly separate from specification limits. Don't calculate capability.
 3. ~~**RCA records.**~~ 5 Whys chains and fishbone on projects (causes already have fishbone categories), linked to evidence.
-4. **FMEA register.** Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects. Occurrence evidence can come from defect lines (rate of a defect type for the item's machine/product), shown next to the user's rating, never replacing it. The AIAG & VDA (2019) Action Priority table must be checked against the owner's copy of the handbook before it is relied on.
-5. **A3 and DMAIC one-pagers.** Printable views composed from the project record.
+4. ~~**FMEA register.**~~ Done (see "Phase 3 steps 4–5"). Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects. Occurrence evidence can come from defect lines (rate of a defect type for the item's machine/product), shown next to the user's rating, never replacing it. The AIAG & VDA (2019) Action Priority table must be checked against the owner's copy of the handbook before it is relied on.
+5. ~~**A3 and DMAIC one-pagers.**~~ Done. Printable views composed from the project record.
 6. **Poka-Yoke proposals.** Record proposals, test them and verify their effectiveness.
 
 Every phase is a vertical slice: DB → rules → API → frontend → permissions → audit → unit and e2e tests → demo environment → docs and Memory.md.

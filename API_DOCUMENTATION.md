@@ -122,6 +122,9 @@ Module: `operations` (requested by the company and approved by the Super Admin, 
 | POST / PATCH | `/operations/projects/:id/actions[/:actionId]` · `/causes[/:causeId]` | manage | Action plan; causes (verifying needs evidence) |
 | POST / DELETE | `/operations/projects/:id/members[/:memberId]` | manage | RACI |
 | POST / PUT / DELETE | `/operations/projects/:id/whys[/:chainId]` | manage | 5 Whys chains (`effect`, `steps: [{ answer, evidence }]`, ≤ 10). Edit/delete refused (409) once concluded |
+| GET / POST | `/operations/fmea` | view / manage | FMEA register (filters `status`, `projectId`, `problemId`), open items first by current RPN. Create with `processStep`, `failureMode`, `effect`, `cause` (+ controls, links to `problemId`, `projectId`, `defectTypeId`, `machineCode`, `productId`) and optional `initial` assessment. Numbered `FMEA-0001` per company |
+| GET / PATCH | `/operations/fmea/:id` | view / manage | Item with assessment history and recorded occurrence (ppm of the linked defect type, last 90 days, lower bound; needs `production.view`). PATCH edits fields or `status` (open → action_planned needs a recommended action, action_taken needs the action taken, closed needs a rating); closed items must be reopened first |
+| POST | `/operations/fmea/:id/ratings` | manage | Append-only assessment: `stage` initial \| revised (revised needs the action taken), `severity`, `occurrence`, `detection` (1–10), `rationale`. Stored with method `rpn` v1 and its result. **Traditional RPN, not AIAG & VDA 2019 Action Priority** (owner decision OI-9) |
 | POST | `/operations/projects/:id/whys/:chainId/conclude` | manage | Records the last answer as a **suspected** cause (`category` = 6M) and freezes the chain; audited `oi.whys.concluded` |
 
 ### Machines

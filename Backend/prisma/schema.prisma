@@ -437,6 +437,7 @@ model Product {
   packagingUsages    PackagingProductUsage[]
   customerProducts   CustomerProduct[]
   productions        Production[]
+  fmeaItems          OiFmeaItem[]
   productProductions ProductProduction[]
   orders             Order[]
   invoiceItems       InvoiceItem[]
@@ -648,8 +649,9 @@ model DefectType {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  lines   ProductionDefect[]
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lines     ProductionDefect[]
+  fmeaItems OiFmeaItem[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -1367,8 +1369,9 @@ model OiProblem {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  project OiProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project   OiProject?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  fmeaItems OiFmeaItem[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1433,6 +1436,7 @@ model OiProject {
   members      OiProjectMember[]
   events       OiProjectEvent[]
   whyChains    OiWhyChain[]
+  fmeaItems    OiFmeaItem[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1566,6 +1570,87 @@ model OiProjectEvent {
 
   @@index([companyId, projectId, createdAt])
   @@map("oi_project_events")
+}
+
+enum OiFmeaStatus {
+  OPEN           @map("open")
+  ACTION_PLANNED @map("action_planned")
+  ACTION_TAKEN   @map("action_taken")
+  CLOSED         @map("closed")
+}
+
+enum OiFmeaRatingStage {
+  /// Risk as it stands with the current controls.
+  INITIAL @map("initial")
+  /// Risk after the recommended action was taken.
+  REVISED @map("revised")
+}
+
+/// Process FMEA register. Risk ratings are not stored on the item but in OiFmeaRating (append-only and
+/// method-versioned). Ratings are always entered by a person; nothing here is rated automatically.
+model OiFmeaItem {
+  id                 String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId          String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number             String
+  processStep        String       @map("process_step")
+  function           String?
+  failureMode        String       @map("failure_mode")
+  effect             String
+  cause              String
+  preventionControls String?      @map("prevention_controls")
+  detectionControls  String?      @map("detection_controls")
+  recommendedAction  String?      @map("recommended_action")
+  actionOwnerUserId  String?      @map("action_owner_user_id") @db.Char(24)
+  actionDueDate      DateTime?    @map("action_due_date") @db.Timestamptz(3)
+  actionTaken        String?      @map("action_taken")
+  status             OiFmeaStatus @default(OPEN)
+  problemId          String?      @map("problem_id") @db.Char(24)
+  projectId          String?      @map("project_id") @db.Char(24)
+  defectTypeId       String?      @map("defect_type_id") @db.Char(24)
+  machineCode        String?      @map("machine_code")
+  productId          String?      @map("product_id") @db.Char(24)
+  createdById        String?      @map("created_by_id") @db.Char(24)
+  createdByEmail     String?      @map("created_by_email")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  problem    OiProblem?     @relation(fields: [problemId], references: [id], onDelete: Restrict)
+  project    OiProject?     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  defectType DefectType?    @relation(fields: [defectTypeId], references: [id], onDelete: SetNull)
+  product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  ratings    OiFmeaRating[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@map("oi_fmea_items")
+}
+
+/// Append-only risk assessments of an FMEA item. Each row keeps the inputs, the method and its version, and
+/// the result the method gave at the time, so switching or revising a method never rewrites past assessments.
+model OiFmeaRating {
+  id            String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId     String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  itemId        String            @map("item_id") @db.Char(24)
+  stage         OiFmeaRatingStage
+  severity      Int
+  occurrence    Int
+  detection     Int
+  /// Method key from operations/fmea.ts (e.g. "rpn").
+  method        String
+  methodVersion Int               @map("method_version")
+  /// What the method produced, e.g. { "rpn": 240 }.
+  result        Json
+  rationale     String
+  ratedById     String?           @map("rated_by_id") @db.Char(24)
+  ratedByEmail  String?           @map("rated_by_email")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  item OiFmeaItem @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, itemId, createdAt])
+  @@map("oi_fmea_ratings")
 }
 
 /// Per-company overrides of detection-rule parameters and priority weights (defaults live in code).
@@ -1770,6 +1855,7 @@ model Company {
   oiProjects         OiProject[]
   oiSettings         OiSetting[]
   oiKpiTargets       OiKpiTarget[]
+  oiFmeaItems        OiFmeaItem[]
 
   @@index([status])
   @@index([createdAt])

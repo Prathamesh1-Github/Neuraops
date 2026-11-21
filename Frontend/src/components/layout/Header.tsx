@@ -47,6 +47,16 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
     crumbs.push({ label: 'Sales' }, { label: 'Orders in progress', to: '/in-progressorders' }, { label: 'Order' });
   } else if (pathname.startsWith('/invoicedetails/')) {
     crumbs.push({ label: 'Finance' }, { label: 'Invoices', to: '/invoices' }, { label: 'Invoice' });
+  } else {
+    // Operations detail pages: Operations › list › record (e.g. an FMEA item, a project or its one-pager).
+    const OPS_DETAIL: Array<[RegExp, string, string, string]> = [
+      [/^\/operations\/problems\/[a-f0-9]{24}$/, 'Problems', '/operations/problems', 'Problem'],
+      [/^\/operations\/projects\/[a-f0-9]{24}\/one-pager$/, 'Improvement register', '/operations/projects', 'One-pager'],
+      [/^\/operations\/projects\/[a-f0-9]{24}$/, 'Improvement register', '/operations/projects', 'Project'],
+      [/^\/operations\/fmea\/[a-f0-9]{24}$/, 'FMEA', '/operations/fmea', 'Item'],
+    ];
+    const hit = OPS_DETAIL.find(([re]) => re.test(pathname));
+    if (hit) crumbs.push({ label: 'Operations' }, { label: hit[1], to: hit[2] }, { label: hit[3] });
   }
 
   const high = alerts.filter((a) => a.severity === 'high').length;

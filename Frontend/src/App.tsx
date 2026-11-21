@@ -28,6 +28,9 @@ import FrameworksPage from '@/pages/operations/FrameworksPage';
 import OperationsSettingsPage from '@/pages/operations/SettingsPage';
 import TargetsPage from '@/pages/operations/TargetsPage';
 import QualityPage from '@/pages/operations/QualityPage';
+import FmeaPage from '@/pages/operations/FmeaPage';
+import FmeaDetailPage from '@/pages/operations/FmeaDetailPage';
+import OnePagerPage from '@/pages/operations/OnePagerPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
@@ -134,8 +137,11 @@ export default function App() {
               <Route path="operations/problems/:id" element={P('operations.view', <ProblemDetailPage />)} />
               <Route path="operations/projects" element={P('operations.view', <ProjectsPage />)} />
               <Route path="operations/projects/:id" element={P('operations.view', <ProjectDetailPage />)} />
+              <Route path="operations/projects/:id/one-pager" element={P('operations.view', <OnePagerPage />)} />
               <Route path="operations/pareto" element={P('operations.view', <ParetoPage />)} />
               <Route path="operations/quality" element={P('operations.view', <QualityPage />)} />
+              <Route path="operations/fmea" element={P('operations.view', <FmeaPage />)} />
+              <Route path="operations/fmea/:id" element={P('operations.view', <FmeaDetailPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
               <Route path="operations/targets" element={P('operations.view', <TargetsPage />)} />

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Layers, Pencil, Plus, Ruler, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, FileText, Layers, Pencil, Plus, Ruler, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useFetch } from '@/hooks/useFetch';
@@ -79,8 +79,10 @@ export default function ProjectDetailPage() {
         title={`${p.number} · ${p.title}`}
         icon={Layers}
         description={`${METHODOLOGY_LABELS[p.methodology]} · ${p.methodology === 'dmaic' ? `DMAIC: ${p.dmaic}` : `PDCA: ${p.pdca}`} · ${p.source === 'problem' ? 'from a detected problem' : 'created by hand'} · owner ${p.owner?.name ?? 'not set'}`}
-        actions={manage && (
+        actions={(
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild><Link to={`/operations/projects/${p.id}/one-pager`}><FileText className="mr-1.5 h-4 w-4" />{p.methodology === 'dmaic' ? 'DMAIC' : 'A3'} one-pager</Link></Button>
+            {manage && <>
             <Button variant="outline" onClick={() => open('edit', {
               title: p.title, problemStatement: p.problemStatement, methodology: p.methodology,
               targetValue: p.targetValue?.toString() ?? '', targetDate: p.targetDate ? toInputDate(p.targetDate) : '',
@@ -89,6 +91,7 @@ export default function ProjectDetailPage() {
               estimatedBenefitNote: p.estimatedBenefit?.note ?? '', dataQualityNote: p.dataQualityNote ?? '', ownerUserId: p.owner?.userId ?? 'none',
             })}><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
             <Button onClick={() => open('stage', { to: nextForward?.allowed ? nextForward.stage : '' })}>Change stage</Button>
+            </>}
           </div>
         )}
       />

@@ -1263,6 +1263,111 @@ export const pune: Profile = {
         days: 60,
       },
     ],
+    fmea: [
+      {
+        processStep: 'Preform injection (IMM-01)',
+        failureMode: 'Black specks in the preform wall',
+        effect: 'Bottles rejected by the customer’s vision system; lot held',
+        cause: 'Resin degrading at worn hot-runner nozzle tips',
+        preventionControls: 'Quarterly service; dryer dew-point check each shift',
+        detectionControls: 'Visual check of 5 preforms per hour at the press',
+        defect: 'BLKSPK',
+        machine: 'IMM-01',
+        steps: [
+          [
+            -38,
+            {
+              do: 'create',
+              initial: {
+                severity: 7,
+                occurrence: 6,
+                detection: 5,
+                rationale:
+                  'Specks seen most weeks since defect recording began; hourly visual check misses small ones.',
+              },
+            },
+          ],
+          [
+            -36,
+            {
+              do: 'plan',
+              action: 'Replace nozzle tips; add a tip inspection to the quarterly service',
+              owner: 'production',
+              due: -14,
+            },
+          ],
+          [
+            -14,
+            {
+              do: 'taken',
+              text: 'Tips replaced after the black-specks spike; tip inspection added to the service checklist',
+            },
+          ],
+          [
+            -7,
+            {
+              do: 'rate',
+              stage: 'revised',
+              ratings: {
+                severity: 7,
+                occurrence: 3,
+                detection: 5,
+                rationale: 'Black specks down to a few hundred a week since the new tips.',
+              },
+            },
+          ],
+        ],
+      },
+      {
+        processStep: 'Stretch blow moulding (SBM-01)',
+        failureMode: 'Thin wall / rocker bottom',
+        effect: 'Bottle fails the top-load test at the filler',
+        cause: 'Preform reheating profile drifts after a cold start',
+        detectionControls: 'Wall-thickness gauge on 2 bottles per hour',
+        defect: 'THIN',
+        machine: 'SBM-01',
+        steps: [
+          [
+            -30,
+            {
+              do: 'create',
+              initial: {
+                severity: 6,
+                occurrence: 5,
+                detection: 4,
+                rationale: 'Largest classified defect on the blow moulder; gauge catches most.',
+              },
+            },
+          ],
+          [
+            -29,
+            { do: 'plan', action: 'Check the reheating lamp profile at every start-up', owner: 'production', due: -10 },
+          ],
+        ],
+      },
+      {
+        processStep: 'Preform packing',
+        failureMode: 'Neck finish damaged in the octabin',
+        effect: 'Leaking closures at the customer',
+        cause: 'Preforms dropped from the conveyor into a nearly empty box',
+        detectionControls: 'None before dispatch',
+        defect: 'NECK',
+        steps: [
+          [
+            -20,
+            {
+              do: 'create',
+              initial: {
+                severity: 8,
+                occurrence: 3,
+                detection: 7,
+                rationale: 'Rare, but a leaking closure reaches the end customer.',
+              },
+            },
+          ],
+        ],
+      },
+    ],
     projects: [
       {
         title: 'Compressor trips on the stretch blow moulder',

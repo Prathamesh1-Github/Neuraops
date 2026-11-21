@@ -18,6 +18,7 @@ import { IntelligenceService } from '../../src/modules/intelligence/intelligence
 import type { Stage } from '../../src/modules/operations/lifecycle';
 import { OperationsService, type Caller } from '../../src/modules/operations/operations.service';
 import { ProjectsService } from '../../src/modules/operations/projects.service';
+import { FmeaService } from '../../src/modules/operations/fmea.service';
 import { day } from './calendar';
 import { isPast, setClock } from './clock';
 import type { OnboardedCompany } from './platform';
@@ -55,6 +56,29 @@ export interface ProjectStory {
   steps: Array<[number, StoryStep]>;
 }
 
+type Ratings = { severity: number; occurrence: number; detection: number; rationale: string };
+
+/** One step of an FMEA item's story (traditional RPN; people rate, never the app). */
+export type FmeaStep =
+  | { do: 'create'; initial?: Ratings; by?: Who }
+  | { do: 'plan'; action: string; owner: Who; due: number; by?: Who }
+  | { do: 'taken'; text: string; by?: Who }
+  | { do: 'rate'; stage: 'initial' | 'revised'; ratings: Ratings; by?: Who }
+  | { do: 'close'; by?: Who };
+
+export interface FmeaStory {
+  processStep: string;
+  failureMode: string;
+  effect: string;
+  cause: string;
+  preventionControls?: string;
+  detectionControls?: string;
+  /** Defect type code (must exist on the day the item is created). */
+  defect?: string;
+  machine?: string;
+  steps: Array<[number, FmeaStep]>;
+}
+
 export interface OperationsProfile {
   /** Weekday of the routine detection run (1 = Monday). */
   scanWeekday: number;
@@ -69,18 +93,22 @@ export interface OperationsProfile {
   /** KPI targets the Company Admin sets (history kept; a later entry for the same KPI and machine replaces it). */
   targets?: Array<{ day: number; kpiId: string; machine?: string; target: number; reason: string }>;
   projects: ProjectStory[];
+  /** FMEA register entries the production team builds (runs at 09:15). */
+  fmea?: FmeaStory[];
 }
 
 export class OperationsPlayer {
   private readonly ops: OperationsService;
   private readonly projects: ProjectsService;
+  private readonly fmea: FmeaService;
+  private readonly fmeaIds = new Map<number, string>();
   private readonly ids = new Map<string, string>();
   private readonly done = new Set<string>();
   private lastScan: Date | null = null;
   readonly stats = { scans: 0, problems: 0, validated: 0, dismissed: 0, projects: 0 };
 
   constructor(
-    prisma: PrismaService,
+    private readonly prisma: PrismaService,
     private readonly p: Profile,
     private readonly c: OnboardedCompany,
     private readonly cfg: OperationsProfile,
@@ -88,6 +116,56 @@ export class OperationsPlayer {
     const audit = new AuditService(prisma);
     this.ops = new OperationsService(prisma, new IntelligenceService(prisma), audit);
     this.projects = new ProjectsService(prisma, this.ops, audit);
+    this.fmea = new FmeaService(prisma, audit);
+  }
+
+  private async runFmea(i: number, story: FmeaStory, step: FmeaStep): Promise<void> {
+    const who = step.by ?? 'production';
+    const id = this.fmeaIds.get(i);
+    if (step.do === 'create') {
+      const defect = story.defect
+        ? await this.c.as(this.p.actors[who], () =>
+            this.prisma.defectType.findFirstOrThrow({ where: { code: story.defect } }),
+          )
+        : null;
+      const res = await this.as(who, (c) =>
+        this.fmea.create(
+          {
+            processStep: story.processStep,
+            failureMode: story.failureMode,
+            effect: story.effect,
+            cause: story.cause,
+            preventionControls: story.preventionControls,
+            detectionControls: story.detectionControls,
+            defectTypeId: defect?.id,
+            machineCode: story.machine,
+            initial: step.initial ? { ...step.initial, stage: 'initial' } : undefined,
+          },
+          c,
+        ),
+      );
+      this.fmeaIds.set(i, res.id);
+      return;
+    }
+    if (!id) return;
+    if (step.do === 'plan')
+      await this.as(who, (c) =>
+        this.fmea.update(
+          id,
+          {
+            recommendedAction: step.action,
+            actionOwnerUserId: this.c.people.get(this.p.actors[step.owner])!.userId,
+            actionDueDate: day(step.due).toISOString().slice(0, 10),
+            status: 'action_planned',
+          },
+          c,
+        ),
+      );
+    else if (step.do === 'taken')
+      await this.as(who, (c) => this.fmea.update(id, { actionTaken: step.text, status: 'action_taken' }, c));
+    else if (step.do === 'rate')
+      await this.as(who, (c) => this.fmea.rate(id, { ...step.ratings, stage: step.stage }, c));
+    else await this.as(who, (c) => this.fmea.update(id, { status: 'closed' }, c));
   }
 
   /** The employee's permissions, as their system role grants them. */
@@ -131,6 +209,16 @@ export class OperationsPlayer {
     }
     // The last morning's detections stay "to review", as they would in a real plant.
     if (d !== 0 && this.at(d, 9, 5)) await this.triage();
+    // FMEA work at 09:15 (steps on a Sunday or holiday run the next working morning).
+    for (const [i, story] of (cfg.fmea ?? []).entries()) {
+      for (const [j, [sd, step]] of story.steps.entries()) {
+        const key = `fmea:${i}:${j}`;
+        if (sd > d || this.done.has(key)) continue;
+        if (!this.at(d, 9, 15)) break;
+        await this.runFmea(i, story, step);
+        this.done.add(key);
+      }
+    }
     // Steps scheduled on a Sunday or holiday run the next working morning.
     for (const [i, story] of cfg.projects.entries()) {
       let minute = 20 + i * 5;

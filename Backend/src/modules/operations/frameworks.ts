@@ -276,10 +276,11 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     letter: 'S',
     name: 'FMEA — Failure Mode and Effects Analysis',
     readiness: 'ready',
-    reason: 'User-rated severity, occurrence and detection with a configurable method; links to problems and projects.',
-    usesData: ['Problems', 'Projects'],
-    missingData: ['Defect records (for occurrence evidence)'],
-    availableIn: [],
+    reason:
+      'User-rated severity, occurrence and detection with the traditional RPN (not AIAG & VDA 2019 Action Priority); append-only, method-versioned assessments; links to problems, projects and defect types, with recorded occurrence shown as evidence.',
+    usesData: ['Problems', 'Projects', 'Defect lines (occurrence evidence, optional)'],
+    missingData: [],
+    availableIn: ['Operations › FMEA'],
     phase: 3,
   },
   {
