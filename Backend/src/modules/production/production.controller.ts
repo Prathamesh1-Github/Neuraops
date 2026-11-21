@@ -1,10 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { ModuleAccess } from '../../common/auth/access.decorators';
+import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
+import { Session, type AuthSession } from '../../common/auth/session';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { DaysQueryDto, ProductionBatchDto, ProductionDto, ProductionQueryDto } from './production.dto';
 import { ProductionHistoryService } from './production-history.service';
+import { ProductionRunBatchDto, ProductionRunService } from './production-run.service';
 import { ProductionService } from './production.service';
 
 @ApiTags('Machine production (OEE)')
@@ -14,6 +16,7 @@ export class ProductionController {
   constructor(
     private readonly production: ProductionService,
     private readonly history: ProductionHistoryService,
+    private readonly runs: ProductionRunService,
   ) {}
 
   @Get('summary')
@@ -24,6 +27,24 @@ export class ProductionController {
   @ApiOkResponse({ description: '{ days, overall, trend, perMachine, latest, previous }' })
   summary(@Query() q: DaysQueryDto) {
     return this.production.summary(q.days);
+  }
+
+  @Get('recording-mode')
+  @ApiOp('Production recording mode (D8)', 'legacy | pilot | unified. Changed only by a Super Admin.')
+  recordingMode() {
+    return this.runs.mode();
+  }
+
+  @Post('runs')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermission('production.create')
+  @ApiOp(
+    'Save production runs (D8)',
+    'Pilot and unified companies only. Each run writes the machine entry and the stock record with the same quantities, linked, in one transaction with the whole batch. `idempotencyKey` makes retries safe: the same key and content returns the saved result (replayed: true); the same key with different content is refused (409).',
+  )
+  @ApiValidationErrors()
+  createRuns(@Session() s: AuthSession, @Body() body: ProductionRunBatchDto) {
+    return this.runs.create(body, { userId: s.userId, email: s.email });
   }
 
   @Get('history-links')

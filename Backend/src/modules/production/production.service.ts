@@ -29,6 +29,14 @@ import { validateChangeovers, type ChangeoverLineData } from './changeovers';
 /** Insertion order — the order MongoDB returned unsorted queries in. */
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const MINUTES_PER_DAY = 1440;
+
+export interface PreparedEntry {
+  m: Machine;
+  data: Prisma.ProductionUncheckedCreateInput;
+  lines: DefectLineData[];
+  stops: DowntimeLineData[];
+  changes: ChangeoverLineData[];
+}
 /** Defect lines with their type's code and name, for responses. */
 const WITH_DEFECTS = {
   defects: { include: { defectType: { select: { code: true, name: true } } } },
@@ -199,51 +207,57 @@ export class ProductionService {
     return { message: 'Production entry saved', productionData: serializeProduction(row) };
   }
 
+  /**
+   * Validate machine entries (fields, defect, downtime and changeover lines) without writing. Errors name the
+   * machine. Shared by the machine-entry batch and the unified run save (D8), so both apply the same rules.
+   */
+  async prepareEntries(tx: Tx, list: ProductionDto[]): Promise<PreparedEntry[]> {
+    const valid: PreparedEntry[] = [];
+    const types = await this.defectTypes(list, tx);
+    const reasons = await this.downtimeReasons(list, tx);
+    const products = await this.changeoverProducts(list, tx);
+    for (const e of list) {
+      const m = await this.assertMachine(e.machineId, tx);
+      try {
+        const draft = mergeDefined({}, e);
+        const data = validateProduction(draft);
+        valid.push({
+          m,
+          data,
+          lines: validateDefects(draft, data, types),
+          stops: validateDowntimes(draft, data, reasons),
+          changes: validateChangeovers(draft, data, products),
+        });
+      } catch (err) {
+        if (err instanceof ValidationFailedError) {
+          throw new BadRequestError(`${m.machineName}: ${(err.getResponse() as { message: string }).message}`);
+        }
+        throw err;
+      }
+    }
+    return valid;
+  }
+
+  /** Insert one prepared machine entry (overlap check under the machine-day lock, then its lines). */
+  async insertEntry(tx: Tx, { m, data, lines, stops, changes }: PreparedEntry): Promise<Production> {
+    await this.assertProduct(data.productId, tx);
+    await this.assertNoOverlap(tx, m, data); // also sees entries saved earlier in the same batch
+    const row = await tx.production.create({ data });
+    await this.writeDefects(tx, row.id, lines, false);
+    await this.writeDowntimes(tx, row.id, stops, false);
+    await this.writeChangeovers(tx, row.id, changes, false);
+    return row;
+  }
+
   /** POST /production/batch — all machines for a shift, saved together or not at all. */
   async createBatch(entries: ProductionDto[] | null | undefined): Promise<JsonObject> {
     const list = Array.isArray(entries) ? entries : [];
     if (!list.length) throw new BadRequestError('Enter data for at least one machine');
     const saved = await this.prisma.transaction(async (tx) => {
       // Validate every line first, so field errors are reported before any overlap check.
-      const valid: Array<{
-        m: Machine;
-        data: Prisma.ProductionUncheckedCreateInput;
-        lines: DefectLineData[];
-        stops: DowntimeLineData[];
-        changes: ChangeoverLineData[];
-      }> = [];
-      const types = await this.defectTypes(list, tx);
-      const reasons = await this.downtimeReasons(list, tx);
-      const products = await this.changeoverProducts(list, tx);
-      for (const e of list) {
-        const m = await this.assertMachine(e.machineId, tx);
-        try {
-          const draft = mergeDefined({}, e);
-          const data = validateProduction(draft);
-          valid.push({
-            m,
-            data,
-            lines: validateDefects(draft, data, types),
-            stops: validateDowntimes(draft, data, reasons),
-            changes: validateChangeovers(draft, data, products),
-          });
-        } catch (err) {
-          if (err instanceof ValidationFailedError) {
-            throw new BadRequestError(`${m.machineName}: ${(err.getResponse() as { message: string }).message}`);
-          }
-          throw err;
-        }
-      }
+      const valid = await this.prepareEntries(tx, list);
       const rows: Production[] = [];
-      for (const { m, data, lines, stops, changes } of valid) {
-        await this.assertProduct(data.productId, tx);
-        await this.assertNoOverlap(tx, m, data); // also sees lines saved earlier in this batch
-        const row = await tx.production.create({ data });
-        await this.writeDefects(tx, row.id, lines, false);
-        await this.writeDowntimes(tx, row.id, stops, false);
-        await this.writeChangeovers(tx, row.id, changes, false);
-        rows.push(row);
-      }
+      for (const v of valid) rows.push(await this.insertEntry(tx, v));
       return rows;
     });
     return {

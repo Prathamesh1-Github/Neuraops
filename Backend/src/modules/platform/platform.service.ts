@@ -3,7 +3,9 @@ import type { AuthSession } from '../../common/auth/session';
 import { CodedError, ConflictError, ForbiddenError, NotFoundError } from '../../common/errors/app-errors';
 import { paging, type Page } from '../../common/pagination';
 import { PrismaService } from '../../database/prisma.service';
-import type { Prisma } from '../../generated/prisma/client';
+import type { Prisma, ProductionRecordingMode } from '../../generated/prisma/client';
+import { requestContext } from '../../common/context/request-context';
+import { BadRequestError } from '../../common/errors/app-errors';
 import { AccessService } from '../access/access.service';
 import type { ModuleKey } from '../access/catalog';
 import { ensureSystemRoles } from '../access/roles';
@@ -334,6 +336,63 @@ export class PlatformService {
       metadata: { fields: Object.keys(data).filter((k) => data[k as keyof typeof data] !== undefined) },
     });
     return updated;
+  }
+
+  /**
+   * D8 rollout, Super Admin only (owner decision Q3): legacy ⇄ pilot with a reason, audited. Unified needs the
+   * documented pilot verification, which arrives with D8 slice 6, so it is refused for now. Only the mode is
+   * read or written here — never the company's production records.
+   */
+  async setProductionRecordingMode(id: string, mode: 'legacy' | 'pilot' | 'unified', reason: string) {
+    const note = reason?.trim();
+    if (!note) throw new BadRequestError('Give the reason for the change', { reason: 'Required' });
+    if (mode === 'unified')
+      throw new ConflictError(
+        'Moving to the unified workflow needs the documented pilot verification, which is not available yet (D8 slice 6).',
+        { mode: 'Pilot verification required' },
+      );
+    const to = mode.toUpperCase() as ProductionRecordingMode;
+    return this.prisma.$transaction(async (tx) => {
+      const c = await tx.company.findUnique({ where: { id }, select: { id: true, productionRecordingMode: true } });
+      if (!c) throw new NotFoundError('Company not found');
+      const from = c.productionRecordingMode;
+      const allowed: Record<ProductionRecordingMode, ProductionRecordingMode[]> = {
+        LEGACY: ['PILOT'],
+        PILOT: ['LEGACY'],
+        UNIFIED: ['PILOT'],
+      };
+      if (!allowed[from].includes(to))
+        throw new ConflictError(`The company is already ${from.toLowerCase()}; it cannot move to ${mode}.`, {
+          mode: 'Invalid transition',
+        });
+      const by = requestContext()?.email ?? null;
+      const now = new Date();
+      // Guard against a concurrent change: only update if the mode is still what was read.
+      const { count } = await tx.company.updateMany({
+        where: { id, productionRecordingMode: from },
+        data: {
+          productionRecordingMode: to,
+          productionModeChangedAt: now,
+          productionModeChangedBy: by,
+          productionModeNote: note,
+        },
+      });
+      if (!count)
+        throw new ConflictError('The mode was changed by someone else; reload and try again.', {
+          mode: 'Changed meanwhile',
+        });
+      await this.audit.record(
+        {
+          action: 'company.production_recording_mode_changed',
+          entityType: 'company',
+          entityId: id,
+          companyId: id,
+          metadata: { from: from.toLowerCase(), to: mode, reason: note },
+        },
+        tx,
+      );
+      return { companyId: id, mode, changedAt: now, changedBy: by, reason: note };
+    });
   }
 
   changeStatus(id: string, action: Parameters<CompanyLifecycleService['change']>[1], reason: string | undefined) {

@@ -816,6 +816,31 @@ model MaintenanceJob {
   @@map("maintenance_jobs")
 }
 
+enum ProductionRecordingMode {
+  LEGACY  @map("legacy")
+  PILOT   @map("pilot")
+  UNIFIED @map("unified")
+}
+
+/// Idempotency for unified run batches (D8 slice 2): a retry with the same key and content returns the stored
+/// result and writes nothing; the same key with different content is refused.
+model ProductionRunSubmission {
+  id             String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId      String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  idempotencyKey String   @map("idempotency_key")
+  requestHash    String   @map("request_hash")
+  /// [{ productionId, productEntryId }]
+  result         Json
+  createdById    String?  @map("created_by_id") @db.Char(24)
+  createdByEmail String?  @map("created_by_email")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, idempotencyKey])
+  @@map("production_run_submissions")
+}
+
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
 model ProductProduction {
   id                     String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
@@ -2076,9 +2101,9 @@ enum InvoiceYearBasis {
 }
 
 model Company {
-  id                      String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  id                      String                  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
   name                    String
-  legalName               String?          @map("legal_name")
+  legalName               String?                 @map("legal_name")
   email                   String
   phone                   String?
   gstin                   String?
@@ -2086,29 +2111,35 @@ model Company {
   address                 String?
   city                    String?
   state                   String?
-  country                 String           @default("India")
-  postalCode              String?          @map("postal_code")
+  country                 String                  @default("India")
+  postalCode              String?                 @map("postal_code")
   industry                String?
   /// data: URL (PNG, JPEG, WebP or SVG, at most 256 KB). Only returned to authenticated users.
   logo                    String?
-  status                  CompanyStatus    @default(INVITED)
-  statusReason            String?          @map("status_reason")
-  financialYearStartMonth Int              @default(4) @map("financial_year_start_month")
-  currency                String           @default("INR")
-  gstRegistered           Boolean          @default(true) @map("gst_registered")
-  defaultGstRate          Float            @default(18) @map("default_gst_rate")
-  invoicePrefix           String           @default("INV") @map("invoice_prefix")
-  invoiceNumberPadding    Int              @default(4) @map("invoice_number_padding")
-  invoiceYearBasis        InvoiceYearBasis @default(CALENDAR) @map("invoice_year_basis")
-  invoiceTerms            String?          @map("invoice_terms")
-  preferences             Json             @default("{}")
-  onboardingCompletedAt   DateTime?        @map("onboarding_completed_at") @db.Timestamptz(3)
-  activatedAt             DateTime?        @map("activated_at") @db.Timestamptz(3)
-  suspendedAt             DateTime?        @map("suspended_at") @db.Timestamptz(3)
-  archivedAt              DateTime?        @map("archived_at") @db.Timestamptz(3)
-  createdById             String?          @map("created_by_id") @db.Char(24)
-  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  status                  CompanyStatus           @default(INVITED)
+  statusReason            String?                 @map("status_reason")
+  financialYearStartMonth Int                     @default(4) @map("financial_year_start_month")
+  currency                String                  @default("INR")
+  gstRegistered           Boolean                 @default(true) @map("gst_registered")
+  defaultGstRate          Float                   @default(18) @map("default_gst_rate")
+  invoicePrefix           String                  @default("INV") @map("invoice_prefix")
+  invoiceNumberPadding    Int                     @default(4) @map("invoice_number_padding")
+  invoiceYearBasis        InvoiceYearBasis        @default(CALENDAR) @map("invoice_year_basis")
+  invoiceTerms            String?                 @map("invoice_terms")
+  preferences             Json                    @default("{}")
+  /// D8 rollout: legacy (separate machine and product entries), pilot (unified run entry next to the old screens),
+  /// unified. Changed only by a Super Admin, with a reason, audited; never automatically.
+  productionRecordingMode ProductionRecordingMode @default(LEGACY) @map("production_recording_mode")
+  productionModeChangedAt DateTime?               @map("production_mode_changed_at") @db.Timestamptz(3)
+  productionModeChangedBy String?                 @map("production_mode_changed_by")
+  productionModeNote      String?                 @map("production_mode_note")
+  onboardingCompletedAt   DateTime?               @map("onboarding_completed_at") @db.Timestamptz(3)
+  activatedAt             DateTime?               @map("activated_at") @db.Timestamptz(3)
+  suspendedAt             DateTime?               @map("suspended_at") @db.Timestamptz(3)
+  archivedAt              DateTime?               @map("archived_at") @db.Timestamptz(3)
+  createdById             String?                 @map("created_by_id") @db.Char(24)
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   createdBy      User?                    @relation("CompanyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   memberships    CompanyMembership[]
@@ -2145,6 +2176,7 @@ model Company {
   oiKpiTargets       OiKpiTarget[]
   oiFmeaItems        OiFmeaItem[]
   oiPokaYokes        OiPokaYoke[]
+  runSubmissions     ProductionRunSubmission[]
   fiveSItems         FiveSItem[]
   fiveSAudits        FiveSAudit[]
 

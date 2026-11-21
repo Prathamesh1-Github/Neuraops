@@ -40,7 +40,12 @@ export class ProductProductionService {
    *   product stock      += good units
    * Throws (and the transaction rolls back) if any stock would go negative.
    */
-  async record(tx: Tx, input: ProductProductionDto): Promise<ProductProductionRow> {
+  async record(
+    tx: Tx,
+    input: ProductProductionDto,
+    /** D8: the machine entry of the same run (unified save). Unset for the legacy product entry. */
+    opts: { productionId?: string } = {},
+  ): Promise<ProductProductionRow> {
     const productId = assertObjectId(input.productId ?? '', '_id');
     const bom = await tx.product.findUnique({
       where: { id: productId },
@@ -50,6 +55,7 @@ export class ProductProductionService {
     const machineCode = input.machineId ? String(input.machineId).toUpperCase() : null;
     if (machineCode && !(await tx.machine.count({ where: { machineId: machineCode } })))
       throw new BadRequestError(`Machine ${machineCode} does not exist`);
+    if (!opts.productionId) await this.assertNoUnifiedRun(tx, productId, machineCode, input);
 
     const total = Number(input.totalUnitsProduced) || 0;
     const { materials: estimated, components } = estimateUsage(bom, total);
@@ -148,6 +154,7 @@ export class ProductProductionService {
         goodUnitsProduced: good,
         goodUnitsWithoutRework: Math.max(good - reworkUnits, 0),
         materialCost: round2(materialCost),
+        productionId: opts.productionId ?? null,
         notes: input.notes ?? null,
         materials: {
           create: Object.keys(estimated).map((code, position) => ({
@@ -211,6 +218,30 @@ export class ProductProductionService {
       },
     ]);
     return tx.productProduction.findUniqueOrThrow({ where: { id }, include: PRODUCT_PRODUCTION_INCLUDE });
+  }
+
+  /**
+   * D8 pilot guard (legacy path): refuse a product entry when the same run — same day, shift and product, and
+   * the same machine (or no machine on either side) — was already recorded as a linked run, so stock is never
+   * posted twice. Companies that have never used the unified save have no linked runs, so nothing changes.
+   */
+  private async assertNoUnifiedRun(tx: Tx, productId: string, machineCode: string | null, input: ProductProductionDto) {
+    const day = startOfDay(input.productionDate ?? new Date());
+    const shift = Shifts.fromApi(String(input.shift ?? 'General')) ?? 'GENERAL';
+    const clash = await tx.productProduction.findFirst({
+      where: {
+        productId,
+        shift,
+        productionId: { not: null },
+        productionDate: { gte: day, lt: addDays(day, 1) },
+        ...(machineCode ? { OR: [{ machineId: machineCode }, { machineId: null }] } : {}),
+      },
+      select: { machineId: true },
+    });
+    if (clash)
+      throw new BadRequestError(
+        `This run was already recorded with the production run entry (${clash.machineId ?? 'no machine'}, ${dayKey(day)}). Correct that run instead of entering it again.`,
+      );
   }
 
   /** GET /productproduction?from&to&productId */

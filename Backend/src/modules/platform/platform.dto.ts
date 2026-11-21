@@ -65,6 +65,18 @@ export class CompanyStatusDto {
   reason?: string;
 }
 
+/** D8 rollout of the unified production recording, per company. */
+export class ProductionRecordingModeDto {
+  @ApiProperty({ enum: ['legacy', 'pilot', 'unified'] })
+  @IsIn(['legacy', 'pilot', 'unified'])
+  mode!: 'legacy' | 'pilot' | 'unified';
+
+  @ApiProperty({ description: 'Why the mode changes (kept in the audit log)' })
+  @IsString()
+  @MaxLength(500)
+  reason!: string;
+}
+
 export class InviteAdminDto {
   @ApiProperty()
   @IsString()

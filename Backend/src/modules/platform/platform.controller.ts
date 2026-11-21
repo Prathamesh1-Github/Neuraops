@@ -15,6 +15,7 @@ import {
   CompanyListQueryDto,
   CompanyModuleChangeDto,
   CompanyStatusDto,
+  ProductionRecordingModeDto,
   CreateCompanyDto,
   DecideRequestsDto,
   EmailQueryDto,
@@ -97,6 +98,18 @@ export class PlatformController {
   @ApiValidationErrors()
   changeStatus(@Param('id', ObjectIdPipe) id: string, @Body() dto: CompanyStatusDto) {
     return this.platform.changeStatus(id, dto.action, dto.reason);
+  }
+
+  @Post('companies/:id/production-recording-mode')
+  @HttpCode(HttpStatus.OK)
+  @ApiOp(
+    'Change the production recording mode (D8 rollout)',
+    'legacy ⇄ pilot, with a reason; audited. Moving to unified needs the pilot verification (not available yet). Returns only the mode — no company production data.',
+  )
+  @ApiIdParam()
+  @ApiValidationErrors()
+  setProductionRecordingMode(@Param('id', ObjectIdPipe) id: string, @Body() dto: ProductionRecordingModeDto) {
+    return this.platform.setProductionRecordingMode(id, dto.mode, dto.reason);
   }
 
   @Get('companies/:id/employees')

@@ -256,6 +256,8 @@ Module: `production`.
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry |
 | DELETE | `/production/:id` | Delete a production entry |
+| GET | `/production/recording-mode` | D8: the company's production recording mode (`legacy` / `pilot` / `unified`) and when it changed |
+| POST | `/production/runs` | D8 unified run save (`production.create`; pilot/unified only, 409 in legacy). Body `{ idempotencyKey, entries: [machine entry fields + productId (required) + actualMaterialUsed? + notes?] }` (≤ 100). One transaction writes each run's machine entry and stock record with the same quantities, linked; all or nothing. Same key + same content → stored result (`replayed: true`); same key + other content → 409 |
 | GET | `/production/history-links` | D8: linked runs, exact matches not yet linked, and every unmatched machine/product entry with the reason (review only; linking is done by `npm run production:link-history` after a backup). For a linked run, `PUT /production/:id` refuses quantity, product, machine, shift and date changes |
 | GET / POST / PUT / DELETE | `/downtime-reasons[/:id]` | Downtime reasons (D9): the list creates the company's 7 standard reasons if missing. `code`, `name`, `planned`, `description`, `active`. Standard reasons keep code and name and cannot be deleted. Reading needs `production.view`; changes need `production.edit` |
 | GET / POST / PUT / DELETE | `/defect-types[/:id]` | Defect-type master (`code`, `name`, `category`, `description`, `active`). Reading needs `production.view`; changes need `production.edit`. Delete refused while a defect line uses the type |
@@ -429,6 +431,7 @@ Paginated lists accept `page`, `pageSize` (≤ 100), `search`, `order` and answe
 | GET | `/platform/companies/:id/employees` | Who works there: names, roles, status |
 | GET | `/platform/companies/:id/invitations` | Invitations of the company |
 | POST | `/platform/companies/:id/invitations` | Invite another Company Admin |
+| POST | `/platform/companies/:id/production-recording-mode` | D8 rollout: `{ mode: legacy\|pilot, reason }` (reason required; `unified` refused until the pilot verification exists). Audited; returns only the mode, time, actor and reason |
 | GET | `/platform/companies/:id/modules` | Every module and the company's entitlement |
 | POST | `/platform/companies/:id/modules/:key` | `grant`, `suspend`, `restore`, `revoke` a module (`reason` required to suspend or revoke) |
 | GET | `/platform/companies/:id/module-history` | Entitlement history (append-only) |
