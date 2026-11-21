@@ -13,7 +13,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21; **approach A approved 2026-11-21** with conditions ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)) | — (not built yet) |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21; **approach A approved 2026-11-21** with conditions ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)); **implementation plan submitted** ([plan](D8_IMPLEMENTATION_PLAN.md)), decisions Q1–Q7 open | Building D8 (needs Q1–Q7) |
 | D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
