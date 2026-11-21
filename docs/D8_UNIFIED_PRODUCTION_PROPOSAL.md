@@ -1,6 +1,6 @@
 # D8 — Unified production record and production orders: inspection and migration proposal
 
-**Status:** proposal, 2026-11-21. The owner decided the direction (D8 in `BUSINESS_RULE_DECISIONS.md`); this document proposes **how** to get there. **No existing workflow has been changed.** Approval of the approach (§5) is needed before building.
+**Status:** **approach A approved 2026-11-21** with six conditions recorded under D8 in `BUSINESS_RULE_DECISIONS.md` (they refine §5: corrections need authorisation + reason and keep the originals; over-production needs an authorised override; rollout per company with a pilot). Not built yet; no existing workflow has changed.
 
 ## 1. What exists today (inspected 2026-11-21)
 

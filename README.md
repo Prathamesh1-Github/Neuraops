@@ -47,6 +47,8 @@ cd Backend
 npm run typecheck && npm run lint && npm run format:check
 npm test                    # unit tests
 npm run test:e2e            # end-to-end against a separate neuraops_test database (migrated automatically)
+# If migrate deploy fails on neuraops_test with an old 20261115120000_process_intelligence migration,
+# recreate the test DB only: see docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md (never on dev/production DBs).
 
 cd ../Frontend
 npx eslint . && npm run build
