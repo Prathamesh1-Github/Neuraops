@@ -79,14 +79,15 @@ export function pareto<T>(
   const total = sum(rows.map((r) => r.value));
   let cum = 0;
   return rows.map((r) => {
-    const before = cum;
+    // Cumulative SHARE before this item (the cut-offs are percentages, not amounts).
+    const beforeShare = total ? (cum / total) * 100 : 0;
     cum += r.value;
     const share = total ? (r.value / total) * 100 : 0;
     return {
       ...r,
       share: round(share, 2) ?? 0,
       cumulativeShare: round(total ? (cum / total) * 100 : 0, 2) ?? 0,
-      abcClass: before < cutoffs.a ? 'A' : before < cutoffs.b ? 'B' : 'C',
+      abcClass: beforeShare < cutoffs.a ? 'A' : beforeShare < cutoffs.b ? 'B' : 'C',
     };
   });
 }

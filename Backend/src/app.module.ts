@@ -10,6 +10,7 @@ import { FinanceModule } from './modules/finance/finance.module';
 import { HealthController } from './modules/health/health.controller';
 import { IntelligenceModule } from './modules/intelligence/intelligence.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { OperationsModule } from './modules/operations/operations.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { LedgersModule } from './modules/ledgers/ledgers.module';
 import { MachinesModule } from './modules/machines/machines.module';
@@ -49,6 +50,7 @@ import { TenancyModule } from './modules/tenancy.module';
     FinanceModule,
     DashboardModule,
     IntelligenceModule,
+    OperationsModule,
   ],
   controllers: [HealthController],
   providers: [

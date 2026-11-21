@@ -18,6 +18,14 @@ import ReportsHome from '@/pages/intelligence/ReportsHome';
 import ReportView from '@/pages/intelligence/ReportView';
 import KpiRegistryPage from '@/pages/intelligence/KpiRegistryPage';
 import DataQualityPage from '@/pages/intelligence/DataQualityPage';
+import OperationsHome from '@/pages/operations/OperationsHome';
+import ProblemsPage from '@/pages/operations/ProblemsPage';
+import ProblemDetailPage from '@/pages/operations/ProblemDetailPage';
+import ProjectsPage from '@/pages/operations/ProjectsPage';
+import ProjectDetailPage from '@/pages/operations/ProjectDetailPage';
+import ParetoPage from '@/pages/operations/ParetoPage';
+import FrameworksPage from '@/pages/operations/FrameworksPage';
+import OperationsSettingsPage from '@/pages/operations/SettingsPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -116,6 +124,16 @@ export default function App() {
               <Route path="reports/kpis" element={P('reports.view', <KpiRegistryPage />)} />
               <Route path="reports/data-quality" element={P('reports.view', <DataQualityPage />)} />
               <Route path="reports/:key" element={P('reports.view', <ReportView />)} />
+
+              {/* Operations Intelligence */}
+              <Route path="operations" element={P('operations.view', <OperationsHome />)} />
+              <Route path="operations/problems" element={P('operations.view', <ProblemsPage />)} />
+              <Route path="operations/problems/:id" element={P('operations.view', <ProblemDetailPage />)} />
+              <Route path="operations/projects" element={P('operations.view', <ProjectsPage />)} />
+              <Route path="operations/projects/:id" element={P('operations.view', <ProjectDetailPage />)} />
+              <Route path="operations/pareto" element={P('operations.view', <ParetoPage />)} />
+              <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
+              <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
               <Route path="account" element={<AccountPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
 

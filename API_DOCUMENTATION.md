@@ -94,6 +94,29 @@ Module: `reports` (included for every company). Every route needs `reports.view`
 | GET | `/intelligence/reports/:key` | Run a report (`from`, `to`, `compare`, filters, options) |
 | GET | `/intelligence/reports/:key/export` | The same report as CSV |
 
+### Operations Intelligence
+
+Module: `operations` (core, included for every company). Deterministic: no AI is called anywhere. Permissions: `operations.view` (read), `operations.manage` (run detection, validate/dismiss/resolve problems, create and run projects), `operations.approve` (approval stages, decisions, verified benefits, priority overrides), `operations.configure` (detection thresholds, priority weights). Every figure also needs view access to the module it comes from, and `reports.financial` for money. Details: [docs/OPERATIONS_INTELLIGENCE_PLAN.md](docs/OPERATIONS_INTELLIGENCE_PLAN.md).
+
+| Method | Path | Permission | Summary |
+|---|---|---|---|
+| GET | `/operations/overview` | view | Dashboard: open problems by priority and area, active projects (baseline → latest → target), actions, benefits (estimated vs verified), data quality |
+| POST | `/operations/problems/scan` | manage | Run every enabled detection rule; signals become problems (deduplicated, suppressed after dismissal, recurrences linked) |
+| GET | `/operations/problems` | view | Problems the caller can see (`status` comma list, default open; `category`) |
+| GET | `/operations/problems/:id` | view | Problem with evidence, limitations, confidence, priority breakdown, frameworks, report link |
+| POST | `/operations/problems/:id/validate` · `/dismiss` · `/resolve` | manage | Review a problem (`note`; dismiss needs `reason`, `suppressDays`) |
+| POST | `/operations/problems/:id/priority` | approve | Override the level (`level` 1–4 or null) with a `rationale` |
+| GET | `/operations/pareto/measures` · `/operations/pareto` | view | Pareto of a loss (`measure`, `by`, `from`, `to`, `compare`) |
+| GET | `/operations/frameworks` · `/operations/measures` · `/operations/people` | view | Framework readiness with data coverage; measurable KPIs; company members |
+| GET / PUT | `/operations/settings` | view / configure | Rule parameters and priority weights |
+| GET / POST | `/operations/projects` | view / manage | Continuous improvement register; create manually or from a validated problem (`problemId`) |
+| GET / PATCH | `/operations/projects/:id` | view / manage | Project detail with evaluation and the next allowed stages; edit fields |
+| POST | `/operations/projects/:id/stage` | manage (approve for approved, standardised, closed, cancelled, reopen) | Move through the stage gates (`to`, `note`) |
+| POST | `/operations/projects/:id/measurements` | manage | Baseline, check or monitor measurement (`kind`, `from`, `to`, `reason` to re-baseline). Append-only |
+| POST | `/operations/projects/:id/decision` · `/verified-benefit` | approve | Adopt/adapt/abandon with a note; verified ₹ with evidence (also needs `reports.financial`) |
+| POST / PATCH | `/operations/projects/:id/actions[/:actionId]` · `/causes[/:causeId]` | manage | Action plan; causes (verifying needs evidence) |
+| POST / DELETE | `/operations/projects/:id/members[/:memberId]` | manage | RACI |
+
 ### Machines
 
 Module: `machines`.

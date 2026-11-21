@@ -24,6 +24,7 @@ import { realClock } from './demo/clock';
 import { pune } from './demo/plant-pune';
 import { Platform } from './demo/platform';
 import { vapi } from './demo/plant-vapi';
+import { OperationsPlayer } from './demo/operations';
 import { simulate } from './demo/simulate';
 
 const log = (line: string) => process.stdout.write(`${line}\n`);
@@ -85,7 +86,16 @@ async function main(): Promise<void> {
       const t0 = performance.now();
       log(`${profile.company.name}`);
       const company = await runAsPlatform(() => platform.onboard(profile, password));
-      await runAsCompany(company.companyId, () => simulate(prisma, profile, company, START, log));
+      const oi = profile.operations ? new OperationsPlayer(prisma, profile, company, profile.operations) : null;
+      await runAsCompany(company.companyId, () =>
+        simulate(prisma, profile, company, START, log, oi ? (d) => oi.morning(d) : undefined),
+      );
+      if (oi) {
+        const s = oi.stats;
+        log(
+          `  Operations Intelligence: ${s.scans} detection runs, ${s.problems} problems raised, ${s.validated} validated, ${s.dismissed} dismissed, ${s.projects} improvement projects`,
+        );
+      }
       await runAsPlatform(() => platform.lateEvents(profile, company));
       await runAsPlatform(() => platform.lastLogins(company, profile));
       realClock();

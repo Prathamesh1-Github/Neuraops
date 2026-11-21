@@ -2,7 +2,7 @@
 
 > **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
 > Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
-> **Last updated:** 2026-11-20 · **Updated by:** AI-assisted (Claude Code) · **Branch:** `pre-development` (from `audit/production-readiness` @ `6e5dbc4`)
+> **Last updated:** 2026-11-21 · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
 
 **Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
 
@@ -25,7 +25,7 @@
 
 ## 3. Architecture
 
-- **Modules:** one NestJS module per business area in `Backend/src/modules/` (`access, audit, auth, companies, company-admin, customers, dashboard, email, entitlements, finance, health, intelligence, inventory, invitations, ledgers, machines, manual-jobs, masters, materials, orders, platform, product-production, production, products, stock-intake, suppliers`). `moulds/` and `process/` are **empty leftover directories** (no code).
+- **Modules:** one NestJS module per business area in `Backend/src/modules/` (`access, audit, auth, companies, company-admin, customers, dashboard, email, entitlements, finance, health, intelligence, inventory, invitations, ledgers, machines, manual-jobs, masters, materials, operations, orders, platform, product-production, production, products, stock-intake, suppliers`). `moulds/` and `process/` are **empty leftover directories** (no code).
 - **Tenancy (4 layers) [TEST-PG]:** (1) `PrismaService` proxy refuses tenant-model queries without a company and adds `companyId` to every `where`; (2) `set_config('app.company_id')`, transaction-local; (3) **forced RLS** on every ERP table, failing closed; (4) composite `(company_id, id)` FKs plus `assert_same_company()` triggers on nullable FKs. The API refuses to boot in production under a role that bypasses RLS. App role: `neuraops_app`.
 - **Auth [TEST-PG]:** Argon2id; short-lived HS256 JWT kept in memory on the web; rotating refresh token in an httpOnly cookie plus CSRF header; reuse of a rotated token revokes the family; token version for "sign out everywhere"; equal-timing login; lockout after 5 failures. **No MFA.**
 - **Authorisation [TEST-PG/UNIT]:** global guard, deny by default. Every route needs `@Public`, `@Authenticated`, `@PlatformOnly`, `@ModuleAccess` or `@RequirePermission` (`route-coverage.spec.ts` enforces this). Access = active company + active module + approved entitlement + role permission. Catalogue in `src/modules/access/catalog.ts`.
@@ -51,7 +51,7 @@ Totals (2026-11-18 audit): **✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10**
 |---|---|---|---|
 | 1 | Company & tenant mgmt | ✅ | onboarding.e2e 40, tenancy-isolation.e2e 19 |
 | 2 | Users, roles, permissions | ✅ | auth.e2e 22; no MFA |
-| 3 | Dashboard & mgmt intelligence | 🟨 | exec overview + 10 reports fixture-tested only |
+| 3 | Dashboard & mgmt intelligence | 🟨 | exec overview + 10 reports fixture-tested only; Operations Intelligence phase 1 [TEST-PG] (see §10a) |
 | 4 | Machine mgmt | 🟨 | master only; no hour rate/status history |
 | 5 | Mould mgmt | ⬜ | cavities = one number on Machine |
 | 6 | Product & SKU | ✅ | no HSN |
@@ -140,13 +140,27 @@ Moulds · purchase orders/requisitions · GRN reversal and purchase returns · m
 | 11 | Financial precision | ⬜ | **D5** |
 | — | GST invoice correctness (proposed insert) | ⬜ | Q1 |
 
+### 10a. Operations Intelligence (`docs/OPERATIONS_INTELLIGENCE_PLAN.md`)
+
+Deterministic (no AI dependency). Assessment of 26 frameworks: 9 ready, 13 partially ready, 4 not ready.
+
+| # | Phase | Status | Depends on |
+|---|---|---|---|
+| OI-1 | Core: shared measures, 15 detection rules, prioritisation, problem register, CI register (PDCA/DMAIC/A3 stages, append-only baselines/checks, causes, actions, RACI, decisions, verified vs estimated benefit, regression monitoring), Pareto, framework readiness/selection, dashboard, settings, 8 pages, demo-environment replay | ✅ **[TEST-PG]** 12 e2e + 28 unit; no browser click-through yet | — |
+| OI-2 | Capacity, MRP, inventory optimisation, cost intelligence, KPI targets | ⬜ | OI-1; D4 for full costing |
+| OI-3 | 5 Whys/Fishbone records, A3/DMAIC one-pagers, FMEA, p-chart SPC, Poka-Yoke; defect capture | ⬜ | D1; defect-capture approval (OI-7) |
+| OI-4 | TOC, macro VSM, TPM, SMED, Kanban, S&OP, 5S | ⬜ | maintenance log, changeover capture, D8 |
+| OI-5 | Scheduled scans/reports, Balanced Scorecard, KPI trees, forecasting | ⬜ | scheduler |
+
+**Owner decisions 2026-11-21 (plan §18a):** OI-1 `operations` is a *requested* module (not core); OI-3 approval = Company Admin by default; OI-4 verified benefits only by an approver with evidence; OI-7 new operator fields (downtime reasons, defect types, moulds, changeover lines) approved for later phases, optional first.
+
 Every phase is a vertical slice: DB → rules → API → frontend → permissions → audit → e2e tests → docs. A screen or a schema alone never counts as done.
 
 ## 11. Current development state
 
-- **Branch:** `pre-development` (created 2026-11-19 from `audit/production-readiness` @ `6e5dbc4`, which came from `feat/manufacturing-intelligence`). The only extra commit is the audit docs (`Memory.md`, `NEURAOPS_CURRENT_PROJECT_STATUS.md`). `audit/production-readiness` is left unchanged. **17 commits ahead of `origin/main`, no upstream: never pushed.**
+- **Branch (2026-11-21):** `feature/operations-intelligence` from `pre-development` @ `98fe522` (which includes the demo-environment commit). Operations Intelligence phase 1 is **uncommitted** on it. Earlier: `pre-development` (created 2026-11-19 from `audit/production-readiness` @ `6e5dbc4`, which came from `feat/manufacturing-intelligence`). The only extra commit is the audit docs (`Memory.md`, `NEURAOPS_CURRENT_PROJECT_STATUS.md`). `audit/production-readiness` is left unchanged. **17 commits ahead of `origin/main`, no upstream: never pushed.**
 - **Latest commits:** `6e5dbc4` docs: second-pass audit · `3ce2fc8` frontend dependency advisories · `06b94d7` feat(inventory): stock movement ledger · `a9d90bf` README + decisions · `4dc981b` Docker/CI/backup/readiness · `58dd4be` delivery review, permission-gated UI · `e8b0cc1` numbering past padding · `0f4af67` audit fixes R1–R14.
-- **Current phase:** Phase 1 (stock ledger) close-out.
+- **Current phase:** Operations Intelligence OI-1 committed; OI-2 (production, material and planning intelligence) in progress. ERP roadmap Phase 1 (stock ledger) close-out unchanged.
 - **Latest update (2026-11-18):** full re-audit; tests re-run (117 unit + 186 e2e all pass); 35 capabilities re-rated (8 changes vs the matrix); new findings A1 (GST), A3 (CI never ran), A5 (audit gaps), A8 (API stock edit on master PUT), A9 (pg warning).
 - **Work in progress:** `web-landing/` (new, uncommitted, 2026-11-19): public marketing landing page branded **Napsoroq**, a separate Next.js 16 app that shares no code with the ERP. Built and checked in Chrome (desktop 1440, mobile 390, reduced motion, no-WebGL); typecheck, lint and build pass; 12 scripted interaction checks pass. There are no automated tests in the repo. Not deployed. Placeholder contact email `hello@napsoroq.com` and the demo-request webhook still need real values. See `web-landing/README.md`.
 - **Open question (owner):** the landing page brands the product "Napsoroq" while the app, repo and docs say "NeuraOps". Decide whether this is a rename, and whether the ERP UI should follow.
@@ -167,9 +181,13 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Scale:** lists unpaged; every standalone tenant query is a small batch transaction (unmeasured); `pg` concurrent-query deprecation warning (breaks on pg@9).
 - **Re-seed caveat:** `npm run seed` cannot delete old movements (append-only); harmless to reconciliation.
 - **A10 — timestamps shifted when the DB timezone isn't UTC [verified 2026-11-20]:** `@prisma/adapter-pg` sends `DateTime` values without a zone; a PostgreSQL session in `Asia/Kolkata` stores them 5 h 30 min early (a row created 12:18 IST was stored as 06:48 IST). Reads through Prisma round-trip, so the UI looks right, but raw SQL, `now()` comparisons and DB-side defaults disagree. The old dev DB had this; the rebuilt dev DB is set to UTC (`ALTER DATABASE neuraops SET timezone TO 'UTC'`). Production (Docker PostgreSQL, UTC) is unaffected unless its timezone is changed. Proposed: pin the session timezone to UTC in `PrismaService`, or document it as a deployment requirement.
+- **A12 — Operations Intelligence migration applied to the dev DB [2026-11-21]:** `20261121120000_operations_intelligence` (8 additive `oi_*` tables, forced RLS) applied with `migrate deploy` after a backup (`Backend/backups/neuraops-before-operations-intelligence-20261121-124417.dump`). The dev DB has the tables but **no OI demo data** (the generator only loads an empty DB); a fully generated copy with OI history is in the local DB `neuraops_demo_oi` (new password, given in chat).
+- **A13 — machine breakdown days have no machine entries** in the demo data, so availability during a breakdown is not visible to OEE/detection (no downtime events). Known limit, documented in the plan §7.
 - **A11 — data-quality check `stock-unreconciled` ignores counted adjustments [verified 2026-11-20]:** `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
 
-## 13. Testing status (re-run 2026-11-18; demo environment 2026-11-20)
+## 13. Testing status (re-run 2026-11-21; demo environment 2026-11-21)
+
+- **2026-11-21 (branch `feature/operations-intelligence`):** backend typecheck, lint, prettier clean; **unit 146/146** (18 suites; +28 Operations Intelligence, +1 ABC fix); **e2e 198/198** (11 suites; +12 `operations-intelligence`); frontend `tsc -b` clean, ESLint 0 errors / 23 warnings (unchanged). `npm run demo:environment` verified on an empty scratch DB `neuraops_demo_oi`: Shivneri 12 scans / 25 problems / 3 projects, Rajhans 13 scans / 27 problems / 2 projects, ledgers 0 mismatches.
 
 - **Demo environment smoke test (2026-11-20, HTTP against the compiled API on the rebuilt data):** Super Admin login + platform dashboard, companies, module requests (1 pending), invitations, audit log; Super Admin refused on company data (403); both Company Admins: `/auth/me`, dashboard summary/inventory, `/financial/overview`, KPIs, data quality, inventory reconciliation (14/14 and 15/15), orders, production, employees; all 20 implemented reports return 200 for both companies; operator refused on finance overview (403); accountant refused on finance while the module is pending (403); deactivated employee cannot sign in; custom role sees production but not orders. Generator checks: typecheck, lint, prettier clean; unit tests 117/117.
 
@@ -208,4 +226,5 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-21 | **Operations Intelligence phase 1** on `feature/operations-intelligence`: assessment `docs/OPERATIONS_INTELLIGENCE_PLAN.md` (26 frameworks rated); new module `operations` (view/manage/approve/configure; requested + approved per OI-1, in both demo plants' approved modules) granted to system roles; migration `20261121120000_operations_intelligence` (oi_problems, oi_projects, measurements + events append-only, actions, causes, members, settings; RLS, composite FKs, same-company triggers); `src/modules/operations/` (measures = report KPIs, 15 deterministic rules with σ-based confidence, priority scoring, lifecycle gates, evaluation, Pareto, frameworks); 2 new registry KPIs (`time.downtime_share`, `time.changeover_share`); frontend Operations pages (dashboard, problems, problem detail, register, project detail, Pareto, frameworks, settings); demo environment replays weekly detection, triage, overrides, settings and 5 projects. **Defect R27 fixed:** ABC classes in `pareto()` used running amount instead of share. Dev DB migrated after backup. Mistake caught and reverted in-session: the new e2e file first overwrote `test/e2e/operations.e2e-spec.ts`; restored from HEAD, new suite is `operations-intelligence.e2e-spec.ts`. | [TEST-PG] 12 e2e; [TEST-UNIT] 29; all suites 146 + 198 pass; read-only run on demo data; generator run on scratch DB |
 | 2026-11-20 | **Test environment.** New `npm run demo:environment` (`Backend/prisma/demo-environment.ts` + `prisma/demo/`): on an empty migrated DB it creates a Super Admin, onboards 2 companies through the real entitlement workflow, creates 16 employees across all system roles plus a custom role, and replays 3 months of plant activity (GRNs from reorder planning, two-shift production with breakdowns/maintenance/holidays, orders with seasonality, truck dispatches, customer payments with per-customer lateness and part payments, supplier payments, credit notes, part-cancellations, month-end counts, standard-price updates, monthly finance) through the application's own services as the employee responsible, with a virtual clock so every row, audit record and movement carries its historical timestamp. Dev DB backed up and replaced (see §11). Findings A10 (timezone) and A11 (data-quality false positive). No `src/` code changed. | [TEST-PG] HTTP smoke test (§13); stock ledger reconciles 0 mismatches for both companies; backup `Backend/backups/neuraops-before-demo-environment-20261120-122424.dump` |

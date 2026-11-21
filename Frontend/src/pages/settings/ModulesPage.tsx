@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen, Box, Boxes, Building2, CheckCircle2, Cog, Factory, FileText, Handshake, Info, Landmark, LayoutDashboard, Loader2, Package,
-  PackageCheck, PackagePlus, Send, Settings, ShoppingCart, Users, type LucideIcon,
+  PackageCheck, PackagePlus, Send, Settings, ShoppingCart, Target, Users, type LucideIcon,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable } from '@/components/common/DataTable';
@@ -32,7 +32,7 @@ const REQUEST_TONE = { PENDING: 'warn', APPROVED: 'good', REJECTED: 'bad', CANCE
 
 /** Icons named by the module catalogue (Backend/src/modules/access/catalog.ts). Explicit, so only these are bundled. */
 const MODULE_ICONS: Record<string, LucideIcon> = {
-  LayoutDashboard, Cog, Box, Boxes, Factory, Building2, PackagePlus, Handshake, ShoppingCart, FileText, BookOpen, Landmark, Users, Settings,
+  LayoutDashboard, Cog, Box, Boxes, Factory, Building2, PackagePlus, Handshake, ShoppingCart, FileText, BookOpen, Landmark, Users, Settings, Target,
 };
 
 export function ModuleIcon({ name, className }: { name: string; className?: string }) {

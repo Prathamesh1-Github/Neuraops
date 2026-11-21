@@ -1,0 +1,307 @@
+import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
+import { BadRequestError } from '../../common/errors/app-errors';
+import type { Dataset, MachineEntry, OrderRec } from '../intelligence/engine/dataset';
+import { pareto, round, sum } from '../intelligence/engine/stats';
+import type { Unit } from '../intelligence/engine/types';
+
+/**
+ * Pareto explorer: rank a loss by a dimension, with shares, cumulative shares and the ABC class from
+ * the same `pareto()` the reports use. It ranks what the data shows; it does not force 80/20.
+ */
+
+interface Contribution {
+  key: string;
+  label: string;
+  value: number;
+}
+
+interface ParetoMeasure {
+  key: string;
+  label: string;
+  unit: Unit;
+  requires: string[];
+  financial: boolean;
+  dims: string[];
+  method: string;
+  limits: string[];
+  collect: (ds: Dataset, by: string, from: Date, toExcl: Date, n: Names) => Contribution[];
+}
+
+interface Names {
+  machine: (c: string | null) => string;
+  product: (id: string | null) => string;
+  material: (c: string) => string;
+  customer: (id: string) => string;
+}
+
+const within = (d: Date, from: Date, toExcl: Date) => d >= from && d < toExcl;
+
+function keyed(by: string, e: { machine: string | null; productId: string | null; shift: string }, n: Names) {
+  if (by === 'machine') return { key: e.machine ?? '—', label: n.machine(e.machine) };
+  if (by === 'product') return { key: e.productId ?? '—', label: n.product(e.productId) };
+  return { key: e.shift, label: `${e.shift} shift` };
+}
+
+const machineLoss =
+  (pick: (e: MachineEntry) => number) => (ds: Dataset, by: string, from: Date, toExcl: Date, n: Names) =>
+    ds.machineEntries.filter((e) => within(e.date, from, toExcl)).map((e) => ({ ...keyed(by, e, n), value: pick(e) }));
+
+const MEASURES: readonly ParetoMeasure[] = [
+  {
+    key: 'scrap-units',
+    label: 'Scrap units',
+    unit: 'units',
+    requires: ['production.view'],
+    financial: false,
+    dims: ['product', 'machine', 'shift'],
+    method: 'Σ scrap units on product entries (machine entries when the period has no product entries).',
+    limits: ['Defect types are not recorded, so scrap cannot be ranked by defect.'],
+    collect(ds, by, from, toExcl, n) {
+      const pe = ds.productEntries.filter((e) => within(e.date, from, toExcl));
+      const rows = pe.length
+        ? pe.map((e) => ({ machine: e.machine, productId: e.productId, shift: e.shift, scrap: e.scrap }))
+        : ds.machineEntries.filter((e) => within(e.date, from, toExcl));
+      return rows.map((e) => ({ ...keyed(by, e, n), value: e.scrap }));
+    },
+  },
+  {
+    key: 'scrap-cost',
+    label: 'Scrap material cost',
+    unit: 'INR',
+    requires: ['production.view'],
+    financial: true,
+    dims: ['product', 'machine', 'shift'],
+    method: 'Per product entry: material cost ÷ total units × scrap units (material is consumed for every unit made).',
+    limits: ['Material valued at the master price at the time of the entry.'],
+    collect(ds, by, from, toExcl, n) {
+      return ds.productEntries
+        .filter((e) => within(e.date, from, toExcl) && e.total > 0)
+        .map((e) => ({ ...keyed(by, e, n), value: (e.materialCost / e.total) * e.scrap }));
+    },
+  },
+  {
+    key: 'downtime-hours',
+    label: 'Downtime hours',
+    unit: 'h',
+    requires: ['production.view', 'machines.view'],
+    financial: false,
+    dims: ['machine', 'shift', 'product'],
+    method: 'Σ downtime minutes ÷ 60 on machine entries.',
+    limits: ['Downtime reasons are not recorded, so downtime cannot be ranked by cause.'],
+    collect: machineLoss((e) => e.downtime / 60),
+  },
+  {
+    key: 'changeover-hours',
+    label: 'Changeover hours',
+    unit: 'h',
+    requires: ['production.view', 'machines.view'],
+    financial: false,
+    dims: ['machine', 'product', 'shift'],
+    method: 'Σ changeover minutes ÷ 60 on machine entries.',
+    limits: ['Machines that do not record changeovers show none.'],
+    collect: machineLoss((e) => e.changeover / 60),
+  },
+  {
+    key: 'oee-loss-hours',
+    label: 'OEE loss hours',
+    unit: 'h',
+    requires: ['production.view', 'machines.view'],
+    financial: false,
+    dims: ['loss', 'machine', 'shift', 'product'],
+    method:
+      'Per machine entry: downtime + changeover (availability), run time beyond ideal time (performance), ideal time of scrapped units (quality); hours. Each minute is counted in one loss only.',
+    limits: ['Performance loss is 0 where an entry ran faster than its recorded ideal cycle.'],
+    collect(ds, by, from, toExcl, n) {
+      const out: Contribution[] = [];
+      for (const e of ds.machineEntries.filter((x) => within(x.date, from, toExcl))) {
+        const ideal = (e.idealCycle * e.total) / 60;
+        const losses = {
+          'Availability: downtime': e.downtime,
+          'Availability: changeover': e.changeover,
+          'Performance: speed loss': Math.max(e.run - ideal, 0),
+          'Quality: scrapped units': (e.idealCycle * e.scrap) / 60,
+        };
+        if (by === 'loss') for (const [k, v] of Object.entries(losses)) out.push({ key: k, label: k, value: v / 60 });
+        else out.push({ ...keyed(by, e, n), value: sum(Object.values(losses)) / 60 });
+      }
+      return out;
+    },
+  },
+  {
+    key: 'material-variance',
+    label: 'Excess material value',
+    unit: 'INR',
+    requires: ['production.view', 'inventory.view'],
+    financial: true,
+    dims: ['material', 'product'],
+    method: 'Per material line: (actual − BOM quantity) × master price, excess only (savings are not netted).',
+    limits: ['Lines where actual = BOM may be unmeasured (the form saves the BOM when the field is blank).'],
+    collect(ds, by, from, toExcl, n) {
+      const price = new Map(ds.materials.map((m) => [m.code, m.price]));
+      const out: Contribution[] = [];
+      for (const e of ds.productEntries.filter((x) => within(x.date, from, toExcl)))
+        for (const l of e.materials) {
+          const v = ((l.actual ?? 0) - (l.estimated ?? 0)) * (price.get(l.code) ?? 0);
+          out.push(
+            by === 'material'
+              ? { key: l.code, label: n.material(l.code), value: v }
+              : { key: e.productId, label: n.product(e.productId), value: v },
+          );
+        }
+      return out;
+    },
+  },
+  {
+    key: 'credit-notes',
+    label: 'Credit note value',
+    unit: 'INR',
+    requires: ['sales.view', 'customers.view'],
+    financial: true,
+    dims: ['reason', 'customer', 'product'],
+    method: 'Σ credit note amounts dated in the period.',
+    limits: [],
+    collect(ds, by, from, toExcl, n) {
+      const out: Contribution[] = [];
+      for (const o of ds.orders)
+        for (const c of o.creditNotes.filter((x) => within(x.date, from, toExcl)))
+          out.push(
+            by === 'reason'
+              ? { key: c.reason, label: c.reason, value: c.amount }
+              : by === 'customer'
+                ? { key: o.customerId, label: n.customer(o.customerId), value: c.amount }
+                : { key: o.productId, label: n.product(o.productId), value: c.amount },
+          );
+      return out;
+    },
+  },
+  {
+    key: 'late-orders',
+    label: 'Late orders',
+    unit: 'count',
+    requires: ['sales.view', 'customers.view'],
+    financial: false,
+    dims: ['customer', 'product'],
+    method:
+      'Orders due in the period that were not fully delivered by the promised date (open orders already past due count as late).',
+    limits: ['No dispatch schedule or delay reason is recorded.'],
+    collect(ds, by, from, toExcl, n) {
+      const today = startOfDay(ds.today);
+      const late = (o: OrderRec) => {
+        const eff = o.delivered + o.remaining;
+        const cutoff = addDays(startOfDay(o.dueDate), 1);
+        const by_ = Math.min(sum(o.deliveries.filter((d) => d.date < cutoff).map((d) => d.qty)), eff);
+        return by_ < eff - 1e-9;
+      };
+      return ds.orders
+        .filter(
+          (o) =>
+            o.status !== 'Fully Cancelled' &&
+            within(o.dueDate, from, toExcl) &&
+            o.delivered + o.remaining > 0 &&
+            (o.dueDate < today || o.remaining <= 0) &&
+            late(o),
+        )
+        .map((o) =>
+          by === 'customer'
+            ? { key: o.customerId, label: n.customer(o.customerId), value: 1 }
+            : { key: o.productId, label: n.product(o.productId), value: 1 },
+        );
+    },
+  },
+];
+
+export const PARETO_MEASURES = MEASURES.map(({ collect: _c, ...m }) => m);
+const BY_KEY = new Map(MEASURES.map((m) => [m.key, m]));
+
+function names(ds: Dataset): Names {
+  const m = new Map(ds.machines.map((x) => [x.code, x.name]));
+  const p = new Map(ds.products.map((x) => [x.id, `${x.code} · ${x.name}`]));
+  const mat = new Map(ds.materials.map((x) => [x.code, `${x.code} · ${x.name}`]));
+  const c = new Map(ds.customers.map((x) => [x.id, x.name]));
+  return {
+    machine: (code) => (code ? (m.has(code) ? `${code} · ${m.get(code)}` : code) : 'No machine recorded'),
+    product: (id) => (id ? (p.get(id) ?? 'Deleted product') : 'No product recorded'),
+    material: (code) => mat.get(code) ?? code,
+    customer: (id) => c.get(id) ?? 'Deleted customer',
+  };
+}
+
+function aggregate(rows: Contribution[]): Contribution[] {
+  const map = new Map<string, Contribution>();
+  for (const r of rows) {
+    const a = map.get(r.key) ?? { key: r.key, label: r.label, value: 0 };
+    a.value += r.value;
+    map.set(r.key, a);
+  }
+  return [...map.values()];
+}
+
+export function paretoMeasure(key: string) {
+  const m = BY_KEY.get(key);
+  if (!m) throw new BadRequestError(`Unknown measure ${key}`, { measure: 'Unknown measure' });
+  return m;
+}
+
+export function runPareto(
+  ds: Dataset,
+  q: {
+    measure: string;
+    by: string;
+    from: Date;
+    toExcl: Date;
+    prevFrom: Date | null;
+    prevToExcl: Date | null;
+    compareLabel: string | null;
+  },
+) {
+  const m = paretoMeasure(q.measure);
+  if (!m.dims.includes(q.by))
+    throw new BadRequestError(`${m.label} can be ranked by ${m.dims.join(', ')}`, {
+      by: 'Not available for this measure',
+    });
+  const n = names(ds);
+  const cur = aggregate(m.collect(ds, q.by, q.from, q.toExcl, n));
+  const prev = q.prevFrom && q.prevToExcl ? aggregate(m.collect(ds, q.by, q.prevFrom, q.prevToExcl, n)) : null;
+  const prevBy = new Map((prev ?? []).map((p) => [p.key, p.value]));
+  const ranked = pareto(
+    cur,
+    (x) => x.key,
+    (x) => x.value,
+  );
+  const total = sum(ranked.map((r) => r.value));
+  const negatives = cur.filter((c) => c.value < 0).length;
+  const decimals = m.unit === 'INR' || m.unit === 'units' || m.unit === 'count' ? 0 : 1;
+  const items = ranked.map((r) => ({
+    key: r.key,
+    label: r.item.label,
+    value: round(r.value, decimals),
+    share: r.share,
+    cumulativeShare: r.cumulativeShare,
+    abcClass: r.abcClass,
+    previous: prev ? round(Math.max(prevBy.get(r.key) ?? 0, 0), decimals) : null,
+  }));
+  const aCount = items.filter((i) => i.abcClass === 'A').length;
+  return {
+    measure: { key: m.key, label: m.label, unit: m.unit, financial: m.financial },
+    by: q.by,
+    period: { from: dayKey(q.from), to: dayKey(addDays(q.toExcl, -1)) },
+    comparison:
+      q.prevFrom && q.prevToExcl
+        ? { from: dayKey(q.prevFrom), to: dayKey(addDays(q.prevToExcl, -1)), label: q.compareLabel ?? '' }
+        : null,
+    total: round(total, decimals),
+    previousTotal: prev ? round(sum(prev.map((p) => Math.max(p.value, 0))), decimals) : null,
+    items,
+    summary: items.length
+      ? `${aCount} of ${items.length} ${q.by === 'loss' ? 'loss types' : `${q.by}s`} make up ${items[aCount - 1]?.cumulativeShare ?? 0}% of the total (class A, up to the item that crosses 80%).`
+      : 'Nothing to rank in this period.',
+    method: [
+      m.method,
+      'Ranked by value; share = value ÷ total; class A until the cumulative share before the item reaches 80%, B to 95%, then C.',
+    ],
+    limits: [
+      ...m.limits,
+      ...(negatives ? [`${negatives} item(s) with a negative value (saving) are left out of the ranking.`] : []),
+    ],
+  };
+}

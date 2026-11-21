@@ -10,6 +10,7 @@
 export type ModuleKey =
   | 'dashboard'
   | 'reports'
+  | 'operations'
   | 'machines'
   | 'products'
   | 'inventory'
@@ -71,6 +72,31 @@ export const MODULES: readonly ModuleDefinition[] = [
         name: 'Financial figures',
         description: 'See cost sheets, margins, profitability and stock valuation',
       },
+    ],
+  },
+  {
+    key: 'operations',
+    name: 'Operations Intelligence',
+    description:
+      'Problem detection, prioritisation, Pareto and the continuous improvement register (PDCA, DMAIC, A3). Every figure also needs view access to the module it comes from.',
+    category: 'Overview',
+    icon: 'Target',
+    // Requested by the company and approved by the Super Admin (owner decision OI-1, 2026-11-21).
+    core: false,
+    dependsOn: [],
+    actions: [
+      { action: 'view', name: 'View', description: 'Open the operations dashboard, problems, projects and Pareto' },
+      {
+        action: 'manage',
+        name: 'Manage',
+        description: 'Validate or dismiss problems, run detection, create and run improvement projects',
+      },
+      {
+        action: 'approve',
+        name: 'Approve',
+        description: 'Approve plans, record decisions and verified benefits, standardise, close, override priorities',
+      },
+      { action: 'configure', name: 'Configure', description: 'Change detection thresholds and priority weights' },
     ],
   },
   {
@@ -298,8 +324,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Production Manager',
     description: 'Runs production: machines, products, BOM and daily entries.',
     permissions: [
-      ...view('dashboard', 'inventory', 'reports'),
+      ...view('dashboard', 'inventory', 'reports', 'operations'),
       'reports.export',
+      'operations.manage',
       ...all('machines'),
       ...all('products'),
       ...all('production'),
@@ -316,7 +343,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Inventory Manager',
     description: 'Materials, stock and goods receipt.',
     permissions: [
-      ...view('dashboard', 'products'),
+      ...view('dashboard', 'products', 'operations'),
+      'operations.manage',
       ...all('reports'),
       ...all('inventory'),
       ...all('grn'),
@@ -328,8 +356,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Sales Manager',
     description: 'Customers, orders, deliveries and invoices.',
     permissions: [
-      ...view('dashboard', 'products', 'inventory', 'invoicing', 'reports'),
+      ...view('dashboard', 'products', 'inventory', 'invoicing', 'reports', 'operations'),
       'reports.export',
+      'operations.manage',
       ...all('customers'),
       ...all('sales'),
       'invoicing.create',
@@ -340,8 +369,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Purchase Manager',
     description: 'Suppliers, goods receipt and payables.',
     permissions: [
-      ...view('dashboard', 'inventory', 'ledgers', 'reports'),
+      ...view('dashboard', 'inventory', 'ledgers', 'reports', 'operations'),
       'reports.export',
+      'operations.manage',
       ...all('suppliers'),
       ...all('grn'),
     ],
@@ -352,6 +382,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description: 'Ledgers, invoices and monthly finance.',
     permissions: [
       ...view('dashboard', 'sales', 'customers', 'suppliers', 'grn', 'inventory', 'production', 'products'),
+      'operations.view',
       ...all('reports'),
       ...all('ledgers'),
       ...all('invoicing'),

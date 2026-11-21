@@ -38,6 +38,27 @@ describe('statistics', () => {
     ]);
   });
 
+  it('classifies ABC by cumulative share, not by cumulative amount', () => {
+    // ₹ amounts: the old code compared the running ₹ total with the 80/95 cut-offs, so only the first
+    // item could be A and every later item was C.
+    const p = pareto(
+      [
+        { k: 'a', v: 7000 },
+        { k: 'b', v: 2000 },
+        { k: 'c', v: 600 },
+        { k: 'd', v: 400 },
+      ],
+      (x) => x.k,
+      (x) => x.v,
+    );
+    expect(p.map((x) => [x.key, x.abcClass, x.cumulativeShare])).toEqual([
+      ['a', 'A', 70],
+      ['b', 'A', 90],
+      ['c', 'B', 96],
+      ['d', 'C', 100],
+    ]);
+  });
+
   it('computes sample standard deviation, slope and relative change safely', () => {
     expect(stdev([2, 4, 4, 4, 5, 5, 7, 9])).toBeCloseTo(2.138, 3);
     expect(stdev([1])).toBeNull();

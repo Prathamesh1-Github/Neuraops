@@ -18,6 +18,7 @@ npm install
 npm run db:migrate          # create the database schema
 npm run seed -- --yes       # optional: demo company with 45 days of plant activity
 # or, on an EMPTY migrated database, a full test environment: Super Admin + 2 companies, 16 employees, ~3 months of activity
+# (including weekly Operations Intelligence detection runs, triage and 5 improvement projects at different stages)
 npm run demo:environment -- --yes --password '<employees>' --super-admin-password '<super admin>'
 npm run tenancy:bootstrap -- --super-admin-email you@example.com --super-admin-name "Your Name"
 npm run start:dev           # API at /api/v1, Swagger UI at http://localhost:3000/api/docs
@@ -103,6 +104,7 @@ Someone can use a module only when **the company is active**, **the module is ac
 | **Invoice status** | Follows the money: Paid only when the order is settled. A delivered tax invoice can't be set to Cancelled; use a credit note. |
 | **Product cost** | Material, component, labour, machine and overhead cost per unit. A material price change re-costs every product built from it, at every level of the BOM. |
 | **Stock count** | On an item's stock card (Inventory › click the item): the counted quantity becomes the balance and the difference is recorded with your reason. Every receipt, issue, delivery and adjustment is on the stock card; Inventory warns if any balance doesn't match its movements. |
+| **Run detection** (Operations Intelligence) | Fixed, documented rules compare recent production, quality, stock, delivery and purchase records with their own baseline or a standard, target or promise. Each finding becomes a *problem* with evidence, confidence, data limits and a transparent priority score. A person validates or dismisses it (with a reason), then starts an improvement project: baseline, target, causes (verified only with evidence), actions, approval, check measurement, decision, standard, monitoring. Measurements use the same calculations as the reports and are never overwritten. No AI is involved. |
 | **Monthly finance** | COGS, gross/net profit, break-even and inventory turnover are calculated. "Fill from system data" pre-fills revenue, volumes, material cost, inventory and cash flow. |
 | **Module request** | The NeuraOps team is emailed; approval enables the module (and activates a newly onboarded company). |
 | **Invitation** | Saved first, then emailed through Resend; the email status is shown, and it can be resent if delivery fails. |
@@ -128,6 +130,7 @@ Every ERP form saves a draft in the browser as you type. Leave, refresh or close
 | [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | What NeuraOps doesn't do yet, and workarounds. |
 | [docs/](docs/) | Also: security, data accuracy, frontend routes, user personas, workflow tests. |
 | [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md) | Reports, KPI definitions and data audit behind them. |
+| [docs/OPERATIONS_INTELLIGENCE_PLAN.md](docs/OPERATIONS_INTELLIGENCE_PLAN.md) | Operations Intelligence: ERP assessment, readiness of the 26 frameworks, architecture and phases. |
 | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | Every endpoint, with examples. Live Swagger UI at `/api/docs` outside production. |
 | [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md) | How companies are isolated (application filter, row-level security, composite keys, triggers). |
 | [MIGRATION.md](MIGRATION.md) | MongoDB → PostgreSQL migration and compatibility notes. |

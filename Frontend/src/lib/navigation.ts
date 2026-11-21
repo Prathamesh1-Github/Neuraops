@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -37,6 +37,16 @@ export const NAV: NavGroup[] = [
       { title: 'Reports', path: '/reports', icon: BarChart3, permission: 'reports.view', description: 'Production, quality, inventory, procurement, cost and sales reports', keywords: 'analytics oee kpi intelligence pareto profitability' },
       { title: 'KPI definitions', path: '/reports/kpis', icon: Sigma, permission: 'reports.view', description: 'Formula, inputs and aggregation of every KPI', keywords: 'formula metric registry' },
       { title: 'Data quality', path: '/reports/data-quality', icon: ShieldCheck, permission: 'reports.view', description: 'Checks on the records reports rely on', keywords: 'validation missing duplicate reconcile' },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { title: 'Operations Intelligence', path: '/operations', icon: Target, permission: 'operations.view', description: 'Problems detected from your records, priorities and improvement results', keywords: 'opex lean continuous improvement problems kaizen' },
+      { title: 'Problems', path: '/operations/problems', icon: AlertTriangle, permission: 'operations.view', description: 'Detected and validated operational problems with evidence', keywords: 'alerts deviations anomalies detection' },
+      { title: 'Improvement register', path: '/operations/projects', icon: ListTodo, permission: 'operations.view', description: 'PDCA, DMAIC and A3 projects with baselines, targets and results', keywords: 'pdca dmaic a3 kaizen project rca fishbone raci' },
+      { title: 'Pareto', path: '/operations/pareto', icon: BarChart3, permission: 'operations.view', description: 'Rank scrap, downtime, losses, variance and claims by where they happen', keywords: '80 20 abc ranking' },
+      { title: 'Framework readiness', path: '/operations/frameworks', icon: Compass, permission: 'operations.view', description: 'Which operational-excellence frameworks your data supports', keywords: 'tpm smed spc fmea vsm toc mrp kanban' },
     ],
   },
   {

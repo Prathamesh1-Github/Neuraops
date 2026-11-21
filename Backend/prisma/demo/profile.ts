@@ -5,6 +5,7 @@
  * Day numbers are offsets from today (0 = today, -1 = yesterday).
  */
 import type { ModuleKey, SystemRoleKey } from '../../src/modules/access/catalog';
+import type { OperationsProfile } from './operations';
 
 export type Body = Record<string, unknown>;
 
@@ -180,6 +181,8 @@ export interface Profile {
       description: string;
     }>;
   };
+  /** Operations Intelligence: detection routine, triage and improvement projects. */
+  operations?: OperationsProfile;
   /** Machine status at the end (today). */
   finalStatus: Record<string, 'RUNNING' | 'IDLE' | 'UNDER_MAINTENANCE' | 'BREAKDOWN'>;
   seed: number;

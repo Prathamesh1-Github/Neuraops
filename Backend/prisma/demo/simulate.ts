@@ -62,6 +62,8 @@ export async function simulate(
   c: OnboardedCompany,
   start: number,
   log: Log,
+  /** Runs each working morning at 08:50, before goods are received (Operations Intelligence). */
+  morning?: (d: number) => Promise<void>,
 ): Promise<void> {
   const r = rng(p.seed);
   const audit = new AuditService(prisma);
@@ -322,6 +324,7 @@ export async function simulate(
       }
     }
     if (!working(d)) continue;
+    if (morning) await morning(d);
 
     // 09:15 goods received
     if (at(d, 9, 15)) {

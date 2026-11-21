@@ -120,6 +120,7 @@ export const pune: Profile = {
       'invoicing',
       'ledgers',
       'finance',
+      'operations',
     ],
   },
   pendingInvite: {
@@ -1214,6 +1215,264 @@ export const pune: Profile = {
         savingPerUnit: 0.01,
         impact: 'Low',
         description: 'Run blue caps in weekly campaigns to avoid repeated purges on IMM-03.',
+      },
+    ],
+  },
+  operations: {
+    scanWeekday: 1,
+    validate: [
+      'oee-drop',
+      'downtime-rise',
+      'scrap-rise',
+      'scrap-above-tolerance',
+      'otd-drop',
+      'fg-shortage',
+      'stockout-risk',
+      'quality-claims',
+      'material-variance',
+    ],
+    dismiss: [
+      {
+        rule: 'cycle-slow',
+        match: 'IMM-03',
+        reason:
+          'The ideal cycle on the machine master is the mould maker’s figure; a trial at 0.22 s is planned before changing it.',
+        days: 60,
+      },
+    ],
+    projects: [
+      {
+        title: 'Compressor trips on the stretch blow moulder',
+        statement:
+          'SBM-01 lost a fifth of its planned time to downtime in mid-September: the HP compressor tripped on high temperature several times a shift.',
+        methodology: 'pdca',
+        kpiId: 'time.downtime_share',
+        machine: 'SBM-01',
+        fromRule: 'downtime-rise',
+        owner: 'production',
+        startDay: -59,
+        steps: [
+          [-59, { do: 'create' }],
+          [-59, { do: 'member', who: 'production', role: 'responsible' }],
+          [-59, { do: 'member', who: 'admin', role: 'accountable' }],
+          [-59, { do: 'member', who: 'operator', role: 'consulted' }],
+          [-59, { do: 'stage', to: 'baseline' }],
+          [-59, { do: 'baseline', from: -66, to: -60 }],
+          [-59, { do: 'update', patch: { targetValue: 13 } }],
+          [-59, { do: 'update', patch: { targetDate: '__DAY__-30' } }],
+          [-59, { do: 'stage', to: 'target' }],
+          [-59, { do: 'stage', to: 'investigation' }],
+          [
+            -59,
+            { do: 'cause', text: 'Compressor intake filter clogged; discharge temperature high', category: 'machine' },
+          ],
+          [
+            -59,
+            { do: 'cause', text: 'Compressor room ventilation blocked by stored cartons', category: 'environment' },
+          ],
+          [
+            -58,
+            {
+              do: 'causeStatus',
+              text: 'Compressor intake filter clogged; discharge temperature high',
+              status: 'verified',
+              evidence:
+                'Filter found about 70% blocked; discharge 112 °C against a 95 °C trip setting. No trips in the 6 hours after a trial clean.',
+            },
+          ],
+          [
+            -58,
+            {
+              do: 'causeStatus',
+              text: 'Compressor room ventilation blocked by stored cartons',
+              status: 'rejected',
+              evidence:
+                'Room at 34 °C with the cartons moved, within the compressor rating; trips continued until the filter was cleaned.',
+            },
+          ],
+          [
+            -58,
+            {
+              do: 'update',
+              patch: {
+                hypothesis:
+                  'A clean intake filter keeps the discharge below the trip point, so SBM-01 downtime returns to its usual 10–12% of planned time.',
+                intervention:
+                  'Replace the intake filter, clean the after-cooler, fit a temperature gauge and check the filter weekly.',
+              },
+            },
+          ],
+          [-58, { do: 'stage', to: 'plan' }],
+          [
+            -58,
+            {
+              do: 'action',
+              title: 'Replace intake filter and clean the after-cooler',
+              phase: 'do',
+              owner: 'production',
+              due: -57,
+            },
+          ],
+          [
+            -58,
+            {
+              do: 'action',
+              title: 'Fit a discharge temperature gauge with alarm',
+              phase: 'do',
+              owner: 'production',
+              due: -52,
+            },
+          ],
+          [
+            -58,
+            {
+              do: 'action',
+              title: 'Add the filter check to the weekly PM checklist',
+              phase: 'act',
+              owner: 'production',
+              due: -50,
+            },
+          ],
+          [-58, { do: 'stage', to: 'approved', note: 'Filter and gauge within the maintenance budget.' }],
+          [-58, { do: 'stage', to: 'implementation' }],
+          [-57, { do: 'actionDone', title: 'Replace intake filter and clean the after-cooler' }],
+          [-52, { do: 'actionDone', title: 'Fit a discharge temperature gauge with alarm' }],
+          [-50, { do: 'actionDone', title: 'Add the filter check to the weekly PM checklist' }],
+          [-50, { do: 'stage', to: 'measurement' }],
+          [-36, { do: 'check', from: -50, to: -37 }],
+          [-36, { do: 'stage', to: 'evaluation' }],
+          [
+            -35,
+            {
+              do: 'decide',
+              decision: 'adopt',
+              note: 'Downtime back to its usual level for two weeks with no compressor trip logged.',
+            },
+          ],
+          [
+            -35,
+            {
+              do: 'update',
+              patch: {
+                standardisation:
+                  'Weekly PM checklist SBM-01 item 9: inspect and blow out the compressor intake filter; replace every 8 weeks.',
+              },
+            },
+          ],
+          [-35, { do: 'stage', to: 'standardised' }],
+          [-35, { do: 'stage', to: 'monitoring' }],
+          [-8, { do: 'monitor', from: -35, to: -9 }],
+          [
+            -7,
+            {
+              do: 'update',
+              patch: {
+                lessonsLearned:
+                  'Utility equipment (compressors, chillers) needs the same PM discipline as the moulders; a temperature gauge would have shown the drift a week earlier.',
+              },
+            },
+          ],
+          [-7, { do: 'stage', to: 'closed' }],
+        ],
+      },
+      {
+        title: 'Hydraulic pump seal failures on IMM-02',
+        statement:
+          'IMM-02 stopped for three days when the hydraulic pump seal failed. The aim is to stop seal failures and raise availability on the preform line.',
+        methodology: 'dmaic',
+        kpiId: 'oee.availability',
+        machine: 'IMM-02',
+        owner: 'production',
+        startDay: -42,
+        steps: [
+          [-42, { do: 'create' }],
+          [-42, { do: 'member', who: 'production', role: 'responsible' }],
+          [-42, { do: 'member', who: 'admin', role: 'accountable' }],
+          [-42, { do: 'member', who: 'purchase', role: 'consulted' }],
+          [-42, { do: 'stage', to: 'baseline' }],
+          [-42, { do: 'baseline', from: -56, to: -46 }],
+          [-42, { do: 'update', patch: { targetValue: 92 } }],
+          [-42, { do: 'update', patch: { targetDate: '__DAY__-10' } }],
+          [-42, { do: 'stage', to: 'target' }],
+          [-42, { do: 'stage', to: 'investigation' }],
+          [-41, { do: 'cause', text: 'Seal hardened by oil running hot (oil cooler fouled)', category: 'machine' }],
+          [-41, { do: 'cause', text: 'Oil contaminated by open-drum top-ups', category: 'method' }],
+          [-41, { do: 'cause', text: 'Seal kit from a non-OEM supplier', category: 'material' }],
+          [
+            -40,
+            {
+              do: 'causeStatus',
+              text: 'Seal hardened by oil running hot (oil cooler fouled)',
+              status: 'investigating',
+            },
+          ],
+          [
+            -40,
+            {
+              do: 'update',
+              patch: {
+                hypothesis: 'Keeping the oil below 50 °C and clean stops early seal failure.',
+                intervention: 'Clean the oil cooler, change the oil, sample it monthly and buy OEM seal kits only.',
+              },
+            },
+          ],
+          [-40, { do: 'stage', to: 'plan' }],
+          [
+            -40,
+            {
+              do: 'action',
+              title: 'Clean the oil cooler and change the hydraulic oil',
+              phase: 'do',
+              owner: 'production',
+              due: -38,
+            },
+          ],
+          [-40, { do: 'action', title: 'Buy OEM seal kits only', phase: 'plan', owner: 'purchase', due: -35 }],
+          [
+            -40,
+            {
+              do: 'action',
+              title: 'Monthly oil sample (particle count)',
+              phase: 'check',
+              owner: 'production',
+              due: -25,
+            },
+          ],
+          [-39, { do: 'stage', to: 'approved' }],
+          [-39, { do: 'stage', to: 'implementation' }],
+          [-38, { do: 'actionDone', title: 'Clean the oil cooler and change the hydraulic oil' }],
+          [-35, { do: 'actionDone', title: 'Buy OEM seal kits only', by: 'purchase' }],
+          [-25, { do: 'actionDone', title: 'Monthly oil sample (particle count)' }],
+          [-24, { do: 'stage', to: 'measurement' }],
+          [-10, { do: 'check', from: -24, to: -11 }],
+          [-10, { do: 'stage', to: 'evaluation', note: 'Check measured; awaiting review with the Company Admin.' }],
+        ],
+      },
+      {
+        title: 'On-time delivery recovery',
+        statement:
+          'Fewer orders were delivered by the promised date this month than before. Find out whether stock, packaging or dispatch planning is the cause.',
+        methodology: 'a3',
+        kpiId: 'fulfil.otd_orders',
+        fromRule: 'otd-drop',
+        owner: 'sales',
+        startDay: -4,
+        steps: [
+          [-4, { do: 'create' }],
+          [-4, { do: 'member', who: 'sales', role: 'responsible' }],
+          [-4, { do: 'member', who: 'admin', role: 'accountable' }],
+          [-4, { do: 'member', who: 'production', role: 'consulted' }],
+          [-4, { do: 'member', who: 'stores', role: 'informed' }],
+          [-4, { do: 'stage', to: 'baseline' }],
+          [-4, { do: 'baseline', from: -34, to: -5 }],
+          [-4, { do: 'update', patch: { targetValue: 90 } }],
+          [-4, { do: 'update', patch: { targetDate: '__DAY__30' } }],
+          [-4, { do: 'stage', to: 'target' }],
+          [-4, { do: 'stage', to: 'investigation' }],
+          [-3, { do: 'cause', text: 'Finished stock planned below one truck-load for bottles', category: 'method' }],
+          [-3, { do: 'cause', text: 'Carton deliveries arriving after the dispatch date', category: 'material' }],
+          [-3, { do: 'cause', text: 'Diwali shutdown not reflected in promised dates', category: 'method' }],
+        ],
       },
     ],
   },

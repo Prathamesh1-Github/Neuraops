@@ -3,13 +3,15 @@ import { advisoryLock } from './locks';
 import { Prisma } from '../generated/prisma/client';
 import type { Tx } from './prisma.service';
 
-export type NumberedDocument = 'order' | 'invoice' | 'grn';
+export type NumberedDocument = 'order' | 'invoice' | 'grn' | 'problem' | 'project';
 
 /** Where each numbered document keeps its number (fixed identifiers, never user input). */
 const NUMBER_COLUMNS = {
   order: Prisma.sql`SELECT order_number AS n FROM orders`,
   invoice: Prisma.sql`SELECT invoice_number AS n FROM invoices`,
   grn: Prisma.sql`SELECT grn_number AS n FROM stock_intakes`,
+  problem: Prisma.sql`SELECT number AS n FROM oi_problems`,
+  project: Prisma.sql`SELECT number AS n FROM oi_projects`,
 } as const satisfies Record<NumberedDocument, Prisma.Sql>;
 
 /**

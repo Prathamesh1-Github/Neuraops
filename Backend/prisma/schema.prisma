@@ -1159,6 +1159,353 @@ model StockMovement {
   @@map("stock_movements")
 }
 
+// ───────────────────────────── Operations Intelligence ─────────────────────────────
+// See docs/OPERATIONS_INTELLIGENCE_PLAN.md. Additive: these tables read nothing back into stock,
+// money or production history. Figures are computed by deterministic code (operations/measures.ts).
+
+enum OiProblemStatus {
+  /// Raised by a detection rule; not yet reviewed by a person.
+  DETECTED   @map("detected")
+  /// A person confirmed it is a real problem.
+  VALIDATED  @map("validated")
+  /// Being worked on in an improvement project.
+  IN_PROJECT @map("in_project")
+  RESOLVED   @map("resolved")
+  /// Not a problem (reason required); the same signal is suppressed until `suppressedUntil`.
+  DISMISSED  @map("dismissed")
+
+  @@map("oi_problem_status")
+}
+
+enum OiProjectStage {
+  IDENTIFIED     @map("identified")
+  BASELINE       @map("baseline")
+  TARGET         @map("target")
+  INVESTIGATION  @map("investigation")
+  PLAN           @map("plan")
+  APPROVED       @map("approved")
+  IMPLEMENTATION @map("implementation")
+  MEASUREMENT    @map("measurement")
+  EVALUATION     @map("evaluation")
+  STANDARDISED   @map("standardised")
+  MONITORING     @map("monitoring")
+  CLOSED         @map("closed")
+  CANCELLED      @map("cancelled")
+
+  @@map("oi_project_stage")
+}
+
+enum OiMethodology {
+  PDCA      @map("pdca")
+  DMAIC     @map("dmaic")
+  A3        @map("a3")
+  QUICK_FIX @map("quick_fix")
+
+  @@map("oi_methodology")
+}
+
+enum OiMeasurementKind {
+  /// The "before" figure. Never changed; re-baselining adds a new row with a reason.
+  BASELINE @map("baseline")
+  /// A measurement after the change, compared with the baseline and target.
+  CHECK    @map("check")
+  /// A later measurement while monitoring that the improvement holds.
+  MONITOR  @map("monitor")
+
+  @@map("oi_measurement_kind")
+}
+
+enum OiActionStatus {
+  OPEN        @map("open")
+  IN_PROGRESS @map("in_progress")
+  DONE        @map("done")
+  CANCELLED   @map("cancelled")
+
+  @@map("oi_action_status")
+}
+
+enum OiCauseStatus {
+  SUSPECTED     @map("suspected")
+  INVESTIGATING @map("investigating")
+  /// Confirmed by a person with evidence.
+  VERIFIED      @map("verified")
+  REJECTED      @map("rejected")
+
+  @@map("oi_cause_status")
+}
+
+enum OiDecision {
+  ADOPT   @map("adopt")
+  ADAPT   @map("adapt")
+  ABANDON @map("abandon")
+
+  @@map("oi_decision")
+}
+
+enum OiRaciRole {
+  RESPONSIBLE @map("responsible")
+  ACCOUNTABLE @map("accountable")
+  CONSULTED   @map("consulted")
+  INFORMED    @map("informed")
+
+  @@map("oi_raci_role")
+}
+
+/// A potential or validated operational problem raised by a deterministic detection rule.
+model OiProblem {
+  id                   String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number               String
+  ruleKey              String          @map("rule_key")
+  /// rule + scope: one open problem per signal; re-detection updates it.
+  dedupeKey            String          @map("dedupe_key")
+  category             String
+  /// anomaly (statistical) or deviation (against baseline or target). Never "root cause".
+  kind                 String
+  title                String
+  status               OiProblemStatus @default(DETECTED)
+  kpiId                String?         @map("kpi_id")
+  unit                 String?
+  scopeLabel           String          @map("scope_label")
+  machineCode          String?         @map("machine_code")
+  productId            String?         @map("product_id")
+  materialCode         String?         @map("material_code")
+  customerId           String?         @map("customer_id")
+  shift                String?
+  windowFrom           DateTime        @map("window_from") @db.Timestamptz(3)
+  windowTo             DateTime        @map("window_to") @db.Timestamptz(3)
+  baselineFrom         DateTime?       @map("baseline_from") @db.Timestamptz(3)
+  baselineTo           DateTime?       @map("baseline_to") @db.Timestamptz(3)
+  baselineValue        Float?          @map("baseline_value")
+  actualValue          Float?          @map("actual_value")
+  targetValue          Float?          @map("target_value")
+  deviation            Float?
+  impactValue          Float?          @map("impact_value")
+  impactUnit           String?         @map("impact_unit")
+  /// actual | standard | estimate — a calculated impact is never a verified saving.
+  impactBasis          String?         @map("impact_basis")
+  confidence           String
+  /// Permissions needed to see this problem (the modules its data comes from).
+  requires             String[]
+  /// The impact is money (needs reports.financial to see the value).
+  financial            Boolean         @default(false)
+  /// Signal as first detected (kept for traceability).
+  detection            Json
+  /// Signal as last detected.
+  latest               Json
+  priorityScore        Float           @map("priority_score")
+  priorityBreakdown    Json            @map("priority_breakdown")
+  /// Management override: 1 critical · 2 high · 3 medium · 4 low.
+  priorityOverride     Int?            @map("priority_override")
+  priorityRationale    String?         @map("priority_rationale")
+  priorityOverriddenBy String?         @map("priority_overridden_by")
+  priorityOverriddenAt DateTime?       @map("priority_overridden_at") @db.Timestamptz(3)
+  occurrences          Int             @default(1)
+  firstDetectedAt      DateTime        @default(now()) @map("first_detected_at") @db.Timestamptz(3)
+  lastDetectedAt       DateTime        @default(now()) @map("last_detected_at") @db.Timestamptz(3)
+  recurrenceOfId       String?         @map("recurrence_of_id") @db.Char(24)
+  validatedAt          DateTime?       @map("validated_at") @db.Timestamptz(3)
+  validatedBy          String?         @map("validated_by")
+  validationNote       String?         @map("validation_note")
+  dismissedAt          DateTime?       @map("dismissed_at") @db.Timestamptz(3)
+  dismissedBy          String?         @map("dismissed_by")
+  dismissedReason      String?         @map("dismissed_reason")
+  suppressedUntil      DateTime?       @map("suppressed_until") @db.Timestamptz(3)
+  resolvedAt           DateTime?       @map("resolved_at") @db.Timestamptz(3)
+  projectId            String?         @map("project_id") @db.Char(24)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project OiProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, dedupeKey])
+  @@index([companyId, status])
+  @@map("oi_problems")
+}
+
+/// Continuous Improvement Register: one improvement project, whatever its methodology.
+model OiProject {
+  id                   String         @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String         @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number               String
+  title                String
+  problemStatement     String         @map("problem_statement")
+  /// problem (created from a detected problem) | manual
+  source               String
+  methodology          OiMethodology  @default(PDCA)
+  frameworks           String[]
+  stage                OiProjectStage @default(IDENTIFIED)
+  category             String?
+  process              String?
+  department           String?
+  machineCode          String?        @map("machine_code")
+  productId            String?        @map("product_id")
+  materialCode         String?        @map("material_code")
+  mould                String?
+  shift                String?
+  kpiId                String?        @map("kpi_id")
+  targetValue          Float?         @map("target_value")
+  targetDate           DateTime?      @map("target_date") @db.Timestamptz(3)
+  hypothesis           String?
+  intervention         String?
+  dataQualityNote      String?        @map("data_quality_note")
+  /// Calculated or typed estimate; never shown as a saving.
+  estimatedBenefit     Float?         @map("estimated_benefit")
+  estimatedBenefitNote String?        @map("estimated_benefit_note")
+  /// Recorded by an approver with evidence after evaluation.
+  verifiedBenefit      Float?         @map("verified_benefit")
+  verifiedBenefitNote  String?        @map("verified_benefit_note")
+  verifiedBenefitBy    String?        @map("verified_benefit_by")
+  verifiedBenefitAt    DateTime?      @map("verified_benefit_at") @db.Timestamptz(3)
+  decision             OiDecision?
+  decisionNote         String?        @map("decision_note")
+  decidedBy            String?        @map("decided_by")
+  decidedAt            DateTime?      @map("decided_at") @db.Timestamptz(3)
+  standardisation      String?
+  lessonsLearned       String?        @map("lessons_learned")
+  ownerUserId          String?        @map("owner_user_id") @db.Char(24)
+  startDate            DateTime?      @map("start_date") @db.Timestamptz(3)
+  closedAt             DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdById          String?        @map("created_by_id") @db.Char(24)
+  createdByEmail       String?        @map("created_by_email")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  problems     OiProblem[]
+  measurements OiProjectMeasurement[]
+  actions      OiProjectAction[]
+  causes       OiProjectCause[]
+  members      OiProjectMember[]
+  events       OiProjectEvent[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, stage])
+  @@map("oi_projects")
+}
+
+/// Append-only: a KPI measured for a project with the shared calculation, its period and data.
+model OiProjectMeasurement {
+  id             String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId      String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId      String            @map("project_id") @db.Char(24)
+  kind           OiMeasurementKind
+  kpiId          String            @map("kpi_id")
+  kpiVersion     Int               @map("kpi_version")
+  scope          Json
+  periodFrom     DateTime          @map("period_from") @db.Timestamptz(3)
+  periodTo       DateTime          @map("period_to") @db.Timestamptz(3)
+  value          Float?
+  unit           String
+  basis          String
+  recordsUsed    Json              @map("records_used")
+  notes          String[]
+  completeness   String
+  reason         String?
+  createdById    String?           @map("created_by_id") @db.Char(24)
+  createdByEmail String?           @map("created_by_email")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, projectId, createdAt])
+  @@map("oi_project_measurements")
+}
+
+model OiProjectAction {
+  id          String         @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String         @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId   String         @map("project_id") @db.Char(24)
+  title       String
+  description String?
+  /// plan | do | check | act
+  phase       String?
+  ownerUserId String?        @map("owner_user_id") @db.Char(24)
+  dueDate     DateTime?      @map("due_date") @db.Timestamptz(3)
+  status      OiActionStatus @default(OPEN)
+  completedAt DateTime?      @map("completed_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, projectId])
+  @@index([companyId, status, dueDate])
+  @@map("oi_project_actions")
+}
+
+model OiProjectCause {
+  id          String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId   String        @map("project_id") @db.Char(24)
+  description String
+  /// Fishbone category: man | machine | method | material | measurement | environment
+  category    String?
+  status      OiCauseStatus @default(SUSPECTED)
+  evidence    String?
+  verifiedBy  String?       @map("verified_by")
+  verifiedAt  DateTime?     @map("verified_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, projectId])
+  @@map("oi_project_causes")
+}
+
+model OiProjectMember {
+  id        String     @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String     @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId String     @map("project_id") @db.Char(24)
+  userId    String     @map("user_id") @db.Char(24)
+  role      OiRaciRole
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([projectId, userId, role])
+  @@index([companyId, userId])
+  @@map("oi_project_members")
+}
+
+/// Append-only stage history of a project.
+model OiProjectEvent {
+  id         String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId  String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId  String          @map("project_id") @db.Char(24)
+  fromStage  OiProjectStage? @map("from_stage")
+  toStage    OiProjectStage  @map("to_stage")
+  note       String?
+  actorId    String?         @map("actor_id") @db.Char(24)
+  actorEmail String?         @map("actor_email")
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, projectId, createdAt])
+  @@map("oi_project_events")
+}
+
+/// Per-company overrides of detection-rule parameters and priority weights (defaults live in code).
+model OiSetting {
+  id        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  key       String
+  value     Json
+  updatedBy String?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, key])
+  @@map("oi_settings")
+}
+
 // ───────────────────────────── Platform: tenants, users, access ─────────────────────────────
 //
 // These tables are not under row-level security: the platform (Super Admin) services and the
@@ -1320,6 +1667,9 @@ model Company {
   invoices           Invoice[]
   finances           Finance[]
   stockMovements     StockMovement[]
+  oiProblems         OiProblem[]
+  oiProjects         OiProject[]
+  oiSettings         OiSetting[]
 
   @@index([status])
   @@index([createdAt])

@@ -137,6 +137,7 @@ export const vapi: Profile = {
       'sales',
       'invoicing',
       'ledgers',
+      'operations',
     ],
     rejectedThenPending: {
       module: 'finance',
@@ -1174,6 +1175,167 @@ export const vapi: Profile = {
     },
   ],
   standardPriceUpdates: [{ day: -48, codes: ['RM-PPCP-01', 'RM-PPH-01', 'RM-HDPE-02'] }],
+  operations: {
+    scanWeekday: 1,
+    validate: [
+      'oee-drop',
+      'downtime-rise',
+      'scrap-rise',
+      'scrap-above-tolerance',
+      'otd-drop',
+      'fg-shortage',
+      'stockout-risk',
+      'quality-claims',
+    ],
+    dismiss: [
+      {
+        rule: 'excess-stock',
+        reason: 'Bought ahead of the November price increase on purpose.',
+        days: 45,
+      },
+    ],
+    overrides: [
+      {
+        rule: 'fg-shortage',
+        level: 1,
+        rationale: 'The customer’s filling line stops without these; dispatch committed for this week.',
+      },
+    ],
+    settings: { day: -80, rules: { 'cycle-slow': { params: { minDeviation: 20 } } } },
+    projects: [
+      {
+        title: 'Body mould cooling channel blockage on IMM-21',
+        statement:
+          'The container body mould on IMM-21 overheated and the press was stopped for three days while the toolroom cleared a blocked cooling channel.',
+        methodology: 'pdca',
+        kpiId: 'time.downtime_share',
+        machine: 'IMM-21',
+        owner: 'production',
+        startDay: -27,
+        steps: [
+          [-27, { do: 'create' }],
+          [-27, { do: 'member', who: 'production', role: 'responsible' }],
+          [-27, { do: 'member', who: 'admin', role: 'accountable' }],
+          [-27, { do: 'stage', to: 'baseline' }],
+          [-27, { do: 'baseline', from: -45, to: -31 }],
+          [-27, { do: 'update', patch: { targetValue: 8 } }],
+          [-27, { do: 'update', patch: { targetDate: '__DAY__5' } }],
+          [-27, { do: 'stage', to: 'target' }],
+          [-27, { do: 'stage', to: 'investigation' }],
+          [
+            -27,
+            { do: 'cause', text: 'Scale in the cooling channels from untreated chiller water', category: 'material' },
+          ],
+          [
+            -26,
+            {
+              do: 'causeStatus',
+              text: 'Scale in the cooling channels from untreated chiller water',
+              status: 'verified',
+              evidence: 'Toolroom found scale in 3 of 4 channels; chiller water hardness 310 ppm.',
+            },
+          ],
+          [
+            -26,
+            {
+              do: 'update',
+              patch: {
+                hypothesis: 'Soft, filtered chiller water keeps the channels clear, so the press stops less often.',
+                intervention: 'Descale the mould, fit an inline filter and check water hardness weekly.',
+              },
+            },
+          ],
+          [-26, { do: 'stage', to: 'plan' }],
+          [
+            -26,
+            {
+              do: 'action',
+              title: 'Descale the mould and fit an inline water filter',
+              phase: 'do',
+              owner: 'production',
+              due: -24,
+            },
+          ],
+          [
+            -26,
+            { do: 'action', title: 'Check chiller water hardness weekly', phase: 'act', owner: 'operator', due: -20 },
+          ],
+          [-26, { do: 'stage', to: 'approved' }],
+          [-26, { do: 'stage', to: 'implementation' }],
+          [-24, { do: 'actionDone', title: 'Descale the mould and fit an inline water filter' }],
+          [-20, { do: 'actionDone', title: 'Check chiller water hardness weekly' }],
+          [-20, { do: 'stage', to: 'measurement' }],
+        ],
+      },
+      {
+        title: 'Printer line OEE drop',
+        statement: 'OEE on the dry-offset printer and handle line has fallen; most of the loss is downtime.',
+        methodology: 'a3',
+        kpiId: 'oee.oee',
+        machine: 'PRN-01',
+        fromRule: 'oee-drop',
+        owner: 'production',
+        startDay: -3,
+        steps: [
+          [-3, { do: 'create' }],
+          [-3, { do: 'member', who: 'production', role: 'responsible' }],
+          [-3, { do: 'member', who: 'admin', role: 'accountable' }],
+          [-3, { do: 'member', who: 'operator', role: 'consulted' }],
+          [-3, { do: 'stage', to: 'baseline' }],
+          [-3, { do: 'baseline', from: -40, to: -14 }],
+          [-3, { do: 'update', patch: { targetValue: 45 } }],
+          [-3, { do: 'update', patch: { targetDate: '__DAY__30' } }],
+          [-3, { do: 'stage', to: 'target' }],
+          [-3, { do: 'stage', to: 'investigation' }],
+          [
+            -2,
+            { do: 'cause', text: 'Blankets worn beyond their life, causing stops for wash-ups', category: 'machine' },
+          ],
+          [-2, { do: 'cause', text: 'Ink viscosity drifts in the afternoon heat', category: 'material' }],
+          [-2, { do: 'cause', text: 'Handle feeder jams on recycled handles', category: 'material' }],
+          [
+            -1,
+            {
+              do: 'causeStatus',
+              text: 'Blankets worn beyond their life, causing stops for wash-ups',
+              status: 'investigating',
+            },
+          ],
+          [
+            -1,
+            {
+              do: 'update',
+              patch: {
+                hypothesis:
+                  'Changing blankets on an impression count and checking viscosity every two hours cuts the stops by half.',
+              },
+            },
+          ],
+          [-1, { do: 'stage', to: 'plan' }],
+          [
+            -1,
+            {
+              do: 'action',
+              title: 'Change blankets every 120,000 impressions',
+              phase: 'do',
+              owner: 'production',
+              due: 7,
+            },
+          ],
+          [
+            -1,
+            {
+              do: 'action',
+              title: 'Viscosity check every 2 hours on the shift sheet',
+              phase: 'do',
+              owner: 'operator',
+              due: 3,
+            },
+          ],
+        ],
+      },
+    ],
+  },
   finalStatus: {
     'IMM-21': 'RUNNING',
     'IMM-22': 'RUNNING',
