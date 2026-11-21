@@ -51,6 +51,7 @@ export const NAV: NavGroup[] = [
       { title: 'FMEA', path: '/operations/fmea', icon: ShieldAlert, permission: 'operations.view', description: 'Failure modes, effects and causes rated by severity, occurrence and detection (traditional RPN)', keywords: 'fmea pfmea risk rpn severity occurrence detection failure mode' },
       { title: 'Poka-Yoke', path: '/operations/poka-yoke', icon: ShieldCheck, permission: 'operations.view', description: 'Mistake-proofing proposals, trials and verification', keywords: 'poka yoke mistake proofing error proofing device' },
       { title: 'SMED', path: '/operations/smed', icon: Repeat, permission: 'operations.view', description: 'Changeovers by machine and product transition: internal vs external time', keywords: 'smed changeover setup mould change quick die' },
+      { title: '5S audits', path: '/operations/5s', icon: ClipboardList, permission: 'operations.view', description: 'Standard 5S checklist, audits by area and their trend', keywords: '5s sort shine standardise sustain seiri seiton seiso audit housekeeping' },
       { title: 'Framework readiness', path: '/operations/frameworks', icon: Compass, permission: 'operations.view', description: 'Which operational-excellence frameworks your data supports', keywords: 'tpm smed spc fmea vsm toc mrp kanban' },
     ],
   },

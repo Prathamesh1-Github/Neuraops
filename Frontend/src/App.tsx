@@ -33,6 +33,7 @@ import FmeaDetailPage from '@/pages/operations/FmeaDetailPage';
 import OnePagerPage from '@/pages/operations/OnePagerPage';
 import PokaYokePage from '@/pages/operations/PokaYokePage';
 import SmedPage from '@/pages/operations/SmedPage';
+import FiveSPage, { FiveSAuditForm, FiveSAuditPage } from '@/pages/operations/FiveSPage';
 import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
@@ -150,6 +151,9 @@ export default function App() {
               <Route path="operations/fmea/:id" element={P('operations.view', <FmeaDetailPage />)} />
               <Route path="operations/poka-yoke" element={P('operations.view', <PokaYokePage />)} />
               <Route path="operations/smed" element={P('operations.view', <SmedPage />)} />
+              <Route path="operations/5s" element={P('operations.view', <FiveSPage />)} />
+              <Route path="operations/5s/new" element={P('operations.manage', <FiveSAuditForm />)} />
+              <Route path="operations/5s/:id" element={P('operations.view', <FiveSAuditPage />)} />
               <Route path="operations/poka-yoke/:id" element={P('operations.view', <PokaYokeDetailPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />

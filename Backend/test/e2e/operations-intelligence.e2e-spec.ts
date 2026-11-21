@@ -424,7 +424,7 @@ describe('Operations Intelligence (e2e)', () => {
   it('lists framework readiness with this company’s data coverage', async () => {
     const r = await t.api().get(url('/operations/frameworks')).expect(200);
     expect(r.body.frameworks).toHaveLength(26);
-    expect(r.body.summary).toEqual({ ready: 9, partial: 14, notReady: 3 });
+    expect(r.body.summary).toEqual({ ready: 9, partial: 15, notReady: 2 });
     const oee = r.body.frameworks.find((f: { key: string }) => f.key === 'oee');
     expect(oee.coverage[0]).toMatchObject({ label: 'machine entries', count: 70 });
   });

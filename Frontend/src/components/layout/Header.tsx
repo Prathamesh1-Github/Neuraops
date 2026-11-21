@@ -56,6 +56,7 @@ export function Header({ onMenu, onSearch, alerts }: { onMenu: () => void; onSea
       [/^\/operations\/fmea\/[a-f0-9]{24}$/, 'FMEA', '/operations/fmea', 'Item'],
       [/^\/operations\/poka-yoke\/[a-f0-9]{24}$/, 'Poka-Yoke', '/operations/poka-yoke', 'Proposal'],
       [/^\/maintenance\/[a-f0-9]{24}$/, 'Maintenance', '/maintenance', 'Job'],
+      [/^\/operations\/5s\/([a-f0-9]{24}|new)$/, '5S audits', '/operations/5s', 'Audit'],
     ];
     const hit = OPS_DETAIL.find(([re]) => re.test(pathname));
     if (hit) crumbs.push({ label: hit[2].startsWith('/operations') ? 'Operations' : 'Production' }, { label: hit[1], to: hit[2] }, { label: hit[3] });

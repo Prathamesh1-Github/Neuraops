@@ -18,7 +18,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D12 | Mould master; leftover empty tables | 🟩 decided 2026-11-21; `neuraops_test` reset approved and done ([assessment](LEFTOVER_TABLES_IMPACT_ASSESSMENT.md)); any other DB needs separate approval | Dropping tables in any other DB |
-| D13 | 5S audits | 🟩 decided 2026-11-21 | — |
+| D13 | 5S audits | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 
 ---
 
@@ -143,3 +143,5 @@ Existing stock-movement and reporting behaviour is preserved; OEE and stock must
 ## D13 — 5S audits 🟩
 
 **Decision (owner, 2026-11-21):** a standard 5S checklist and scoring method is the default; companies may customise checklist items while the scoring structure stays consistent.
+
+**Implemented (2026-11-21):** standard checklist of 20 items (4 per pillar: Sort, Set in order, Shine, Standardise, Sustain), created per company by the app on first use. **Scoring method v1:** each item 0–4 (not in place → fully in place and sustained) or N/A; pillar score = mean of scored items ÷ 4 × 100; overall = mean of the pillar scores (each pillar weighted equally, so added items never change the structure); a pillar with no scored item is left out and the audit says so. **Customisation:** companies add their own items to any pillar and can switch standard items off; standard items keep their wording (so audits stay comparable) and are never deleted. An audit must score every active item; it stores the item texts, the scores, the scoring version and the results at the time, and is **append-only** (DB triggers; a correction is a new audit). Permissions: view `operations.view`, record `operations.manage`, checklist `operations.configure`. Migration `20261122130000_five_s_audits`. **Verified:** unit 4 (`fives.spec.ts`), e2e 6 (`fives.e2e-spec.ts`), full suites 216/216 unit and 248/248 e2e; demo audits per area with improving scores; browser check recording a full audit (overall 68.8 = hand-calculated).

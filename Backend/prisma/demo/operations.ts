@@ -20,6 +20,7 @@ import { OperationsService, type Caller } from '../../src/modules/operations/ope
 import { ProjectsService } from '../../src/modules/operations/projects.service';
 import { FmeaService } from '../../src/modules/operations/fmea.service';
 import { PokaYokeService } from '../../src/modules/operations/pokayoke.service';
+import { FiveSService } from '../../src/modules/operations/fives.service';
 import { day } from './calendar';
 import { isPast, setClock } from './clock';
 import type { OnboardedCompany } from './platform';
@@ -117,6 +118,11 @@ export interface OperationsProfile {
   fmea?: FmeaStory[];
   /** Poka-Yoke proposals (run at 09:16, after the FMEA work). */
   pokaYoke?: PokaStory[];
+  /**
+   * 5S audits (owner decision D13) by the production manager at 09:18. `level` is the typical item score
+   * (0–4); items vary around it deterministically, and `na` item codes are marked not applicable.
+   */
+  fiveS?: Array<{ day: number; area: string; level: number; na?: string[]; notes?: string }>;
 }
 
 export class OperationsPlayer {
@@ -126,6 +132,7 @@ export class OperationsPlayer {
   private readonly fmeaIds = new Map<number, string>();
   private readonly poka: PokaYokeService;
   private readonly pokaIds = new Map<number, string>();
+  private readonly fives: FiveSService;
   private readonly ids = new Map<string, string>();
   private readonly done = new Set<string>();
   private lastScan: Date | null = null;
@@ -142,6 +149,7 @@ export class OperationsPlayer {
     this.projects = new ProjectsService(prisma, this.ops, audit);
     this.fmea = new FmeaService(prisma, audit);
     this.poka = new PokaYokeService(prisma, audit);
+    this.fives = new FiveSService(prisma, audit);
   }
 
   private async runPoka(i: number, story: PokaStory, step: PokaStep): Promise<void> {
@@ -288,6 +296,24 @@ export class OperationsPlayer {
         await this.runFmea(i, story, step);
         this.done.add(key);
       }
+    }
+    for (const [i, a] of (cfg.fiveS ?? []).entries()) {
+      const key = `5s:${i}`;
+      if (a.day > d || this.done.has(key) || !this.at(d, 9, 18)) continue;
+      await this.as('production', async (c) => {
+        const { items } = await this.fives.items();
+        const scores = items
+          .filter((x) => x.active)
+          .map((x, n) => ({
+            itemId: x.id,
+            score:
+              x.code && a.na?.includes(x.code)
+                ? null
+                : Math.max(0, Math.min(4, Math.round(a.level + ((n * 7) % 5) / 4 - 0.5))),
+          }));
+        await this.fives.create({ area: a.area, scores, notes: a.notes }, c);
+      });
+      this.done.add(key);
     }
     for (const [i, story] of (cfg.pokaYoke ?? []).entries()) {
       for (const [j, [sd, step]] of story.steps.entries()) {

@@ -1412,6 +1412,14 @@ export const pune: Profile = {
         ],
       },
     ],
+    fiveS: [
+      { day: -80, area: 'Moulding hall', level: 2, notes: 'Mould storage unmarked; granule spills under IMM-02.' },
+      { day: -78, area: 'Raw material store', level: 2.4 },
+      { day: -50, area: 'Moulding hall', level: 2.6, notes: 'Shadow board for mould tools installed.' },
+      { day: -48, area: 'Raw material store', level: 2.8 },
+      { day: -20, area: 'Moulding hall', level: 3.1, notes: 'Daily cleaning checklist followed on both shifts.' },
+      { day: -18, area: 'Raw material store', level: 3, na: ['S2-3'] },
+    ],
     projects: [
       {
         title: 'Compressor trips on the stretch blow moulder',

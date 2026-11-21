@@ -1855,6 +1855,84 @@ model OiPokaYoke {
   @@map("oi_poka_yokes")
 }
 
+enum FiveSPillar {
+  SORT         @map("sort")
+  SET_IN_ORDER @map("set_in_order")
+  SHINE        @map("shine")
+  STANDARDISE  @map("standardise")
+  SUSTAIN      @map("sustain")
+}
+
+/// A company's 5S checklist item (owner decision D13). Standard items (code set) are created for every company,
+/// keep their wording and can be deactivated; companies add their own items to any pillar.
+model FiveSItem {
+  id        String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  /// Stable code of a standard item; null for a company's own item.
+  code      String?
+  pillar    FiveSPillar
+  text      String
+  standard  Boolean     @default(false)
+  active    Boolean     @default(true)
+  position  Int         @default(0)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  scores  FiveSAuditScore[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, id])
+  @@map("five_s_items")
+}
+
+/// A recorded 5S audit (append-only). It keeps the item texts, the scores, the scoring-method version and the
+/// results it gave at the time, so later checklist changes never alter a past audit.
+model FiveSAudit {
+  id             String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId      String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number         String
+  area           String
+  machineCode    String?           @map("machine_code")
+  auditedOn      DateTime          @map("audited_on") @db.Timestamptz(3)
+  scoringVersion Int               @map("scoring_version")
+  overall        Float?
+  /// [{ pillar, score, items, notApplicable }]
+  pillarScores   Json              @map("pillar_scores")
+  notes          String?
+  auditorId      String?           @map("auditor_id") @db.Char(24)
+  auditorEmail   String?           @map("auditor_email")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  scores         FiveSAuditScore[]
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, area, auditedOn])
+  @@map("five_s_audits")
+}
+
+model FiveSAuditScore {
+  id        String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  auditId   String      @map("audit_id") @db.Char(24)
+  itemId    String?     @map("item_id") @db.Char(24)
+  pillar    FiveSPillar
+  /// The item's wording when the audit was made.
+  itemText  String      @map("item_text")
+  /// 0–4, or null for not applicable.
+  score     Int?
+  note      String?
+  position  Int
+
+  audit FiveSAudit @relation(fields: [companyId, auditId], references: [companyId, id], onDelete: Restrict)
+  item  FiveSItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, auditId])
+  @@map("five_s_audit_scores")
+}
+
 /// Per-company overrides of detection-rule parameters and priority weights (defaults live in code).
 model OiSetting {
   id        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
@@ -2061,6 +2139,8 @@ model Company {
   oiKpiTargets       OiKpiTarget[]
   oiFmeaItems        OiFmeaItem[]
   oiPokaYokes        OiPokaYoke[]
+  fiveSItems         FiveSItem[]
+  fiveSAudits        FiveSAudit[]
 
   @@index([status])
   @@index([createdAt])

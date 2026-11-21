@@ -110,6 +110,10 @@ Module: `operations` (requested by the company and approved by the Super Admin, 
 | POST | `/operations/problems/:id/priority` | approve | Override the level (`level` 1–4 or null) with a `rationale` |
 | GET | `/operations/pareto/measures` · `/operations/pareto` | view | Pareto of a loss (`measure`, `by`, `from`, `to`, `compare`). `scrap-by-defect` / `rework-by-defect` rank by `defect` or `category`, with units no defect line classifies as "Not classified" |
 | GET | `/operations/quality/check-sheet` | view + `production.view` | Defect tally by type × `by` = day (≤ 62 days) \| machine \| shift \| product; `disposition` = scrap \| rework \| all; `from`, `to`, `machine`, `product`. Returns the not-classified row and the classified share |
+| GET | `/operations/5s/items` | view | 5S checklist (creates the 20 standard items if missing), pillars, score scale |
+| POST / PATCH | `/operations/5s/items[/:id]` | configure | Add a company item (`pillar`, `text`); change a company item, or switch any item on/off (standard items keep their wording) |
+| GET / POST | `/operations/5s/audits` | view / manage | Audits with trend per area (`area` filter); record an audit: `area`, `machineCode`, `auditedOn`, `scores: [{ itemId, score 0–4 or null }]` covering every active item. Append-only; stored with scoring method v1 |
+| GET | `/operations/5s/audits/:id` | view | Audit with item texts as audited, pillar and overall scores |
 | GET | `/operations/smed` | view + `production.view` + `machines.view` | SMED: changeovers recorded with detail per machine and product transition (count, avg internal/external, internal share, best internal, gap to best); `from`, `to`, `machine` |
 | GET | `/operations/quality/p-chart` | view + `production.view` | Scrap fraction per machine entry with varying 3σ limits; `method` = p \| laney; optional `baselineFrom` + `baselineTo`; Western Electric signals; σz; product defect tolerance as a separate `specification` (never a control limit) |
 | GET | `/operations/frameworks` · `/operations/measures` · `/operations/people` | view | Framework readiness with data coverage; measurable KPIs; company members |

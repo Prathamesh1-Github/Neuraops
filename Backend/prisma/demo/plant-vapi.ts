@@ -1299,6 +1299,11 @@ export const vapi: Profile = {
         steps: [[-20, { do: 'propose' }]],
       },
     ],
+    fiveS: [
+      { day: -60, area: 'Press shop', level: 1.8, notes: 'Red-tag drive started; old lids and inserts removed.' },
+      { day: -30, area: 'Press shop', level: 2.4 },
+      { day: -5, area: 'Printing & assembly', level: 2.9 },
+    ],
     projects: [
       {
         title: 'Body mould cooling channel blockage on IMM-21',

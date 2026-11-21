@@ -12,8 +12,8 @@ Hand this file to a new session first. Written 2026-11-21 after Operations Intel
 3. Check that everything still passes before changing anything (run from `Backend/`):
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 195 unit tests
-   npm run test:e2e    # expect 222 e2e tests on neuraops_test (never the dev DB)
+   npm test            # expect 216 unit tests
+   npm run test:e2e    # expect 248 e2e tests on neuraops_test (never the dev DB)
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
    ```
 
@@ -157,7 +157,11 @@ Steps 1–3 below are **done** (see "Phase 3 so far"). Continue with step 4.
 5. ~~**A3 and DMAIC one-pagers.**~~ Done. Printable views composed from the project record.
 6. ~~**Poka-Yoke proposals.**~~ Done (`operations/pokayoke*.ts`, pages `PokaYokePage.tsx`, `PokaYokeDetailPage.tsx`; approver-only verification with evidence, OI-10).
 
-## Next: phase 4
+## Phase 4 progress (2026-11-21)
+
+Done, each committed separately: downtime reasons (D9, `f13579d`), changeover detail + SMED (D11, `1661549`), maintenance jobs (D10, `ce7a3d3` + `e38dbd0`), 5S audits (D13). `neuraops_test` was reset (approved; see `docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`). Evidence per feature: `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`. **Next:** D8 (approach A approved with six conditions in `docs/BUSINESS_RULE_DECISIONS.md`), then the mould master. **CI:** `ce7a3d3` changed `.github/workflows/ci.yml` so that `branches:` sits directly under `on:`; GitHub rejects the file and no job runs — fix before relying on CI.
+
+## Next: phase 4 (original notes)
 
 Owner decisions D8–D13 are in `docs/BUSINESS_RULE_DECISIONS.md`. **Waiting for approval:** the D8 migration approach (`docs/D8_UNIFIED_PRODUCTION_PROPOSAL.md`, approach A recommended) and resetting `neuraops_test` before the mould master (`docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`). **Can be built now:** downtime reasons (D9: 7 starter reasons per company + own reasons, Σ reason minutes ≤ downtime + changeover, unclassified remainder), changeover lines (D11: from/to product, total, internal, external minutes with activities, consistent totals), maintenance jobs (D10: Maintenance role records, Production Manager approves, operators request; approved completion sets last-maintenance date, next date only with a configured interval, no automatic release to running), 5S audits (D13: standard checklist and scoring, company items allowed).
 

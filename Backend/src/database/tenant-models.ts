@@ -60,6 +60,9 @@ export const TENANT_MODELS = [
   'OiFmeaItem',
   'OiFmeaRating',
   'OiPokaYoke',
+  'FiveSItem',
+  'FiveSAudit',
+  'FiveSAuditScore',
 ] as const satisfies ReadonlyArray<Prisma.ModelName>;
 
 /** Property names on the client, e.g. `stockIntake`. */

@@ -201,11 +201,12 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     key: 'lean-5s',
     letter: 'L',
     name: 'Lean, 5S and visual management',
-    readiness: 'not-ready',
-    reason: 'No audit data exists; needs a new audit workflow (findings, actions, follow-up).',
-    usesData: [],
-    missingData: ['5S audits and findings'],
-    availableIn: [],
+    readiness: 'partial',
+    reason:
+      '5S audits with a standard checklist and scoring method (owner decision D13), company items, trend per area. Findings are recorded as notes; follow-up actions go through the improvement register. Other lean and visual-management tools are not built.',
+    usesData: ['5S audits'],
+    missingData: ['Structured findings with owners and due dates per audit'],
+    availableIn: ['Operations › 5S audits'],
     phase: 4,
   },
   {
