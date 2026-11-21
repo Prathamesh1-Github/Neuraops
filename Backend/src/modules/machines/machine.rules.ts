@@ -43,6 +43,10 @@ export function validateMachine(d: MachineDto): Prisma.MachineUncheckedCreateInp
     lastMaintenanceDate: v.requiredDate('lastMaintenanceDate', 'Last maintenance date is required'),
     nextScheduledMaintenanceDate: v.requiredDate('nextScheduledMaintenanceDate', 'Next maintenance date is required'),
     maintenanceFrequency: v.requiredString('maintenanceFrequency', 'Maintenance frequency is required'),
+    maintenanceIntervalDays: v.optionalNumber('maintenanceIntervalDays', {
+      min: [1, 'Must be at least 1 day'],
+      max: [3650, 'At most 3,650 days'],
+    }),
     mtbf: v.optionalNumber('mtbf', num),
     mttr: v.optionalNumber('mttr', num),
     supplierContact: v.requiredString('supplierContact', 'Service contact is required'),
@@ -58,6 +62,8 @@ export function validateMachine(d: MachineDto): Prisma.MachineUncheckedCreateInp
     additionalNotes: v.optionalString('additionalNotes'),
   };
 
+  if (data.maintenanceIntervalDays !== null && !Number.isInteger(data.maintenanceIntervalDays))
+    v.invalidate('maintenanceIntervalDays', 'Use whole days');
   const capacity = machineCapacity(data.availableMachineTime, data.idealCycleTime);
   if (capacity !== null) data.maxProductionCapacity = capacity;
   if (

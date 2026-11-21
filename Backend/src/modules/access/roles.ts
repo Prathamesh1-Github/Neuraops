@@ -1,7 +1,7 @@
 import type { Tx } from '../../database/prisma.service';
 import { SYSTEM_ROLES, type SystemRoleKey } from './catalog';
 
-/** Create the eight system roles of a company (idempotent). Returns role ids by key. */
+/** Create the system roles of a company that are missing (idempotent). Returns role ids by key. */
 export async function ensureSystemRoles(tx: Tx, companyId: string): Promise<Record<SystemRoleKey, string>> {
   const ids = {} as Record<SystemRoleKey, string>;
   for (const def of SYSTEM_ROLES) {

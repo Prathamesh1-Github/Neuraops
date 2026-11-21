@@ -31,6 +31,7 @@ type Values = {
   lastMaintenanceDate: string;
   nextScheduledMaintenanceDate: string;
   maintenanceFrequency: string;
+  maintenanceIntervalDays: number | null;
   mtbf: number | null;
   mttr: number | null;
   supplierContact: string;
@@ -50,7 +51,7 @@ const EMPTY: Values = {
   machineId: '', machineName: '', machineType: '', manufacturer: '', modelNumber: '', yearOfManufacture: null, machineLocation: '', status: 'Running',
   powerRequirement: null, voltagePhase: '415 V / 3-phase', operatingPressure: null, numberOfCavities: 1, shotCycleTime: null, availableMachineTime: 22,
   chillerRequirement: null, compressedAirRequirement: null, coolingSystemType: '', lastMaintenanceDate: '', nextScheduledMaintenanceDate: '',
-  maintenanceFrequency: '', mtbf: null, mttr: null, supplierContact: '', oee: null, machineDowntime: null, unplannedDowntime: null,
+  maintenanceFrequency: '', maintenanceIntervalDays: null, mtbf: null, mttr: null, supplierContact: '', oee: null, machineDowntime: null, unplannedDowntime: null,
   predictiveMaintenanceSystem: false, initialMachineCost: null, annualMaintenanceCost: null, energyConsumptionPerUnit: null,
   totalEnergyCostPerMonth: null, materialCostPerUnit: null, additionalNotes: '',
 };
@@ -179,6 +180,7 @@ export function MachineInputForm() {
           <DateField form={form} name="lastMaintenanceDate" label="Last maintenance" required />
           <DateField form={form} name="nextScheduledMaintenanceDate" label="Next maintenance" required min={v.lastMaintenanceDate || undefined} hint={v.nextScheduledMaintenanceDate ? `Due ${relativeDays(v.nextScheduledMaintenanceDate)}` : undefined} />
           <SelectField form={form} name="maintenanceFrequency" label="Frequency" required options={['Every 30 days', 'Every 60 days', 'Every 90 days', 'Every 180 days', 'Yearly']} />
+          <NumberField form={form} name="maintenanceIntervalDays" label="Preventive interval" suffix="days" integer hint="Optional. When set, approving a preventive maintenance job moves the next date by this many days" />
           <NumberField form={form} name="mtbf" label="MTBF" suffix="hrs" hint="Mean time between failures" />
           <NumberField form={form} name="mttr" label="MTTR" suffix="hrs" hint="Mean time to repair" />
           <Computed label="Inherent availability" value={v.mtbf && v.mttr ? `${((v.mtbf / (v.mtbf + v.mttr)) * 100).toFixed(1)}%` : '—'} formula="MTBF ÷ (MTBF + MTTR)" />

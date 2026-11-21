@@ -36,6 +36,8 @@ import SmedPage from '@/pages/operations/SmedPage';
 import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
+import MaintenancePage from '@/pages/maintenance/MaintenancePage';
+import MaintenanceJobPage from '@/pages/maintenance/MaintenanceJobPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -177,6 +179,8 @@ export default function App() {
               <Route path="production" element={P('production.view', <ProductionPage />)} />
               <Route path="defect-types" element={P('production.view', <DefectTypesPage />)} />
               <Route path="downtime-reasons" element={P('production.view', <DowntimeReasonsPage />)} />
+              <Route path="maintenance" element={P('maintenance.view', <MaintenancePage />)} />
+              <Route path="maintenance/:id" element={P('maintenance.view', <MaintenanceJobPage />)} />
 
               {/* Inventory */}
               <Route path="inventory" element={P('inventory.view', <InventoryPage />)} />

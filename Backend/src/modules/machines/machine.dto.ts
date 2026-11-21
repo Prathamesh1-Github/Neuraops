@@ -34,6 +34,8 @@ export class MachineDto {
   @DateField() lastMaintenanceDate?: Date | null;
   @DateField() nextScheduledMaintenanceDate?: Date | null;
   @StringField({}) maintenanceFrequency?: string | null;
+  @NumberField({ description: 'Days between preventive maintenance (optional; moves the next date on approval)' })
+  maintenanceIntervalDays?: number | null;
   @NumberField({ description: 'Hours' }) mtbf?: number | null;
   @NumberField({ description: 'Hours' }) mttr?: number | null;
   @StringField(TRIM) supplierContact?: string | null;

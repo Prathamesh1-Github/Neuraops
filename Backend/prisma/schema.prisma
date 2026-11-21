@@ -335,6 +335,8 @@ model Machine {
   lastMaintenanceDate          DateTime      @map("last_maintenance_date") @db.Timestamptz(3)
   nextScheduledMaintenanceDate DateTime      @map("next_scheduled_maintenance_date") @db.Timestamptz(3)
   maintenanceFrequency         String        @map("maintenance_frequency")
+  /// Days between preventive maintenance; when set, approving a preventive job moves the next date (D10).
+  maintenanceIntervalDays      Int?          @map("maintenance_interval_days")
   mtbf                         Float?
   mttr                         Float?
   supplierContact              String        @map("supplier_contact")
@@ -353,6 +355,7 @@ model Machine {
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productions     Production[]
+  maintenanceJobs MaintenanceJob[]
   productRoutings ProductMachine[]
 
   @@unique([companyId, machineId], map: "machines_machine_id_key")
@@ -747,6 +750,68 @@ model ProductionChangeover {
 
   @@index([companyId, productionId])
   @@map("production_changeovers")
+}
+
+enum MaintenanceJobType {
+  /// The machine broke down (reported by the shop floor).
+  BREAKDOWN  @map("breakdown")
+  /// A problem or request reported by the shop floor that has not stopped the machine.
+  REQUEST    @map("request")
+  PREVENTIVE @map("preventive")
+  INSPECTION @map("inspection")
+}
+
+enum MaintenanceJobStatus {
+  REPORTED    @map("reported")
+  PLANNED     @map("planned")
+  IN_PROGRESS @map("in_progress")
+  /// Work finished by maintenance; waiting for approval by a Production Manager.
+  COMPLETED   @map("completed")
+  APPROVED    @map("approved")
+  CANCELLED   @map("cancelled")
+}
+
+/// Maintenance job on a machine (owner decision D10). Approval of completed work updates the machine's
+/// maintenance dates; the machine is only declared running by a separate, recorded release.
+model MaintenanceJob {
+  id                 String               @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId          String               @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number             String
+  machineId          String               @map("machine_code")
+  type               MaintenanceJobType
+  status             MaintenanceJobStatus @default(REPORTED)
+  title              String
+  description        String?
+  reportedById       String?              @map("reported_by_id") @db.Char(24)
+  reportedByEmail    String?              @map("reported_by_email")
+  reportedAt         DateTime             @default(now()) @map("reported_at") @db.Timestamptz(3)
+  assignedToUserId   String?              @map("assigned_to_user_id") @db.Char(24)
+  plannedDate        DateTime?            @map("planned_date") @db.Timestamptz(3)
+  startedAt          DateTime?            @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?            @map("completed_at") @db.Timestamptz(3)
+  completedByEmail   String?              @map("completed_by_email")
+  workDone           String?              @map("work_done")
+  approvedByEmail    String?              @map("approved_by_email")
+  approvedAt         DateTime?            @map("approved_at") @db.Timestamptz(3)
+  approvalNote       String?              @map("approval_note")
+  /// Machine dates set by the approval (kept for history).
+  setLastMaintenance DateTime?            @map("set_last_maintenance") @db.Timestamptz(3)
+  setNextMaintenance DateTime?            @map("set_next_maintenance") @db.Timestamptz(3)
+  releasedByEmail    String?              @map("released_by_email")
+  releasedAt         DateTime?            @map("released_at") @db.Timestamptz(3)
+  releaseNote        String?              @map("release_note")
+  cancelReason       String?              @map("cancel_reason")
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine Machine @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, machineId, reportedAt])
+  @@index([companyId, status])
+  @@map("maintenance_jobs")
 }
 
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
@@ -1979,6 +2044,7 @@ model Company {
   products           Product[]
   businessCustomers  BusinessCustomer[]
   productions        Production[]
+  maintenanceJobs    MaintenanceJob[]
   defectTypes        DefectType[]
   downtimeReasons    DowntimeReason[]
   productProductions ProductProduction[]

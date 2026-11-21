@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { ensureSystemRoles } from './roles';
 import type { CompanyStatus, EntitlementStatus } from '../../generated/prisma/client';
 import { MODULES, PERMISSIONS, SYSTEM_ROLES, moduleOfPermission, type ModuleKey } from './catalog';
 
@@ -120,6 +121,21 @@ export class AccessService implements OnModuleInit {
           if (count) this.logger.log(`Granted ${grant.join(', ')} to ${roles.length} existing ${def.name} role(s)`);
         }
       }
+      // A system role introduced by this release (e.g. Maintenance, owner decision D10) is created in every
+      // existing company once, with its catalogue permissions. Existing roles are never changed here.
+      const companies = await tx.company.findMany({ select: { id: true } });
+      let created = 0;
+      for (const c of companies) {
+        const have = new Set(
+          (await tx.role.findMany({ where: { companyId: c.id, isSystem: true }, select: { key: true } })).map(
+            (r) => r.key,
+          ),
+        );
+        if (SYSTEM_ROLES.every((r) => have.has(r.key))) continue;
+        await ensureSystemRoles(tx, c.id);
+        created += SYSTEM_ROLES.filter((r) => !have.has(r.key)).length;
+      }
+      if (created) this.logger.log(`Created ${created} new system role(s) in existing companies`);
       const removed = await tx.permission.deleteMany({ where: { key: { notIn: PERMISSIONS.map((p) => p.key) } } });
       if (removed.count) this.logger.warn(`Removed ${removed.count} permission(s) no longer in the catalogue`);
       await tx.module.updateMany({

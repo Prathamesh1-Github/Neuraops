@@ -38,3 +38,13 @@ export async function lockOrder(tx: Tx, id: string): Promise<void> {
 export async function lockPurchaseLedger(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "purchase_ledgers" WHERE id = ${id}::char(24) FOR UPDATE`;
 }
+
+/**
+ * Lock a machine row (by id or by code). Maintenance approval and release change machine dates and status,
+ * and the machine master's update writes every field back, so both lock the row first. RLS already limits
+ * the rows to the request's company.
+ */
+export async function lockMachine(tx: Tx, by: { id?: string; code?: string }): Promise<void> {
+  if (by.id) await tx.$queryRaw`SELECT id FROM "machines" WHERE id = ${by.id}::char(24) FOR UPDATE`;
+  else if (by.code) await tx.$queryRaw`SELECT id FROM "machines" WHERE machine_id = ${by.code} FOR UPDATE`;
+}

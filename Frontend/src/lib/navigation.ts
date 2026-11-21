@@ -70,6 +70,7 @@ export const NAV: NavGroup[] = [
       { title: 'Machine daily entry', path: '/production-entry', permission: 'production.create', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
       { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
       { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
+      { title: 'Maintenance', path: '/maintenance', permission: 'maintenance.view', icon: Wrench, description: 'Breakdown reports, maintenance jobs, approval and machine release', keywords: 'tpm repair breakdown preventive pm mtbf mttr' },
       { title: 'Defect types', path: '/defect-types', permission: 'production.view', icon: Tags, description: 'Defects operators can record against scrap and rework', keywords: 'short shot flash sink rejection reasons quality' },
       { title: 'Downtime reasons', path: '/downtime-reasons', permission: 'production.view', icon: TimerOff, description: 'Why machines stop: standard and company reasons', keywords: 'breakdown stop loss tpm reasons' },
     ],

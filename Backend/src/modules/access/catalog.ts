@@ -12,6 +12,7 @@ export type ModuleKey =
   | 'reports'
   | 'operations'
   | 'machines'
+  | 'maintenance'
   | 'products'
   | 'inventory'
   | 'production'
@@ -108,6 +109,27 @@ export const MODULES: readonly ModuleDefinition[] = [
     core: false,
     dependsOn: [],
     actions: [VIEW, CREATE, EDIT, DELETE],
+  },
+  {
+    key: 'maintenance',
+    name: 'Maintenance',
+    description:
+      'Breakdown reports and maintenance requests from the shop floor, maintenance jobs, approval of completed work, machine release after inspection, measured MTBF/MTTR.',
+    category: 'Production',
+    icon: 'Wrench',
+    core: false,
+    dependsOn: ['machines'],
+    actions: [
+      VIEW,
+      { action: 'create', name: 'Report', description: 'Report a machine problem or request maintenance' },
+      { action: 'manage', name: 'Manage jobs', description: 'Plan, start, complete and cancel maintenance jobs' },
+      {
+        action: 'approve',
+        name: 'Approve & release',
+        description:
+          'Approve completed work (updates the machine’s maintenance dates) and release machines after inspection',
+      },
+    ],
   },
   {
     key: 'products',
@@ -299,6 +321,7 @@ export type SystemRoleKey =
   | 'COMPANY_ADMIN'
   | 'PRODUCTION_MANAGER'
   | 'PRODUCTION_OPERATOR'
+  | 'MAINTENANCE'
   | 'INVENTORY_MANAGER'
   | 'SALES_MANAGER'
   | 'PURCHASE_MANAGER'
@@ -330,13 +353,30 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       ...all('machines'),
       ...all('products'),
       ...all('production'),
+      // Oversight and approval of maintenance (owner decision D10).
+      ...all('maintenance'),
     ],
   },
   {
     key: 'PRODUCTION_OPERATOR',
     name: 'Production Operator',
     description: 'Records daily machine and product entries.',
-    permissions: [...view('dashboard', 'machines', 'products', 'inventory', 'production'), 'production.create'],
+    permissions: [
+      ...view('dashboard', 'machines', 'products', 'inventory', 'production', 'maintenance'),
+      'production.create',
+      // Operators report machine problems and maintenance requests (owner decision D10).
+      'maintenance.create',
+    ],
+  },
+  {
+    key: 'MAINTENANCE',
+    name: 'Maintenance',
+    description: 'Records and manages maintenance jobs; completed work is approved by a Production Manager.',
+    permissions: [
+      ...view('dashboard', 'machines', 'production', 'maintenance'),
+      'maintenance.create',
+      'maintenance.manage',
+    ],
   },
   {
     key: 'INVENTORY_MANAGER',

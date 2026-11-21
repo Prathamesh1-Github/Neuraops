@@ -37,6 +37,8 @@ import { estimateUsage } from '../../src/modules/product-production/product-prod
 import { ProductionService } from '../../src/modules/production/production.service';
 import { DefectTypesService } from '../../src/modules/production/defect-types.service';
 import { ensureStandardDowntimeReasons } from '../../src/modules/production/downtime-reasons.service';
+import { MaintenanceService, type Caller } from '../../src/modules/maintenance/maintenance.service';
+import { SYSTEM_ROLES } from '../../src/modules/access/catalog';
 import type { ProductionDefectDto } from '../../src/modules/production/production.dto';
 import { ProductCostService } from '../../src/modules/products/product-cost.service';
 import { ProductsService } from '../../src/modules/products/products.service';
@@ -260,6 +262,57 @@ export async function simulate(
     return lines.length ? lines : undefined;
   }
 
+  // ───────────── Maintenance jobs (D10) ─────────────
+  const maintenance = new MaintenanceService(prisma, audit);
+  /** The actor's permissions as their system role grants them (the service checks each step). */
+  const callerOf = (email: string): Caller => {
+    const person = c.people.get(email)!;
+    const perms = new Set<string>(SYSTEM_ROLES.find((r) => r.key === person.roleKey)?.permissions ?? []);
+    return { can: (x) => perms.has(x), userId: person.userId, email };
+  };
+  const jobOf = new Map<string, string>();
+  const viaJobs = (from: number) => !!p.maintenanceJobs && from >= p.maintenanceJobs.startDay;
+  const tech = p.maintenanceJobs?.tech ?? p.actors.production;
+  const as = <T>(email: string, fn: (caller: Caller) => Promise<T>) => c.as(email, () => fn(callerOf(email)));
+  /** Event day `from` 08:30: report (breakdown / slowdown) or plan (maintenance), then start the work. */
+  async function openJob(e: (typeof p.machineEvents)[number]) {
+    const key = `${e.machine}:${e.from}`;
+    const reporter = e.kind === 'maintenance' ? tech : p.actors.operator;
+    const res = await as(reporter, (caller) =>
+      maintenance.create(
+        {
+          machineId: e.machine,
+          type: e.kind === 'maintenance' ? 'preventive' : e.kind === 'breakdown' ? 'breakdown' : 'request',
+          title: e.note,
+        },
+        caller,
+      ),
+    );
+    jobOf.set(key, res.id);
+    await as(tech, (caller) => maintenance.act(res.id, 'start', {}, caller));
+  }
+  /** Last event day 17:30: maintenance completes the work. */
+  async function completeJob(e: (typeof p.machineEvents)[number]) {
+    const id = jobOf.get(`${e.machine}:${e.from}`);
+    if (!id) return;
+    const work =
+      e.kind === 'maintenance'
+        ? `Done: ${e.note.toLowerCase()}`
+        : `Repaired: ${e.note.split(/[;—]/)[0].trim().toLowerCase()}`;
+    await as(tech, (caller) => maintenance.act(id, 'complete', { workDone: work }, caller));
+  }
+  /** Next morning 08:30: the production manager approves and, after the trial run, releases the machine. */
+  async function approveAndRelease(e: (typeof p.machineEvents)[number]) {
+    const id = jobOf.get(`${e.machine}:${e.from}`);
+    if (!id) return;
+    const pm = p.actors.production;
+    await as(pm, (caller) => maintenance.act(id, 'approve', { note: 'Checked at the machine' }, caller));
+    if (e.kind !== 'slowdown')
+      await as(pm, (caller) =>
+        maintenance.release(id, { inspection: 'Trial run of 20 shots; parts and cycle within limits' }, caller),
+      );
+  }
+
   // ───────────── Changeover detail (optional, D11) ─────────────
   const cr = rng(p.seed + 303);
   /** What the operator records for a changeover: internal = the stopped minutes; external prep done while running. */
@@ -399,6 +452,17 @@ export async function simulate(
     // Machine status follows breakdowns and maintenance.
     if (at(d, 8, 30)) {
       for (const e of p.machineEvents) {
+        if (viaJobs(e.from)) {
+          // Jobs: status set at the start as before; dates by approval, running only by release.
+          if (e.from === d && e.kind !== 'slowdown')
+            await prisma.machine.updateMany({
+              where: { machineId: e.machine },
+              data: { status: e.kind === 'breakdown' ? 'BREAKDOWN' : 'UNDER_MAINTENANCE' },
+            });
+          if (e.from === d) await openJob(e);
+          if (e.to === d - 1) await approveAndRelease(e);
+          continue;
+        }
         if (e.kind === 'slowdown') continue;
         if (e.from === d) {
           await prisma.machine.updateMany({
@@ -421,6 +485,8 @@ export async function simulate(
         }
       }
     }
+    // 17:30 maintenance completes the work on the last day of an event (any day: maintenance works holidays).
+    for (const e of p.machineEvents) if (viaJobs(e.from) && e.to === d && at(d, 17, 30)) await completeJob(e);
     if (!working(d)) continue;
     if (morning) await morning(d);
 

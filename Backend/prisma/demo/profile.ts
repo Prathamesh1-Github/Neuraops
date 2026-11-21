@@ -202,6 +202,12 @@ export interface Profile {
   defects?: DefectProfile;
   /** Downtime reasons (owner decision D9): from `startDay` operators give reasons on `coverage` of entries. */
   downtimeReasons?: { startDay: number; coverage: number };
+  /**
+   * Maintenance jobs (owner decision D10): from `startDay` machine events run through jobs — reported,
+   * worked, approved by the production manager, machine released after inspection — instead of the
+   * machine status and dates being set directly.
+   */
+  maintenanceJobs?: { startDay: number; /** Email of the Maintenance-role employee who does the work. */ tech: string };
   /** Changeover detail (owner decision D11): from `startDay` operators describe `coverage` of changeovers. */
   changeoverDetail?: { startDay: number; coverage: number };
   /** Machine status at the end (today). */

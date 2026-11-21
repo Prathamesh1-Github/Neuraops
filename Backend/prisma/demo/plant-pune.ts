@@ -93,6 +93,14 @@ export const pune: Profile = {
       phone: '+91 98221 90053',
       joinedDay: -97,
     },
+    {
+      name: 'Prakash Jagtap',
+      email: `prakash@${D}`,
+      role: 'MAINTENANCE',
+      jobTitle: 'Maintenance Technician',
+      phone: '+91 98220 41736',
+      joinedDay: -60,
+    },
   ],
   actors: {
     admin: `rohan@${D}`,
@@ -121,6 +129,7 @@ export const pune: Profile = {
       'ledgers',
       'finance',
       'operations',
+      'maintenance',
     ],
   },
   pendingInvite: {
@@ -434,6 +443,7 @@ export const pune: Profile = {
         lastMaintenanceDate: day(-163),
         nextScheduledMaintenanceDate: day(-73),
         maintenanceFrequency: 'Every 90 days',
+        maintenanceIntervalDays: 90,
         mtbf: 410,
         mttr: 3.5,
         supplierContact: 'Polymech service, +91 22 4012 8800',
@@ -472,6 +482,7 @@ export const pune: Profile = {
         lastMaintenanceDate: day(-115),
         nextScheduledMaintenanceDate: day(-25),
         maintenanceFrequency: 'Every 90 days',
+        maintenanceIntervalDays: 90,
         mtbf: 320,
         mttr: 4.5,
         supplierContact: 'Polymech service, +91 22 4012 8800',
@@ -510,6 +521,7 @@ export const pune: Profile = {
         lastMaintenanceDate: day(-100),
         nextScheduledMaintenanceDate: day(-10),
         maintenanceFrequency: 'Every 90 days',
+        maintenanceIntervalDays: 90,
         mtbf: 520,
         mttr: 2,
         supplierContact: 'TPM service desk, +91 20 6610 4500',
@@ -548,6 +560,7 @@ export const pune: Profile = {
         lastMaintenanceDate: day(-150),
         nextScheduledMaintenanceDate: day(-60),
         maintenanceFrequency: 'Every 90 days',
+        maintenanceIntervalDays: 90,
         mtbf: 380,
         mttr: 3,
         supplierContact: 'Blowtech support, +91 79 2589 3300',
@@ -1636,6 +1649,7 @@ export const pune: Profile = {
     ],
   },
   changeoverDetail: { startDay: -35, coverage: 0.8 },
+  maintenanceJobs: { startDay: -50, tech: `prakash@${D}` },
   downtimeReasons: { startDay: -40, coverage: 0.85 },
   defects: {
     // Defect capture went live six weeks ago (owner decision OI-7: optional operator fields).

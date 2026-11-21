@@ -3,6 +3,7 @@ import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import type { Machine } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../database/prisma.service';
+import { lockMachine } from '../../database/locks';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { MachineDto } from './machine.dto';
 import { machineToDraft, serializeMachine, validateMachine } from './machine.rules';
@@ -38,6 +39,11 @@ export class MachinesService extends MasterCrudService<Machine, MachineDto> {
     return serializeMachine(row);
   }
 
+  /** Maintenance approval and release change this row; lock it so an edit cannot undo them. */
+  protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
+    await lockMachine(tx, { id });
+  }
+
   protected override async beforeDelete(m: Machine): Promise<void> {
     await MasterCrudService.blockIf(
       this.prisma.production.count({ where: { machineId: m.machineId } }),
@@ -46,6 +52,10 @@ export class MachinesService extends MasterCrudService<Machine, MachineDto> {
     await MasterCrudService.blockIf(
       this.prisma.productMachine.count({ where: { machineId: m.machineId } }),
       `${m.machineName} is used in a product routing. Remove it from those products first.`,
+    );
+    await MasterCrudService.blockIf(
+      this.prisma.maintenanceJob.count({ where: { machineId: m.machineId } }),
+      `${m.machineName} has maintenance history and cannot be deleted. Set its status to Idle instead.`,
     );
   }
 
