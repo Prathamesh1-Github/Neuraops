@@ -21,6 +21,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "seed": "tsx prisma/seed.ts",
+    "demo:environment": "tsx prisma/demo-environment.ts",
     "migrate:mongo": "tsx tools/mongo-migration/cli.ts",
     "tenancy:bootstrap": "tsx tools/tenancy/bootstrap.ts",
     "tenancy:report": "tsx tools/tenancy/migration-report.ts",

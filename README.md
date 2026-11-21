@@ -17,6 +17,8 @@ cp .env.example .env        # set DATABASE_URL and JWT_ACCESS_SECRET (openssl ra
 npm install
 npm run db:migrate          # create the database schema
 npm run seed -- --yes       # optional: demo company with 45 days of plant activity
+# or, on an EMPTY migrated database, a full test environment: Super Admin + 2 companies, 16 employees, ~3 months of activity
+npm run demo:environment -- --yes --password '<employees>' --super-admin-password '<super admin>'
 npm run tenancy:bootstrap -- --super-admin-email you@example.com --super-admin-name "Your Name"
 npm run start:dev           # API at /api/v1, Swagger UI at http://localhost:3000/api/docs
 
