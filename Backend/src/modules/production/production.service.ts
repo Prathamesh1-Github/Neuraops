@@ -24,6 +24,7 @@ import {
   type DowntimeLineData,
   type DowntimeReasonRef,
 } from './production.rules';
+import { validateChangeovers, type ChangeoverLineData } from './changeovers';
 
 /** Insertion order — the order MongoDB returned unsorted queries in. */
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -32,6 +33,12 @@ const MINUTES_PER_DAY = 1440;
 const WITH_DEFECTS = {
   defects: { include: { defectType: { select: { code: true, name: true } } } },
   downtimes: { include: { reason: { select: { code: true, name: true, planned: true } } } },
+  changeovers: {
+    include: {
+      fromProduct: { select: { productId: true, productName: true } },
+      toProduct: { select: { productId: true, productName: true } },
+    },
+  },
 } as const;
 
 @Injectable()
@@ -91,6 +98,32 @@ export class ProductionService {
   private async writeDowntimes(tx: Tx, productionId: string, lines: DowntimeLineData[], replace: boolean) {
     if (replace) await tx.productionDowntime.deleteMany({ where: { productionId } });
     if (lines.length) await tx.productionDowntime.createMany({ data: lines.map((l) => ({ ...l, productionId })) });
+  }
+
+  /** Ids of the products named in changeover lines that exist in this company (RLS hides others). */
+  private async changeoverProducts(drafts: ProductionDto[], db: Db): Promise<(id: string) => boolean> {
+    const ids = [
+      ...new Set(
+        drafts.flatMap((d) =>
+          (d.changeovers ?? [])
+            .flatMap((l) => [l?.fromProductId, l?.toProductId])
+            .filter((x): x is string => typeof x === 'string' && !!x),
+        ),
+      ),
+    ];
+    if (!ids.length) return () => false;
+    const found = new Set(
+      (await db.product.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id),
+    );
+    return (id) => found.has(id);
+  }
+
+  private async writeChangeovers(tx: Tx, productionId: string, lines: ChangeoverLineData[], replace: boolean) {
+    if (replace) await tx.productionChangeover.deleteMany({ where: { productionId } });
+    if (lines.length)
+      await tx.productionChangeover.createMany({
+        data: lines.map((l) => ({ ...l, activities: l.activities as unknown as Prisma.InputJsonValue, productionId })),
+      });
   }
 
   private async writeDefects(tx: Tx, productionId: string, lines: DefectLineData[], replace: boolean): Promise<void> {
@@ -155,10 +188,12 @@ export class ProductionService {
     const row = await this.prisma.transaction(async (tx) => {
       const lines = validateDefects(draft, data, await this.defectTypes([draft], tx));
       const stops = validateDowntimes(draft, data, await this.downtimeReasons([draft], tx));
+      const changes = validateChangeovers(draft, data, await this.changeoverProducts([draft], tx));
       await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data);
       const created = await tx.production.create({ data });
       await this.writeDefects(tx, created.id, lines, false);
       await this.writeDowntimes(tx, created.id, stops, false);
+      await this.writeChangeovers(tx, created.id, changes, false);
       return tx.production.findUniqueOrThrow({ where: { id: created.id }, include: WITH_DEFECTS });
     });
     return { message: 'Production entry saved', productionData: serializeProduction(row) };
@@ -175,9 +210,11 @@ export class ProductionService {
         data: Prisma.ProductionUncheckedCreateInput;
         lines: DefectLineData[];
         stops: DowntimeLineData[];
+        changes: ChangeoverLineData[];
       }> = [];
       const types = await this.defectTypes(list, tx);
       const reasons = await this.downtimeReasons(list, tx);
+      const products = await this.changeoverProducts(list, tx);
       for (const e of list) {
         const m = await this.assertMachine(e.machineId, tx);
         try {
@@ -188,6 +225,7 @@ export class ProductionService {
             data,
             lines: validateDefects(draft, data, types),
             stops: validateDowntimes(draft, data, reasons),
+            changes: validateChangeovers(draft, data, products),
           });
         } catch (err) {
           if (err instanceof ValidationFailedError) {
@@ -197,12 +235,13 @@ export class ProductionService {
         }
       }
       const rows: Production[] = [];
-      for (const { m, data, lines, stops } of valid) {
+      for (const { m, data, lines, stops, changes } of valid) {
         await this.assertProduct(data.productId, tx);
         await this.assertNoOverlap(tx, m, data); // also sees lines saved earlier in this batch
         const row = await tx.production.create({ data });
         await this.writeDefects(tx, row.id, lines, false);
         await this.writeDowntimes(tx, row.id, stops, false);
+        await this.writeChangeovers(tx, row.id, changes, false);
         rows.push(row);
       }
       return rows;
@@ -216,7 +255,7 @@ export class ProductionService {
   async update(id: string, body: ProductionDto): Promise<JsonObject> {
     const existing = await this.prisma.production.findUnique({
       where: { id },
-      include: { defects: true, downtimes: true },
+      include: { defects: true, downtimes: true, changeovers: true },
     });
     if (!existing) throw new NotFoundError('Production entry not found');
     if (body.machineId) await this.assertMachine(body.machineId);
@@ -233,10 +272,12 @@ export class ProductionService {
         await this.downtimeReasons([draft], tx),
         new Set(existing.downtimes.map((l) => l.reasonId)),
       );
+      const changes = validateChangeovers(draft, data, await this.changeoverProducts([draft], tx));
       await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data, id);
       await tx.production.update({ where: { id }, data });
       if (body.defects !== undefined) await this.writeDefects(tx, id, lines, true);
       if (body.downtimes !== undefined) await this.writeDowntimes(tx, id, stops, true);
+      if (body.changeovers !== undefined) await this.writeChangeovers(tx, id, changes, true);
       return tx.production.findUniqueOrThrow({ where: { id }, include: WITH_DEFECTS });
     });
     return { message: 'Production entry updated', productionData: serializeProduction(row) };

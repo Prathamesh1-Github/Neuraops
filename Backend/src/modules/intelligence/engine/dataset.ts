@@ -94,6 +94,8 @@ export interface MachineEntry {
   defects: Array<{ typeId: string; disposition: 'scrap' | 'rework'; qty: number }>;
   /** Optional downtime reason lines: minutes of `downtime` + `changeover` by reason (owner decision D9). */
   stops: Array<{ reasonId: string; minutes: number }>;
+  /** Optional changeover detail (owner decision D11). */
+  changeoverLines: Array<{ fromProductId: string; toProductId: string; internal: number; external: number }>;
 }
 
 export interface DowntimeReasonRec {

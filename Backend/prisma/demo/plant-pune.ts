@@ -1635,6 +1635,7 @@ export const pune: Profile = {
       },
     ],
   },
+  changeoverDetail: { startDay: -35, coverage: 0.8 },
   downtimeReasons: { startDay: -40, coverage: 0.85 },
   defects: {
     // Defect capture went live six weeks ago (owner decision OI-7: optional operator fields).

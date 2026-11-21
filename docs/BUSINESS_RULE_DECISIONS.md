@@ -16,7 +16,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21; **approach A approved 2026-11-21** with conditions ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)) | — (not built yet) |
 | D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 | — |
-| D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 | — |
+| D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D12 | Mould master; leftover empty tables | 🟩 decided 2026-11-21; `neuraops_test` reset approved and done ([assessment](LEFTOVER_TABLES_IMPACT_ASSESSMENT.md)); any other DB needs separate approval | Dropping tables in any other DB |
 | D13 | 5S audits | 🟩 decided 2026-11-21 | — |
 
@@ -130,7 +130,9 @@ Existing stock-movement and reporting behaviour is preserved; OEE and stock must
 
 ## D11 — Changeovers 🟩
 
-**Decision (owner, 2026-11-21):** changeover lines record from-product, to-product, total minutes, internal minutes (machine stopped) and external minutes (machine running), with activities. Times are validated so totals are consistent (see the implementation notes in the OI plan).
+**Decision (owner, 2026-11-21):** changeover lines record from-product, to-product, total minutes, internal minutes (machine stopped) and external minutes (machine running), with activities. Times are validated so totals are consistent.
+
+**Implemented (2026-11-21):** migration `20261122110000_changeovers` (`production_changeovers`, RLS, composite FKs to the entry and both products). Rules, enforced by the API (field-level errors) and, where a single row suffices, by database checks: total = internal + external (all ≥ 0, total > 0); from ≠ to product; Σ internal minutes of an entry's changeovers ≤ the entry's changeover minutes (internal = machine stopped = what OEE counts); activities, when given, add up exactly to the internal and external minutes. The entry's changeover minutes and OEE are unchanged. A product used in a changeover cannot be deleted (clear 400). SMED view: `GET /operations/smed` (needs `production.view` + `machines.view`) per machine and transition: count, average internal/external, internal share, best recorded internal time, gap to best. **Verified:** unit 5 (`changeovers.spec.ts`, which found and fixed wrong error paths for nested activities), e2e 6 (`changeovers.e2e-spec.ts`), full suites 208/208 unit and 234/234 e2e; demo regenerated (Shivneri 12 detailed changeovers from day −35; Rajhans runs one product per machine, so none) with identical detection counts; browser check of the entry block and the SMED page (no errors).
 
 ## D12 — Mould master and leftover tables 🟩
 

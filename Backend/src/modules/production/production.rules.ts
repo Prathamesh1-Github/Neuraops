@@ -6,6 +6,7 @@ import { RecordValidator, validateList } from '../../common/validation/record-va
 import type { DefectDisposition, Prisma, Product, Production } from '../../generated/prisma/client';
 import { productRef } from '../products/product.serializer';
 import { calculateProduction } from './oee';
+import type { ChangeoverActivity, ChangeoverLineData } from './changeovers';
 import type { ProductionDto } from './production.dto';
 
 const NON_NEG: [number, string] = [0, 'Must be zero or more'];
@@ -186,8 +187,36 @@ export function serializeDowntimes(lines: readonly DowntimeLineRow[]): JsonObjec
     );
 }
 
+export type ChangeoverLineRow = ChangeoverLineData & {
+  fromProduct: { productId: string; productName: string };
+  toProduct: { productId: string; productName: string };
+};
+
+/** Changeover lines as the API returns them. */
+export function serializeChangeovers(
+  lines: readonly (Omit<ChangeoverLineRow, 'activities'> & { activities: unknown })[],
+): JsonObject[] {
+  return lines
+    .slice()
+    .sort((a, b) => a.position - b.position)
+    .map((l) => ({
+      fromProductId: l.fromProductId,
+      fromProduct: `${l.fromProduct.productId} · ${l.fromProduct.productName}`,
+      toProductId: l.toProductId,
+      toProduct: `${l.toProduct.productId} · ${l.toProduct.productName}`,
+      totalMinutes: l.totalMinutes,
+      internalMinutes: l.internalMinutes,
+      externalMinutes: l.externalMinutes,
+      activities: l.activities as JsonObject[],
+    }));
+}
+
 export function productionToDraft(
-  p: Production & { defects?: DefectLineData[]; downtimes?: DowntimeLineData[] },
+  p: Production & {
+    defects?: DefectLineData[];
+    downtimes?: DowntimeLineData[];
+    changeovers?: Array<Omit<ChangeoverLineData, 'activities'> & { activities: unknown }>;
+  },
 ): ProductionDto {
   return {
     machineId: p.machineId,
@@ -215,6 +244,17 @@ export function productionToDraft(
       ?.slice()
       .sort((a, b) => a.position - b.position)
       .map((l) => ({ reasonId: l.reasonId, minutes: l.minutes, note: l.note })),
+    changeovers: p.changeovers
+      ?.slice()
+      .sort((a, b) => a.position - b.position)
+      .map((l) => ({
+        fromProductId: l.fromProductId,
+        toProductId: l.toProductId,
+        totalMinutes: l.totalMinutes,
+        internalMinutes: l.internalMinutes,
+        externalMinutes: l.externalMinutes,
+        activities: l.activities as ChangeoverActivity[],
+      })),
   };
 }
 
@@ -234,15 +274,21 @@ export function serializeDefects(lines: readonly DefectLineRow[]): JsonObject[] 
 
 /** Entry JSON. With `product` given, productId is rendered populated ({ productName, productId }). */
 export function serializeProduction(
-  p: Production & { product?: unknown; defects?: DefectLineRow[]; downtimes?: DowntimeLineRow[] },
+  p: Production & {
+    product?: unknown;
+    defects?: DefectLineRow[];
+    downtimes?: DowntimeLineRow[];
+    changeovers?: Array<Omit<ChangeoverLineRow, 'activities'> & { activities: unknown }>;
+  },
   product?: Product | null,
 ): JsonObject {
-  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, downtimes, ...rest } = p;
+  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, downtimes, changeovers, ...rest } = p;
   return compact({
     _id: id,
     ...rest,
     defects: defects ? serializeDefects(defects) : undefined,
     downtimes: downtimes ? serializeDowntimes(downtimes) : undefined,
+    changeovers: changeovers ? serializeChangeovers(changeovers) : undefined,
     productId: product === undefined ? productId : productRef(product, ['productName', 'productId']),
     shift: Shifts.toApi(shift),
     createdAt,

@@ -176,6 +176,7 @@ export interface Production extends Doc {
   /** Optional defect lines classifying some of the scrap / rework (Operations Intelligence phase 3). */
   defects?: ProductionDefect[];
   downtimes?: ProductionDowntime[];
+  changeovers?: Array<{ fromProductId: string; fromProduct: string; toProductId: string; toProduct: string; totalMinutes: number; internalMinutes: number; externalMinutes: number; activities: Array<{ description: string; minutes: number; kind: 'internal' | 'external' }> }>;
 }
 
 export interface DefectType extends Doc {

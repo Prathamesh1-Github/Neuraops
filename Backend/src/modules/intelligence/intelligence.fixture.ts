@@ -43,6 +43,7 @@ export function machineEntry(p: Partial<MachineEntry> & { date: Date; machine: s
     ...p,
     defects: p.defects ?? [],
     stops: p.stops ?? [],
+    changeoverLines: p.changeoverLines ?? [],
   };
 }
 

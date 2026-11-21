@@ -24,6 +24,24 @@ export class ProductionDowntimeDto {
   @StringField() note?: string | null;
 }
 
+export class ChangeoverActivityDto {
+  @StringField() description?: string | null;
+  @NumberField() minutes?: number | null;
+  @StringField({ trim: true, lower: true }, { description: 'internal (machine stopped) | external (machine running)' })
+  kind?: string | null;
+}
+
+/** Changeover detail (owner decision D11). */
+export class ProductionChangeoverDto {
+  @IdField({ description: 'Product before the change' }) fromProductId?: string | null;
+  @IdField({ description: 'Product after the change' }) toProductId?: string | null;
+  @NumberField({ description: 'internal + external' }) totalMinutes?: number | null;
+  @NumberField({ description: 'Machine stopped' }) internalMinutes?: number | null;
+  @NumberField({ description: 'Done while the machine runs' }) externalMinutes?: number | null;
+  @NestedArrayField(() => ChangeoverActivityDto, { description: 'Optional; must add up to internal and external' })
+  activities?: ChangeoverActivityDto[] | null;
+}
+
 /** One machine's entry for a shift. Times in minutes; idealCycleTime in seconds per unit. */
 export class ProductionDto {
   @StringField({ trim: true, upper: true }, { description: 'Machine code', example: 'IMM-01' }) machineId?:
@@ -54,6 +72,12 @@ export class ProductionDto {
       'Optional downtime reason lines. Σ minutes ≤ totalDowntime + changeoverTime; the rest stays unclassified. On update, omit to keep the saved lines, send [] to clear them.',
   })
   downtimes?: ProductionDowntimeDto[] | null;
+
+  @NestedArrayField(() => ProductionChangeoverDto, {
+    description:
+      'Optional changeover detail. Σ internal minutes ≤ changeoverTime; total = internal + external. On update, omit to keep, [] to clear.',
+  })
+  changeovers?: ProductionChangeoverDto[] | null;
 }
 
 export class ProductionBatchDto {

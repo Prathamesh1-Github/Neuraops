@@ -182,6 +182,16 @@ export class OperationsController {
     return this.ops.checkSheet(q, callerOf(s));
   }
 
+  @Get('smed')
+  @RequirePermission('operations.view')
+  @ApiOp(
+    'SMED changeover analysis',
+    'Changeovers recorded with detail, per machine and product transition: count, internal/external minutes, best internal time and gap to it. Query: from, to, machine. Needs production.view and machines.view.',
+  )
+  smed(@Session() s: AuthSession, @Query() q: CheckSheetQueryDto) {
+    return this.ops.smed(q, callerOf(s));
+  }
+
   @Get('quality/p-chart')
   @RequirePermission('operations.view')
   @ApiOp(

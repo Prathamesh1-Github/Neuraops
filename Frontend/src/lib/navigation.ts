@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, TimerOff, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, TimerOff, Repeat, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -50,6 +50,7 @@ export const NAV: NavGroup[] = [
       { title: 'Quality', path: '/operations/quality', icon: ClipboardCheck, permission: 'operations.view', description: 'Scrap p-chart with control limits and the defect check sheet', keywords: 'spc control chart p-chart western electric check sheet defects tally' },
       { title: 'FMEA', path: '/operations/fmea', icon: ShieldAlert, permission: 'operations.view', description: 'Failure modes, effects and causes rated by severity, occurrence and detection (traditional RPN)', keywords: 'fmea pfmea risk rpn severity occurrence detection failure mode' },
       { title: 'Poka-Yoke', path: '/operations/poka-yoke', icon: ShieldCheck, permission: 'operations.view', description: 'Mistake-proofing proposals, trials and verification', keywords: 'poka yoke mistake proofing error proofing device' },
+      { title: 'SMED', path: '/operations/smed', icon: Repeat, permission: 'operations.view', description: 'Changeovers by machine and product transition: internal vs external time', keywords: 'smed changeover setup mould change quick die' },
       { title: 'Framework readiness', path: '/operations/frameworks', icon: Compass, permission: 'operations.view', description: 'Which operational-excellence frameworks your data supports', keywords: 'tpm smed spc fmea vsm toc mrp kanban' },
     ],
   },

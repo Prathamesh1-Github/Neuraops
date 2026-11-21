@@ -786,7 +786,7 @@ const machineShareRise =
             ...c.notes,
             kpiId === 'time.downtime_share'
               ? stopBreakdown(ds, mc.code, w.recentFrom, w.toExcl).limitation
-              : 'Changeovers are one number per entry: no from/to product or internal/external split.',
+              : 'See Operations › SMED for changeovers recorded with from/to product and internal/external minutes; entries without that detail are one number.',
           ],
           impact: {
             value: round(extraHours, 1) ?? 0,

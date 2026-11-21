@@ -30,7 +30,12 @@ type Entry = {
   defects?: DefectLine[];
   /** Optional downtime reasons (owner decision D9). */
   downtimes?: StopLine[];
+  /** Optional changeover detail (owner decision D11). */
+  changeovers?: ChangeLine[];
 };
+
+type Activity = { description: string; minutes: number | null; kind: 'internal' | 'external' };
+type ChangeLine = { fromProductId: string; toProductId: string; internalMinutes: number | null; externalMinutes: number | null; activities: Activity[] };
 
 type StopLine = { reasonId: string; minutes: number | null };
 
@@ -80,6 +85,7 @@ function blankEntry(m: Machine, shift: string, productId: string): Entry {
     reworkUnits: 0,
     defects: [],
     downtimes: [],
+    changeovers: [],
   };
 }
 
@@ -127,6 +133,21 @@ const validate = (v: Values): Errors => {
     const stopMinutes = (x.downtimes ?? []).reduce((s, l) => s + (l.minutes ?? 0), 0);
     const stopped = (x.totalDowntime ?? 0) + (x.changeoverTime ?? 0);
     if (stopMinutes > stopped) e[k('downtimes')] = `Reasons add up to ${stopMinutes} minutes, more than the ${stopped} minutes of downtime and changeover`;
+    // Changeover detail: internal minutes fit in the changeover time; activities add up (same rules as the server).
+    (x.changeovers ?? []).forEach((c, i) => {
+      const total = (c.internalMinutes ?? 0) + (c.externalMinutes ?? 0);
+      if (!c.fromProductId || !c.toProductId) e[k(`changeovers.${i}`)] = 'Choose both products';
+      else if (c.fromProductId === c.toProductId) e[k(`changeovers.${i}`)] = 'A changeover goes to a different product';
+      else if (!(total > 0)) e[k(`changeovers.${i}`)] = 'Enter internal and/or external minutes';
+      else if (c.activities.some((a) => !a.description.trim() || !((a.minutes ?? 0) > 0))) e[k(`changeovers.${i}`)] = 'Each activity needs a description and minutes';
+      else if (c.activities.length) {
+        const sumOf = (kind: Activity['kind']) => c.activities.filter((a) => a.kind === kind).reduce((t, a) => t + (a.minutes ?? 0), 0);
+        if (sumOf('internal') !== (c.internalMinutes ?? 0)) e[k(`changeovers.${i}`)] = `Internal activities add up to ${sumOf('internal')}, not ${c.internalMinutes ?? 0} minutes`;
+        else if (sumOf('external') !== (c.externalMinutes ?? 0)) e[k(`changeovers.${i}`)] = `External activities add up to ${sumOf('external')}, not ${c.externalMinutes ?? 0} minutes`;
+      }
+    });
+    const internalAll = (x.changeovers ?? []).reduce((t, c) => t + (c.internalMinutes ?? 0), 0);
+    if (internalAll > (x.changeoverTime ?? 0)) e[k('changeovers')] = `Internal changeover minutes add up to ${internalAll}, more than the ${x.changeoverTime ?? 0} minutes of changeover`;
   }
   return e;
 };
@@ -179,6 +200,9 @@ export function ProductionInputForm() {
     const keys = Object.keys(patch).map((f) => `${id}.${f}`);
     if ('defects' in patch || 'scrapUnits' in patch || 'reworkUnits' in patch) {
       keys.push(`${id}.defects`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.defects.`)));
+    }
+    if ('changeovers' in patch || 'changeoverTime' in patch) {
+      keys.push(`${id}.changeovers`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.changeovers.`)));
     }
     if ('downtimes' in patch || 'totalDowntime' in patch || 'changeoverTime' in patch) {
       keys.push(`${id}.downtimes`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.downtimes.`)));
@@ -238,6 +262,14 @@ export function ProductionInputForm() {
             reworkUnits: e.reworkUnits ?? 0,
             defects: (e.defects ?? []).map((l) => ({ defectTypeId: l.defectTypeId, disposition: l.disposition, quantity: l.quantity })),
             downtimes: (e.downtimes ?? []).map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
+            changeovers: (e.changeovers ?? []).map((c) => ({
+              fromProductId: c.fromProductId,
+              toProductId: c.toProductId,
+              internalMinutes: c.internalMinutes ?? 0,
+              externalMinutes: c.externalMinutes ?? 0,
+              totalMinutes: (c.internalMinutes ?? 0) + (c.externalMinutes ?? 0),
+              activities: c.activities.map((a) => ({ description: a.description.trim(), minutes: a.minutes, kind: a.kind })),
+            })),
           })),
       }).then((r) => r.data as { message: string }),
     success: (r) => ({ title: r.message, description: `Shift OEE ${pct(A * P * Q * 100)} — next, record what each product made.` }),
@@ -356,6 +388,16 @@ export function ProductionInputForm() {
                   </FieldGrid>
                 </div>
 
+                {((e.changeoverTime ?? 0) > 0 || (e.changeovers ?? []).length > 0) && (
+                  <ChangeLines
+                    entry={e}
+                    products={products.data ?? []}
+                    errors={form.errors}
+                    prefix={m.machineId}
+                    onChange={(changeovers) => setEntry(m.machineId, { changeovers })}
+                  />
+                )}
+
                 {(downtimeReasons.data ?? []).some((r) => r.active) && ((e.totalDowntime ?? 0) + (e.changeoverTime ?? 0) > 0 || (e.downtimes ?? []).length > 0) && (
                   <StopLines
                     entry={e}
@@ -408,6 +450,57 @@ export function ProductionInputForm() {
         );
       })}
     </FormShell>
+  );
+}
+
+/** Optional changeover detail: what changed and how much of it stopped the machine (SMED). */
+function ChangeLines({ entry, products, errors, prefix, onChange }: {
+  entry: Entry;
+  products: Product[];
+  errors: Record<string, string | undefined>;
+  prefix: string;
+  onChange: (lines: ChangeLine[]) => void;
+}) {
+  const lines = entry.changeovers ?? [];
+  const set = (i: number, patch: Partial<ChangeLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const options = products.map((p) => ({ value: p._id, label: p.productName, hint: p.productId }));
+  const internal = lines.reduce((t, c) => t + (c.internalMinutes ?? 0), 0);
+  const err = errors[`${prefix}.changeovers`];
+  return (
+    <div data-field-error={err ? 'true' : undefined}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium">Changeover detail <span className="font-normal text-muted-foreground">— optional: internal = machine stopped, external = done while it runs</span></div>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, { fromProductId: '', toProductId: entry.productId, internalMinutes: Math.max((entry.changeoverTime ?? 0) - internal, 0) || null, externalMinutes: null, activities: [] }])}>
+          <Plus className="mr-1 h-3.5 w-3.5" />Add changeover
+        </Button>
+      </div>
+      {lines.map((c, i) => (
+        <div key={i} className="mb-2 rounded-md border p-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_110px_110px_auto] sm:items-center">
+            <Combobox value={c.fromProductId} onChange={(v) => set(i, { fromProductId: v })} options={options} placeholder="From product" />
+            <Combobox value={c.toProductId} onChange={(v) => set(i, { toProductId: v })} options={options} placeholder="To product" />
+            <NumberInput value={c.internalMinutes} onChange={(v) => set(i, { internalMinutes: v })} suffix="int." integer aria-label="Internal minutes (machine stopped)" />
+            <NumberInput value={c.externalMinutes} onChange={(v) => set(i, { externalMinutes: v })} suffix="ext." integer aria-label="External minutes (machine running)" />
+            <Button type="button" variant="ghost" size="icon" aria-label="Remove changeover" onClick={() => onChange(lines.filter((_, j) => j !== i))}><X className="h-4 w-4" /></Button>
+          </div>
+          <div className="mt-2 space-y-1.5">
+            {c.activities.map((a, j) => (
+              <div key={j} className="grid grid-cols-[1fr_100px_130px_auto] items-center gap-2">
+                <input className="h-8 rounded-md border border-input bg-transparent px-2 text-sm" value={a.description} placeholder="Activity" aria-label="Activity" onChange={(ev) => set(i, { activities: c.activities.map((x, n) => (n === j ? { ...x, description: ev.target.value } : x)) })} />
+                <NumberInput value={a.minutes} onChange={(v) => set(i, { activities: c.activities.map((x, n) => (n === j ? { ...x, minutes: v } : x)) })} suffix="min" integer aria-label="Activity minutes" />
+                <PlainSelect value={a.kind} onChange={(v) => set(i, { activities: c.activities.map((x, n) => (n === j ? { ...x, kind: v as Activity['kind'] } : x)) })} options={[{ value: 'internal', label: 'Internal' }, { value: 'external', label: 'External' }]} />
+                <Button type="button" variant="ghost" size="icon" aria-label="Remove activity" onClick={() => set(i, { activities: c.activities.filter((_, n) => n !== j) })}><X className="h-3.5 w-3.5" /></Button>
+              </div>
+            ))}
+            <button type="button" className="text-xs text-primary hover:underline" onClick={() => set(i, { activities: [...c.activities, { description: '', minutes: null, kind: 'internal' }] })}>+ Add activity (optional)</button>
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">Total {(c.internalMinutes ?? 0) + (c.externalMinutes ?? 0)} min</div>
+          {errors[`${prefix}.changeovers.${i}`] && <div className="mt-0.5 text-[11px] text-destructive">{errors[`${prefix}.changeovers.${i}`]}</div>}
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">{internal} of {entry.changeoverTime ?? 0} changeover minutes described as internal</p>
+      {err && <p className="mt-1 text-xs font-medium text-destructive">{err}</p>}
+    </div>
   );
 }
 

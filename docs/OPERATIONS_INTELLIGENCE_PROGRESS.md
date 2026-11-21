@@ -20,7 +20,7 @@ Verified status per capability. A capability is **complete** only when its datab
 |---|---|---|---|
 | Test database reset (abandoned 15 Nov migration) | D12 | ✅ 2026-11-21 | identity confirmed; only `neuraops_test` recreated; 9 current migrations; unit 195/195, e2e 222/222 |
 | Downtime reasons | D9 | ✅ 2026-11-21 | DB (RLS, check) · API (validation, permissions) · UI (reasons page, stop lines on machine entry, Pareto) · unit 8 · e2e 6 · full suites 203/203 + 228/228 · demo · browser check (manager, operator) |
-| Changeover details | D11 | ⬜ | — |
+| Changeover details | D11 | ✅ 2026-11-21 | DB (RLS, checks: total = internal + external, from ≠ to) · API (Σ internal ≤ changeover, activities add up, nested field errors) · UI (entry block, SMED page) · unit 5 · e2e 6 · full suites 208/208 + 234/234 · demo · browser check |
 | Maintenance jobs | D10 | ⬜ | — |
 | 5S audits | D13 | ⬜ | — |
 | Unified production recording + production orders | D8 (approach A approved) | ⏸ | — |

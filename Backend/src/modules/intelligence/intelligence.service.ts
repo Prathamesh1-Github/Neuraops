@@ -149,7 +149,11 @@ export class IntelligenceService {
       this.prisma.downtimeReason.findMany({ orderBy: { code: 'asc' } }),
       this.prisma.production.findMany({
         where: { productionDate: { gte: since } },
-        include: { defects: { orderBy: { position: 'asc' } }, downtimes: { orderBy: { position: 'asc' } } },
+        include: {
+          defects: { orderBy: { position: 'asc' } },
+          downtimes: { orderBy: { position: 'asc' } },
+          changeovers: { orderBy: { position: 'asc' } },
+        },
         orderBy: [{ productionDate: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.productProduction.findMany({
@@ -269,6 +273,12 @@ export class IntelligenceService {
           qty: l.quantity,
         })),
         stops: e.downtimes.map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
+        changeoverLines: e.changeovers.map((l) => ({
+          fromProductId: l.fromProductId,
+          toProductId: l.toProductId,
+          internal: l.internalMinutes,
+          external: l.externalMinutes,
+        })),
       })),
       productEntries: productProductions.map((e) => ({
         id: e.id,

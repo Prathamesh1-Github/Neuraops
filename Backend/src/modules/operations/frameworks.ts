@@ -183,12 +183,19 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     letter: 'K',
     name: 'SMED — Single-Minute Exchange of Die',
     readiness: 'partial',
-    reason: 'Changeover minutes per entry (where recorded); no from/to product or internal/external activity split.',
-    usesData: ['Changeover minutes on machine entries'],
-    missingData: ['Changeover from/to product', 'Activity breakdown'],
-    availableIn: ['Changeover increase detection', 'Pareto of changeover hours'],
+    reason:
+      'Changeover detail (from/to product, internal vs external minutes, activities) where operators record it (owner decision D11); SMED view per machine and transition with the gap to the best recorded internal time. Entries with only changeover minutes are not analysed by transition.',
+    usesData: ['Changeover minutes on machine entries', 'Changeover detail lines (optional)'],
+    missingData: ['Mould on each run (mould master, Phase 4)'],
+    availableIn: ['Operations › SMED', 'Changeover increase detection', 'Pareto of changeover hours'],
     phase: 4,
-    coverage: (ds) => [changeovers(ds)],
+    coverage: (ds) => [
+      changeovers(ds),
+      {
+        label: 'changeovers recorded with detail',
+        count: ds.machineEntries.reduce((s, e) => s + e.changeoverLines.length, 0),
+      },
+    ],
   },
   {
     key: 'lean-5s',

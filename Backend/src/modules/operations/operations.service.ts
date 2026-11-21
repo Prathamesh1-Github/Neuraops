@@ -16,6 +16,7 @@ import { FRAMEWORKS, frameworksFor } from './frameworks';
 import { MEASURE_BY_KPI, MEASURES, unsupportedScope } from './measures';
 import { PARETO_MEASURES, paretoMeasure, runPareto } from './pareto';
 import { checkSheet, scrapPChart, type CheckSheetBy, type DispositionFilter } from './quality';
+import { smedSummary } from '../production/changeovers';
 import type { SpcMethod } from './spc';
 import {
   DEFAULT_FINANCIAL_REFERENCE,
@@ -595,6 +596,46 @@ export class OperationsService {
       machine: q.machine?.trim().toUpperCase() || undefined,
       product: q.product,
     });
+  }
+
+  /** SMED view of changeovers recorded with detail (owner decision D11). */
+  async smed(q: { from?: string; to?: string; machine?: string }, caller: Caller) {
+    this.requireSource(caller, ['production.view', 'machines.view']);
+    const period = resolvePeriod({ from: q.from, to: q.to, compare: 'none' });
+    const ds = await this.loadDataset(0, period.from);
+    const machine = q.machine?.trim().toUpperCase() || undefined;
+    const product = new Map(ds.products.map((p) => [p.id, `${p.code} · ${p.name}`]));
+    const entries = ds.machineEntries.filter(
+      (e) => e.date >= period.from && e.date < period.toExcl && (!machine || e.machine === machine),
+    );
+    const summary = smedSummary(
+      entries.flatMap((e) =>
+        e.changeoverLines.map((l) => ({
+          machine: e.machine,
+          date: e.date,
+          fromProductId: l.fromProductId,
+          toProductId: l.toProductId,
+          internal: l.internal,
+          external: l.external,
+        })),
+      ),
+    );
+    const withMinutes = entries.filter((e) => e.changeover > 0);
+    return {
+      period: { from: dayKey(period.from), to: dayKey(addDays(period.toExcl, -1)) },
+      machine: machine ?? null,
+      ...summary,
+      transitions: summary.transitions.map((t) => ({
+        ...t,
+        from: product.get(t.fromProductId) ?? 'Deleted product',
+        to: product.get(t.toProductId) ?? 'Deleted product',
+      })),
+      coverage: {
+        entriesWithChangeover: withMinutes.length,
+        entriesWithDetail: withMinutes.filter((e) => e.changeoverLines.length > 0).length,
+        changeoverMinutes: Math.round(withMinutes.reduce((s, e) => s + e.changeover, 0)),
+      },
+    };
   }
 
   async pChart(q: PChartQueryDto, caller: Caller) {

@@ -260,6 +260,33 @@ export async function simulate(
     return lines.length ? lines : undefined;
   }
 
+  // ───────────── Changeover detail (optional, D11) ─────────────
+  const cr = rng(p.seed + 303);
+  /** What the operator records for a changeover: internal = the stopped minutes; external prep done while running. */
+  function changeoverDetail(d: number, fromKey: string | undefined, toKey: string, internal: number) {
+    const cd = p.changeoverDetail;
+    if (!cd || !fromKey || internal <= 0 || d < cd.startDay || cr.next() >= cd.coverage) return undefined;
+    const external = cr.int(10, 35);
+    const swap = Math.round(internal * cr.between(0.55, 0.75));
+    const detailed = cr.next() < 0.6;
+    return [
+      {
+        fromProductId: ids[fromKey],
+        toProductId: ids[toKey],
+        internalMinutes: internal,
+        externalMinutes: external,
+        totalMinutes: internal + external,
+        activities: detailed
+          ? [
+              { description: 'Unclamp, swap and clamp mould', minutes: swap, kind: 'internal' },
+              { description: 'Purge, adjust and first-off approval', minutes: internal - swap, kind: 'internal' },
+              { description: 'Pre-heat next mould and stage tools', minutes: external, kind: 'external' },
+            ]
+          : [],
+      },
+    ];
+  }
+
   // ───────────── Production for one shift ─────────────
   async function shift(d: number, kind: 'Day' | 'Night'): Promise<void> {
     if (kind === 'Day' ? !at(d, 20, 15) : !at(d + 1, 7, 45)) return;
@@ -292,6 +319,7 @@ export async function simulate(
       let downtime = minorStops + longStop + slowdown;
       let materialStop = 0;
       const changeover = last && last !== pick.key ? r.int(35, 70) : 0;
+      const changedFrom = last && last !== pick.key ? last : undefined;
       lastProduct.set(code, pick.key);
       const run = planned - downtime - changeover;
       const speed = kind === 'Day' ? r.between(0.8, 0.92) : r.between(0.76, 0.9);
@@ -338,6 +366,7 @@ export async function simulate(
           reworkUnits: rework,
           defects: defectLines(d, code, pick.key, scrap, rework),
           downtimes: stopLines(d, { long: longStop, slow: slowdown, material: materialStop, changeover }),
+          changeovers: changeoverDetail(d, changedFrom, pick.key, changeover),
         }),
       );
       const variance = r.between(1.0, 1.02);

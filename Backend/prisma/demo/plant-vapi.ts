@@ -1419,6 +1419,7 @@ export const vapi: Profile = {
       },
     ],
   },
+  changeoverDetail: { startDay: -28, coverage: 0.7 },
   downtimeReasons: { startDay: -30, coverage: 0.75 },
   defects: {
     startDay: -35,

@@ -123,6 +123,10 @@ export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
       `${p.productName} has production records and cannot be deleted.`,
     );
     await MasterCrudService.blockIf(
+      this.prisma.productionChangeover.count({ where: { OR: [{ fromProductId: p.id }, { toProductId: p.id }] } }),
+      `${p.productName} appears in recorded changeovers and cannot be deleted.`,
+    );
+    await MasterCrudService.blockIf(
       this.prisma.productComponent.count({ where: { componentProductId: p.id } }),
       `${p.productName} is a component of another product. Remove it there first.`,
     );

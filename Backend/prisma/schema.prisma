@@ -439,6 +439,8 @@ model Product {
   productions        Production[]
   fmeaItems          OiFmeaItem[]
   pokaYokes          OiPokaYoke[]
+  changeoversFrom    ProductionChangeover[]  @relation("ChangeoverFrom")
+  changeoversTo      ProductionChangeover[]  @relation("ChangeoverTo")
   productProductions ProductProduction[]
   orders             Order[]
   invoiceItems       InvoiceItem[]
@@ -616,11 +618,12 @@ model Production {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company   Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine   Machine              @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product   Product?             @relation(fields: [productId], references: [id], onDelete: SetNull)
-  defects   ProductionDefect[]
-  downtimes ProductionDowntime[]
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine     Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product     Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  defects     ProductionDefect[]
+  downtimes   ProductionDowntime[]
+  changeovers ProductionChangeover[]
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
@@ -720,6 +723,30 @@ model ProductionDowntime {
   @@unique([productionId, reasonId])
   @@index([companyId, reasonId])
   @@map("production_downtimes")
+}
+
+/// Changeover detail of a machine entry (owner decision D11): from/to product, internal minutes (machine
+/// stopped) and external minutes (machine running). total = internal + external; Σ internal of an entry's
+/// changeovers <= its changeover minutes; activities (optional) add up to internal and external.
+model ProductionChangeover {
+  id              String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId       String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  productionId    String @map("production_id") @db.Char(24)
+  fromProductId   String @map("from_product_id") @db.Char(24)
+  toProductId     String @map("to_product_id") @db.Char(24)
+  totalMinutes    Float  @map("total_minutes")
+  internalMinutes Float  @map("internal_minutes")
+  externalMinutes Float  @map("external_minutes")
+  /// [{ description, minutes, kind: "internal" | "external" }]
+  activities      Json   @default("[]")
+  position        Int
+
+  production  Production @relation(fields: [companyId, productionId], references: [companyId, id], onDelete: Cascade)
+  fromProduct Product    @relation("ChangeoverFrom", fields: [companyId, fromProductId], references: [companyId, id], onDelete: Restrict)
+  toProduct   Product    @relation("ChangeoverTo", fields: [companyId, toProductId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, productionId])
+  @@map("production_changeovers")
 }
 
 /// Daily production of a product; saving it moves stock (see ProductProductionService).

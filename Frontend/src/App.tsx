@@ -32,6 +32,7 @@ import FmeaPage from '@/pages/operations/FmeaPage';
 import FmeaDetailPage from '@/pages/operations/FmeaDetailPage';
 import OnePagerPage from '@/pages/operations/OnePagerPage';
 import PokaYokePage from '@/pages/operations/PokaYokePage';
+import SmedPage from '@/pages/operations/SmedPage';
 import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
@@ -146,6 +147,7 @@ export default function App() {
               <Route path="operations/fmea" element={P('operations.view', <FmeaPage />)} />
               <Route path="operations/fmea/:id" element={P('operations.view', <FmeaDetailPage />)} />
               <Route path="operations/poka-yoke" element={P('operations.view', <PokaYokePage />)} />
+              <Route path="operations/smed" element={P('operations.view', <SmedPage />)} />
               <Route path="operations/poka-yoke/:id" element={P('operations.view', <PokaYokeDetailPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
