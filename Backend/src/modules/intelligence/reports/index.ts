@@ -15,6 +15,7 @@ import {
   productionLosses,
   shiftPerformance,
 } from './production';
+import { capacityAnalysis, costLeakage, inventoryOptimisation, materialRequirements } from './planning';
 import { qualityPerformance } from './quality';
 import { orderFulfilment, salesPerformance } from './sales';
 
@@ -172,6 +173,10 @@ export const BUILDERS: Record<string, ReportFn> = {
   'customer-profitability': customerProfitability,
   'sales-performance': salesPerformance,
   'order-fulfilment': orderFulfilment,
+  'capacity-analysis': capacityAnalysis,
+  'material-requirements': materialRequirements,
+  'inventory-optimisation': inventoryOptimisation,
+  'cost-leakage': costLeakage,
 };
 
 export function runReport(def: ReportDefinition, ds: Dataset, ctx: ReportContext) {

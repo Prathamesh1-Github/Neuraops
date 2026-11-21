@@ -53,7 +53,7 @@ describe('Reports & Intelligence (e2e)', () => {
       implemented: false,
       availability: 'input',
     });
-    expect(res.body.summary.implemented).toBe(20);
+    expect(res.body.summary.implemented).toBe(24);
   });
 
   it('runs a report on the company’s data with KPIs, findings and methodology', async () => {
@@ -111,6 +111,26 @@ describe('Reports & Intelligence (e2e)', () => {
     });
     const opToken = await signIn(t, opEmail);
     await t.api(opToken).get(url('/intelligence/catalog')).expect(403);
+  });
+
+  it('runs the planning reports (capacity, MRP, inventory optimisation, cost leakage) with their access rules', async () => {
+    for (const key of ['capacity-analysis', 'material-requirements', 'inventory-optimisation', 'cost-leakage']) {
+      const r = await t
+        .api()
+        .get(url(`/intelligence/reports/${key}`))
+        .expect(200);
+      expect(r.body.methodology.length).toBeGreaterThan(0);
+      expect(r.body.kpis.length).toBeGreaterThan(0);
+    }
+    const leak = await t.api().get(url('/intelligence/reports/cost-leakage')).expect(200);
+    // The product entry used 510 kg against a 500 kg BOM (₹100/kg in the fixture plant): ₹1,000 above BOM.
+    expect(leak.body.kpis.find((k: { id: string }) => k.id === 'leak.excess_material').value).toBe(1000);
+    const cap = await t.api().get(url('/intelligence/reports/capacity-analysis?horizonDays=14')).expect(200);
+    expect(cap.body.kpis.find((k: { id: string }) => k.id === 'cap.available_hours').note).toBe('Next 14 days');
+    const pm = await signIn(t, 'prod.manager@plant.test');
+    // Capacity reads sales orders; cost leakage is financial: the production manager has neither.
+    await t.api(pm).get(url('/intelligence/reports/capacity-analysis')).expect(403);
+    await t.api(pm).get(url('/intelligence/reports/cost-leakage')).expect(403);
   });
 
   it('never shows another company’s data', async () => {

@@ -1220,6 +1220,29 @@ export const pune: Profile = {
   },
   operations: {
     scanWeekday: 1,
+    resolveWhenGone: [
+      { rule: 'mrp-shortage', note: 'Material received against the purchase; open orders covered.' },
+      { rule: 'stockout-risk', note: 'Receipt arrived; cover back above the lead time.' },
+      { rule: 'fg-shortage', note: 'Produced and dispatched against the orders.' },
+      { rule: 'overdue-orders', note: 'Late orders delivered.' },
+    ],
+    targets: [
+      {
+        day: -75,
+        kpiId: 'oee.oee',
+        target: 72,
+        reason: 'Plant OEE target for the year agreed in the September review.',
+      },
+      { day: -75, kpiId: 'quality.scrap_rate', target: 1, reason: 'Customer specification: at most 1% rejection.' },
+      { day: -75, kpiId: 'fulfil.otd_orders', target: 90, reason: 'Service level promised to the bottling customers.' },
+      {
+        day: -59,
+        kpiId: 'time.downtime_share',
+        machine: 'SBM-01',
+        target: 12,
+        reason: 'Blow moulder downtime limit set during the compressor project.',
+      },
+    ],
     validate: [
       'oee-drop',
       'downtime-rise',

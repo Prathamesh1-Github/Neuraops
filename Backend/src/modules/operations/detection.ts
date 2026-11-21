@@ -1,4 +1,5 @@
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
+import { capacityPlan, materialPlan } from '../intelligence/calc/planning';
 import { machineRatios, sumMachine } from '../intelligence/calc/production';
 import type { Dataset } from '../intelligence/engine/dataset';
 import { mean, pctOf, round, slope, stdev, sum } from '../intelligence/engine/stats';
@@ -24,7 +25,9 @@ export type ProblemCategory =
   | 'dispatch'
   | 'cost'
   | 'customer-quality'
-  | 'improvement-regression';
+  | 'improvement-regression'
+  | 'capacity'
+  | 'kpi-target';
 
 export type Confidence = 'high' | 'medium' | 'low';
 
@@ -106,6 +109,8 @@ export interface DetectionInput {
   params: Record<string, Record<string, number>>;
   enabled: Record<string, boolean>;
   projects: MonitoredProject[];
+  /** Company KPI targets in force (oi_kpi_targets). */
+  targets: Array<{ kpiId: string; scope: Scope; target: number; label: string }>;
 }
 
 const W = { key: 'windowDays', label: 'Recent window', default: 14, min: 7, max: 90, unit: 'days' };
@@ -275,6 +280,48 @@ export const RULES: readonly RuleDefinition[] = [
     description: 'Credit notes for quality issues or returns were issued to a customer in the recent window.',
     requires: ['sales.view', 'customers.view'],
     params: [{ ...W, default: 30 }],
+  },
+  {
+    key: 'capacity-overload',
+    name: 'Machine overloaded by the open order book',
+    category: 'capacity',
+    description:
+      'The machine hours needed for open orders in the horizon exceed the hours the machine has (same calculation as the capacity report).',
+    requires: ['production.view', 'machines.view', 'products.view', 'sales.view'],
+    params: [
+      { key: 'horizonDays', label: 'Planning horizon', default: 28, min: 7, max: 120, unit: 'days' },
+      { key: 'workingDaysPerWeek', label: 'Working days per week', default: 6, min: 1, max: 7, unit: 'days' },
+      { key: 'minUtilisation', label: 'Raise above utilisation', default: 100, min: 80, max: 200, unit: '%' },
+    ],
+  },
+  {
+    key: 'mrp-shortage',
+    name: 'Material short for open orders',
+    category: 'inventory-shortage',
+    description:
+      'Exploding open orders through the BOM, the material runs out and must be ordered within the look-ahead (same calculation as the MRP report).',
+    requires: ['inventory.view', 'sales.view', 'products.view'],
+    params: [
+      {
+        key: 'lookaheadDays',
+        label: 'Raise when the order-by date is within',
+        default: 7,
+        min: 0,
+        max: 60,
+        unit: 'days',
+      },
+    ],
+  },
+  {
+    key: 'kpi-off-target',
+    name: 'KPI off its target',
+    category: 'kpi-target',
+    description: 'A KPI the company set a target for is worse than the target over the recent window.',
+    requires: [],
+    params: [
+      { ...W, default: 14 },
+      { key: 'tolerancePct', label: 'Tolerance before raising', default: 5, min: 0, max: 50, unit: '% of target' },
+    ],
   },
   {
     key: 'improvement-regression',
@@ -1218,6 +1265,145 @@ const improvementRegression: RuleFn = ({ ds, projects }, rule, p) => {
   return out;
 };
 
+const capacityOverload: RuleFn = ({ ds }, rule, p) => {
+  const plan = capacityPlan(ds, {
+    horizonDays: p.horizonDays,
+    workingDaysPerWeek: p.workingDaysPerWeek,
+    historyDays: 60,
+  });
+  const N = names(ds);
+  const today = startOfDay(ds.today);
+  const prodName = new Map(ds.products.map((x) => [x.id, x.code]));
+  return plan.machines
+    .filter((m) => m.utilisation !== null && m.utilisation > p.minUtilisation)
+    .map((m) =>
+      base(rule, {
+        dedupeKey: `capacity-overload:machine=${m.machine}`,
+        kind: 'deviation',
+        title: `${m.machine} is overloaded by open orders`,
+        scope: { machine: m.machine },
+        scopeLabel: N.machine(m.machine),
+        unit: '%',
+        window: { from: dayKey(today), to: dayKey(addDays(plan.horizonEnd, -1)) },
+        actual: m.utilisation,
+        target: 100,
+        deviation: round((m.utilisation ?? 0) - 100, 1),
+        confidence: m.basis === 'demonstrated' ? 'high' : 'medium',
+        confidenceReason: `Required hours on the ${m.basis} basis (${m.basis === 'demonstrated' ? 'rates achieved on this machine' : 'no rate history for some products'}).`,
+        reason: `${n0(m.requiredHours, 0)} h required for open orders due within ${p.horizonDays} days against ${n0(m.availableHours, 0)} h available (${n0(m.utilisation, 1)}%).`,
+        evidence: m.products.map(
+          (x) => `${prodName.get(x.productId) ?? x.productId}: ${n0(x.qty)} units, ${n0(x.hours, 1)} h (${x.basis})`,
+        ),
+        limitations: [
+          'A candidate constraint: queues and WIP are not recorded, so it is not verified.',
+          'No shift calendar or production plan; available hours come from the machine master.',
+        ],
+        impact: {
+          value: round(m.requiredHours - (m.availableHours ?? 0), 1) ?? 0,
+          unit: 'h',
+          basis: 'estimate',
+          note: 'Machine hours short in the horizon.',
+        },
+        urgency: 0.8,
+        threshold: 15,
+        drill: {
+          report: 'capacity-analysis',
+          filters: { machine: m.machine },
+          from: dayKey(addDays(today, -29)),
+          to: dayKey(today),
+        },
+      }),
+    );
+};
+
+const mrpShortage: RuleFn = ({ ds }, rule, p) => {
+  const N = names(ds);
+  const today = startOfDay(ds.today);
+  const limit = addDays(today, p.lookaheadDays + 1);
+  return materialPlan(ds)
+    .rows.filter((r) => r.state === 'short' && r.orderBy && r.orderBy < limit)
+    .map((r) =>
+      base(rule, {
+        dedupeKey: `mrp-shortage:material=${r.code}`,
+        kind: 'deviation',
+        title: `${r.code} short for open orders`,
+        scope: { material: r.code },
+        scopeLabel: N.material(r.code),
+        unit: r.uom,
+        window: { from: dayKey(today), to: dayKey(r.shortageDate ?? today) },
+        actual: round(r.stock, 2),
+        target: round(r.gross, 2),
+        deviation: round(r.stock - r.gross, 2),
+        confidence: 'high',
+        confidenceReason: 'Arithmetic on open orders, BOM and stock.',
+        reason: `Open orders need ${n0(r.gross, 2)} ${r.uom} against ${n0(r.stock, 2)} in stock; runs out ${r.shortageDate ? dayKey(r.shortageDate) : '—'}; order ${n0(r.net, 2)} ${r.uom} by ${r.orderBy ? dayKey(r.orderBy) : '—'}.`,
+        evidence: [`Lead time ${r.leadTimeDays} days, safety stock ${n0(r.safetyStock, 2)} ${r.uom}`],
+        limitations: ['Purchase orders are not recorded, so material already ordered is not counted as supply.'],
+        impact: r.price
+          ? {
+              value: Math.round(r.net * r.price),
+              unit: 'INR',
+              basis: 'standard',
+              note: 'Net requirement at the master price (to buy, not a loss).',
+            }
+          : null,
+        financial: !!r.price,
+        urgency: r.orderBy && r.orderBy <= today ? 1 : 0.7,
+        threshold: Math.max(r.gross * 0.1, 1),
+        drill: {
+          report: 'material-requirements',
+          filters: { material: r.code },
+          from: dayKey(addDays(today, -29)),
+          to: dayKey(today),
+        },
+      }),
+    );
+};
+
+const kpiOffTarget: RuleFn = ({ ds, targets }, rule, p) => {
+  const toExcl = addDays(startOfDay(ds.today), 1);
+  const from = addDays(toExcl, -p.windowDays);
+  const out: Signal[] = [];
+  for (const t of targets) {
+    const m = MEASURE_BY_KPI.get(t.kpiId);
+    if (!m) continue;
+    const r = m.measure(ds, t.scope, from, toExcl);
+    const n = Object.values(r.records)[0] ?? 0;
+    if (r.value === null || n < m.minRecords) continue;
+    const tol = (Math.abs(t.target) * p.tolerancePct) / 100;
+    const worse = m.direction === 'lower-better' ? r.value > t.target + tol : r.value < t.target - tol;
+    if (!worse) continue;
+    const key =
+      Object.entries(t.scope)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(':') || 'company';
+    out.push(
+      base(rule, {
+        dedupeKey: `kpi-off-target:${t.kpiId}:${key}`,
+        kind: 'deviation',
+        title: `${m.name} off target — ${t.label}`,
+        scope: t.scope,
+        scopeLabel: t.label,
+        kpiId: t.kpiId,
+        unit: m.unit,
+        window: range(from, toExcl),
+        actual: r.value,
+        target: t.target,
+        deviation: round(r.value - t.target, 2),
+        confidence: n >= 2 * m.minRecords ? 'high' : 'medium',
+        confidenceReason: `${n} records in the window.`,
+        reason: `${m.name} ${n0(r.value, 2)} over the last ${p.windowDays} days against a company target of ${n0(t.target, 2)} (tolerance ${p.tolerancePct}%).`,
+        evidence: [`Target set by the company (Operations › KPI targets)`],
+        limitations: r.notes,
+        threshold: Math.max(tol, 0.1),
+        requires: m.requires,
+        drill: null,
+      }),
+    );
+  }
+  return out;
+};
+
 const RULE_FNS: Record<string, RuleFn> = {
   'oee-drop': oeeDrop,
   'scrap-rise': scrapRise,
@@ -1234,6 +1420,9 @@ const RULE_FNS: Record<string, RuleFn> = {
   'price-rise': priceRise,
   'quality-claims': qualityClaims,
   'improvement-regression': improvementRegression,
+  'capacity-overload': capacityOverload,
+  'mrp-shortage': mrpShortage,
+  'kpi-off-target': kpiOffTarget,
 };
 
 /** Run every enabled rule. Pure: same dataset and parameters → same signals. */
@@ -1244,7 +1433,9 @@ export function detect(input: DetectionInput): Signal[] {
     const p = { ...defaultParams(rule), ...(input.params[rule.key] ?? {}) };
     out.push(...RULE_FNS[rule.key](input, rule, p));
   }
-  return out;
+  // An order-driven shortage (MRP) is more specific than the consumption-based stock-out risk: keep one.
+  const mrp = new Set(out.filter((s) => s.ruleKey === 'mrp-shortage').map((s) => s.scope.material));
+  return out.filter((s) => s.ruleKey !== 'stockout-risk' || !mrp.has(s.scope.material));
 }
 
 export const RULE_KEYS_WITH_FN = Object.keys(RULE_FNS);

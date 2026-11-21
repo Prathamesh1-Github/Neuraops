@@ -15,6 +15,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   cost: 'Cost',
   'customer-quality': 'Customer quality',
   'improvement-regression': 'Improvement not holding',
+  capacity: 'Capacity',
+  'kpi-target': 'KPI off target',
 };
 
 export const categoryLabel = (c: string | null | undefined) => (c ? (CATEGORY_LABELS[c] ?? c) : '—');

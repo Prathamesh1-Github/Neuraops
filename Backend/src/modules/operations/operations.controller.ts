@@ -19,6 +19,7 @@ import {
   ProblemQueryDto,
   SettingsDto,
   StageDto,
+  TargetDto,
   UpdateProjectDto,
   VerifiedBenefitDto,
 } from './operations.dto';
@@ -182,6 +183,24 @@ export class OperationsController {
   @ApiValidationErrors()
   updateSettings(@Session() s: AuthSession, @Body() dto: SettingsDto) {
     return this.ops.updateSettings(dto, callerOf(s));
+  }
+
+  // ── KPI targets ──
+
+  @Get('targets')
+  @RequirePermission('operations.view')
+  @ApiOp('KPI targets', 'Company targets in force with the KPI over the last 30 days (shared calculation).')
+  targets(@Session() s: AuthSession) {
+    return this.ops.targets(callerOf(s));
+  }
+
+  @Post('targets')
+  @RequirePermission('operations.configure')
+  @HttpCode(HttpStatus.OK)
+  @ApiOp('Set or clear a KPI target', 'Adds a row to the target history (never overwritten); null clears it. Audited.')
+  @ApiValidationErrors()
+  setTarget(@Session() s: AuthSession, @Body() dto: TargetDto) {
+    return this.ops.setTarget(dto, callerOf(s));
   }
 
   // ── Improvement register ──

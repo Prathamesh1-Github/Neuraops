@@ -26,6 +26,7 @@ import ProjectDetailPage from '@/pages/operations/ProjectDetailPage';
 import ParetoPage from '@/pages/operations/ParetoPage';
 import FrameworksPage from '@/pages/operations/FrameworksPage';
 import OperationsSettingsPage from '@/pages/operations/SettingsPage';
+import TargetsPage from '@/pages/operations/TargetsPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -134,6 +135,7 @@ export default function App() {
               <Route path="operations/pareto" element={P('operations.view', <ParetoPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
+              <Route path="operations/targets" element={P('operations.view', <TargetsPage />)} />
               <Route path="account" element={<AccountPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
 

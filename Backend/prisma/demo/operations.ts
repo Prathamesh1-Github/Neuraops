@@ -64,6 +64,10 @@ export interface OperationsProfile {
   dismiss: Array<{ rule: string; match?: string; reason: string; days: number }>;
   overrides?: Array<{ rule: string; match?: string; level: 1 | 2 | 3 | 4; rationale: string }>;
   settings?: { day: number; rules: Record<string, { params: Record<string, number> }> };
+  /** Problems a manager closes once the latest scan no longer finds them (e.g. the material arrived). */
+  resolveWhenGone?: Array<{ rule: string; note: string }>;
+  /** KPI targets the Company Admin sets (history kept; a later entry for the same KPI and machine replaces it). */
+  targets?: Array<{ day: number; kpiId: string; machine?: string; target: number; reason: string }>;
   projects: ProjectStory[];
 }
 
@@ -72,6 +76,7 @@ export class OperationsPlayer {
   private readonly projects: ProjectsService;
   private readonly ids = new Map<string, string>();
   private readonly done = new Set<string>();
+  private lastScan: Date | null = null;
   readonly stats = { scans: 0, problems: 0, validated: 0, dismissed: 0, projects: 0 };
 
   constructor(
@@ -111,8 +116,16 @@ export class OperationsPlayer {
     if (cfg.settings?.day === d && this.at(d, 8, 50)) {
       await this.as('admin', (c) => this.ops.updateSettings({ rules: cfg.settings!.rules }, c));
     }
+    const targets = (cfg.targets ?? []).filter((t) => t.day === d);
+    if (targets.length && this.at(d, 8, 52)) {
+      for (const t of targets)
+        await this.as('admin', (c) =>
+          this.ops.setTarget({ kpiId: t.kpiId, machineCode: t.machine, target: t.target, reason: t.reason }, c),
+        );
+    }
     if ((day(d).getDay() === cfg.scanWeekday || d === 0) && this.at(d, 8, 55)) {
       const r = await this.as('production', (c) => this.ops.scan(c));
+      this.lastScan = new Date(r.ranAt);
       this.stats.scans += 1;
       this.stats.problems += r.created;
     }
@@ -157,6 +170,17 @@ export class OperationsPlayer {
           await this.as(who, (c) => this.ops.validate(p.id, { note: NOTES[who] }, c));
           this.stats.validated += 1;
         }
+      }
+    }
+    // Close what the latest scan no longer finds, with what happened (never done automatically by the app).
+    for (const who of ['stores', 'sales', 'production'] as const) {
+      if (!this.lastScan) break;
+      const { items } = await this.as(who, (c) => this.ops.problems({ status: 'detected,validated' }, c));
+      for (const p of items) {
+        const rule = this.cfg.resolveWhenGone?.find((x) => x.rule === p.ruleKey);
+        if (!rule || handled.has(`resolved:${p.id}`) || new Date(p.lastDetectedAt) >= this.lastScan) continue;
+        handled.add(`resolved:${p.id}`);
+        await this.as(who, (c) => this.ops.resolve(p.id, { note: rule.note }, c));
       }
     }
     for (const o of this.cfg.overrides ?? []) {

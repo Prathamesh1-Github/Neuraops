@@ -1506,6 +1506,27 @@ model OiSetting {
   @@map("oi_settings")
 }
 
+/// Append-only history of company KPI targets. The current target for a KPI and scope is the latest row;
+/// a row with a null target clears it. Targets are never overwritten, so past comparisons stay reproducible.
+model OiKpiTarget {
+  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  kpiId       String   @map("kpi_id")
+  kpiVersion  Int      @map("kpi_version")
+  machineCode String?  @map("machine_code")
+  productId   String?  @map("product_id") @db.Char(24)
+  target      Float?
+  reason      String
+  setById     String?  @map("set_by_id") @db.Char(24)
+  setByEmail  String?  @map("set_by_email")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, kpiId, createdAt])
+  @@map("oi_kpi_targets")
+}
+
 // ───────────────────────────── Platform: tenants, users, access ─────────────────────────────
 //
 // These tables are not under row-level security: the platform (Super Admin) services and the
@@ -1670,6 +1691,7 @@ model Company {
   oiProblems         OiProblem[]
   oiProjects         OiProject[]
   oiSettings         OiSetting[]
+  oiKpiTargets       OiKpiTarget[]
 
   @@index([status])
   @@index([createdAt])

@@ -129,7 +129,11 @@ export class IntelligenceService {
     ] = await Promise.all([
       this.prisma.machine.findMany({ orderBy: { machineId: 'asc' } }),
       this.prisma.product.findMany({
-        include: { rawMaterials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
+        include: {
+          rawMaterials: { orderBy: { position: 'asc' } },
+          components: { orderBy: { position: 'asc' } },
+          machines: { orderBy: { position: 'asc' } },
+        },
         orderBy: { productId: 'asc' },
       }),
       this.prisma.rawMaterial.findMany({ orderBy: { rawMaterialCode: 'asc' } }),
@@ -208,6 +212,7 @@ export class IntelligenceService {
         defectTolerance: p.defectTolerance,
         bom: p.rawMaterials.map((l) => ({ materialCode: l.rawMaterialId, qty: l.quantity })),
         components: p.components.map((c) => ({ productId: c.componentProductId, qty: c.quantity })),
+        routing: p.machines.map((m) => ({ machine: m.machineId, cycleTime: m.cycleTime })),
       })),
       materials: [
         ...raws.map((m) => ({ ...materialFields(m), id: m.id, type: 'raw' as const, packs: [] })),

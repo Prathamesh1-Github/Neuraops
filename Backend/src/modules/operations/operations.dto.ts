@@ -297,3 +297,30 @@ export class SettingsDto {
   @IsString({ each: true })
   reset?: string[];
 }
+
+export class TargetDto {
+  @ApiPropertyOptional({ description: 'KPI id from GET /operations/measures' })
+  @IsString()
+  kpiId!: string;
+
+  @ApiPropertyOptional({ description: 'Machine code (optional scope)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  machineCode?: string;
+
+  @ApiPropertyOptional({ description: 'Product id (optional scope)' })
+  @IsOptional()
+  @Matches(ID, { message: 'Invalid product id' })
+  productId?: string;
+
+  @ApiPropertyOptional({ description: 'Target in the KPI unit; null clears the target' })
+  @IsOptional()
+  @IsNumber()
+  target?: number | null;
+
+  @ApiPropertyOptional({ description: 'Why (required)' })
+  @IsString()
+  @MaxLength(TEXT)
+  reason!: string;
+}

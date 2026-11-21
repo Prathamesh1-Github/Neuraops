@@ -124,6 +124,10 @@ export function fixture(): Dataset {
         defectTolerance: 1,
         bom: [{ materialCode: 'R1', qty: 0.025 }],
         components: [],
+        routing: [
+          { machine: 'M1', cycleTime: 1 },
+          { machine: 'M2', cycleTime: 1 },
+        ],
       },
       {
         id: 'P2',
@@ -145,6 +149,7 @@ export function fixture(): Dataset {
         defectTolerance: 0,
         bom: [],
         components: [],
+        routing: [{ machine: 'M2', cycleTime: 1 }],
       },
       {
         id: 'P3',
@@ -169,6 +174,7 @@ export function fixture(): Dataset {
           { productId: 'P1', qty: 1 },
           { productId: 'P2', qty: 1 },
         ],
+        routing: [],
       },
     ],
     materials: [

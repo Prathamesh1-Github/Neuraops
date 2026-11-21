@@ -19,7 +19,7 @@ function empty(): Dataset {
 }
 
 function input(ds: Dataset, over: Partial<DetectionInput> = {}): DetectionInput {
-  return { ds, params: {}, enabled: {}, projects: [], ...over };
+  return { ds, params: {}, enabled: {}, projects: [], targets: [], ...over };
 }
 
 /** One machine entry a day on M1 for `days` days back from TODAY, downtime from `dt(k)`. */
@@ -424,5 +424,67 @@ describe('frameworks and access', () => {
     expect(role('VIEWER').has('operations.view')).toBe(true);
     expect(role('VIEWER').has('operations.manage')).toBe(false);
     expect(role('PRODUCTION_OPERATOR').has('operations.view')).toBe(false);
+  });
+});
+
+describe('phase 2 detection rules', () => {
+  const openOrder = (id: string, productId: string, remaining: number, due: number) => ({
+    id,
+    number: id,
+    customerId: 'C1',
+    productId,
+    qty: remaining,
+    delivered: 0,
+    remaining,
+    orderDate: day(-20),
+    dueDate: day(due),
+    completedAt: null,
+    price: 4,
+    status: 'In Progress' as const,
+    deliveries: [],
+    creditNotes: [],
+  });
+
+  it('raises capacity overload from the same plan as the capacity report', () => {
+    // 2,000,000 preforms at 1 s on M1 = 555.6 h theoretical against 288 h available.
+    const ds = { ...empty(), orders: [openOrder('BIG', 'P1', 2_000_000, 20)] };
+    const s = detect(input(ds)).find((x) => x.ruleKey === 'capacity-overload')!;
+    expect(s).toMatchObject({ category: 'capacity', scope: { machine: 'M1' }, target: 100, kind: 'deviation' });
+    expect(s.actual!).toBeGreaterThan(100);
+    expect(s.limitations.join(' ')).toMatch(/candidate constraint/);
+  });
+
+  it('raises an MRP shortage and drops the consumption-based stock-out signal for the same material', () => {
+    const ds = {
+      ...empty(),
+      orders: [openOrder('O1', 'P1', 10000, 4)],
+      productEntries: Array.from({ length: 30 }, (_, k) =>
+        productEntry({
+          date: day(-k),
+          productId: 'P1',
+          total: 800,
+          materials: [{ code: 'R1', estimated: 20, actual: 20 }],
+        }),
+      ),
+    };
+    const rules = detect(input(ds)).map((x) => `${x.ruleKey}:${x.scope.material ?? ''}`);
+    expect(rules).toContain('mrp-shortage:R1');
+    expect(rules).not.toContain('stockout-risk:R1');
+    const without = detect(input(ds, { enabled: { 'mrp-shortage': false } })).map((x) => x.ruleKey);
+    expect(without).toContain('stockout-risk');
+  });
+
+  it('raises a KPI off its company target beyond the tolerance only', () => {
+    const ds = { ...empty(), machineEntries: dailyM1(14, () => 60) }; // downtime share 10%
+    const target = (t: number) => [{ kpiId: 'time.downtime_share', scope: { machine: 'M1' }, target: t, label: 'M1' }];
+    const s = detect(input(ds, { targets: target(8) })).find((x) => x.ruleKey === 'kpi-off-target')!;
+    expect(s).toMatchObject({
+      actual: 10,
+      target: 8,
+      deviation: 2,
+      kpiId: 'time.downtime_share',
+      category: 'kpi-target',
+    });
+    expect(detect(input(ds, { targets: target(9.6) })).some((x) => x.ruleKey === 'kpi-off-target')).toBe(false);
   });
 });

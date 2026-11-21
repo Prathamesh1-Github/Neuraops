@@ -1177,6 +1177,29 @@ export const vapi: Profile = {
   standardPriceUpdates: [{ day: -48, codes: ['RM-PPCP-01', 'RM-PPH-01', 'RM-HDPE-02'] }],
   operations: {
     scanWeekday: 1,
+    resolveWhenGone: [
+      { rule: 'mrp-shortage', note: 'Material received against the purchase; open orders covered.' },
+      { rule: 'stockout-risk', note: 'Receipt arrived; cover back above the lead time.' },
+      { rule: 'fg-shortage', note: 'Produced and dispatched against the orders.' },
+      { rule: 'overdue-orders', note: 'Late orders delivered.' },
+    ],
+    targets: [
+      { day: -70, kpiId: 'oee.oee', target: 65, reason: 'Starting target for the press shop.' },
+      {
+        day: -70,
+        kpiId: 'fulfil.otd_orders',
+        target: 85,
+        reason: 'Paint customers plan their filling lines around our dates.',
+      },
+      {
+        day: -70,
+        kpiId: 'oee.oee',
+        machine: 'PRN-01',
+        target: 40,
+        reason: 'Printer line target: artwork changes make it slower than the presses.',
+      },
+      { day: -20, kpiId: 'oee.oee', target: 68, reason: 'Raised after the IMM-21 cooling fix.' },
+    ],
     validate: [
       'oee-drop',
       'downtime-rise',

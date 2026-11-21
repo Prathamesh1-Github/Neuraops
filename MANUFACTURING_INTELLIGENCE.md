@@ -369,6 +369,10 @@ Each report **also** needs view access to every module it reads (e.g. product pr
 | `customer-profitability` | H6 | invoices, credit notes, product costs |
 | `sales-performance` | I1 | invoices, orders |
 | `order-fulfilment` | I2, I3 | orders, deliveries, product stock, product entries |
+| `capacity-analysis` | B4 | open orders, product stock and routing, machine entries (rates), machine master (hours) — added by Operations Intelligence phase 2 |
+| `material-requirements` | F8 | open orders, multi-level BOM, stock, lead times, product entries |
+| `inventory-optimisation` | F5 | stock movements (issues), materials (price, lead time, ROP, safety stock, MOQ) |
+| `cost-leakage` | H8 | product entries, goods receipts, credit notes, machine entries (hours) |
 
 Every report response carries: period and comparison period (previous period, same period last year, or none), filters applied, KPIs with comparison value, change, trend, target status and **basis** (actual / standard / estimate / declared), tables and charts, findings labelled **fact** or **association** with their evidence, data completeness with missing inputs, and the formulas used. CSV export adds company, period, generation time and KPI definition versions.
 

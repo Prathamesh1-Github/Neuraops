@@ -79,6 +79,26 @@ class ReportQueryDto {
   @IsOptional()
   @IsString()
   holdingRate?: string;
+
+  @ApiPropertyOptional({ description: 'Capacity: planning horizon in days' })
+  @IsOptional()
+  @IsString()
+  horizonDays?: string;
+
+  @ApiPropertyOptional({ description: 'Capacity: working days per week' })
+  @IsOptional()
+  @IsString()
+  workingDaysPerWeek?: string;
+
+  @ApiPropertyOptional({ description: 'Capacity: history window for demonstrated rates (days)' })
+  @IsOptional()
+  @IsString()
+  historyDays?: string;
+
+  @ApiPropertyOptional({ description: 'Material requirements: consumption window (days)' })
+  @IsOptional()
+  @IsString()
+  usageDays?: string;
 }
 
 class DataQualityQueryDto {

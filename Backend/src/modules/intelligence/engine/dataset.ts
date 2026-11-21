@@ -46,6 +46,8 @@ export interface ProductRec {
   defectTolerance: number;
   bom: Array<{ materialCode: string; qty: number }>;
   components: Array<{ productId: string; qty: number }>;
+  /** Machine routing in position order: machine code and cycle time in seconds per unit. */
+  routing: Array<{ machine: string; cycleTime: number }>;
 }
 
 export interface MaterialRec {

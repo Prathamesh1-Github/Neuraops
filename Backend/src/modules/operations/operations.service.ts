@@ -13,7 +13,7 @@ import { canOpen } from '../intelligence/reports';
 import { REPORT_BY_KEY } from '../intelligence/catalog/report-catalog';
 import { defaultParams, detect, RULE_BY_KEY, RULES, type MonitoredProject, type Signal } from './detection';
 import { FRAMEWORKS, frameworksFor } from './frameworks';
-import { MEASURE_BY_KPI, MEASURES } from './measures';
+import { MEASURE_BY_KPI, MEASURES, unsupportedScope } from './measures';
 import { PARETO_MEASURES, paretoMeasure, runPareto } from './pareto';
 import {
   DEFAULT_FINANCIAL_REFERENCE,
@@ -32,6 +32,7 @@ import type {
   PriorityOverrideDto,
   ProblemQueryDto,
   SettingsDto,
+  TargetDto,
 } from './operations.dto';
 
 export interface Caller {
@@ -205,8 +206,14 @@ export class OperationsService {
 
   /** Run every enabled rule and record the signals as problems (deduplicated). */
   async scan(caller: Caller) {
-    const [ds, settings, projects] = await Promise.all([this.loadDataset(), this.settings(), this.monitoredProjects()]);
+    const [ds, settings, projects, targets] = await Promise.all([
+      this.loadDataset(),
+      this.settings(),
+      this.monitoredProjects(),
+      this.currentTargets(),
+    ]);
     const signals = detect({
+      targets: targets.map((t) => ({ kpiId: t.kpiId, scope: t.scope, target: t.target, label: t.label })),
       ds,
       params: Object.fromEntries(Object.entries(settings.rules).map(([k, v]) => [k, v.params])),
       enabled: Object.fromEntries(Object.entries(settings.rules).map(([k, v]) => [k, v.enabled])),
@@ -569,7 +576,7 @@ export class OperationsService {
   // ── Overview ──
 
   async overview(caller: Caller) {
-    const [problemsRes, projects, actions, dataQuality] = await Promise.all([
+    const [problemsRes, projects, actions, dataQuality, targets] = await Promise.all([
       this.problems({}, caller),
       this.prisma.oiProject.findMany({
         include: { measurements: { orderBy: { createdAt: 'asc' } } },
@@ -581,6 +588,7 @@ export class OperationsService {
         orderBy: { dueDate: 'asc' },
       }),
       caller.can('reports.view') ? this.intelligence.dataQuality('30', { can: caller.can, companyName: '' }) : null,
+      this.targets(caller),
     ]);
     const items = problemsRes.items;
     const byLevel = [1, 2, 3, 4].map((l) => ({
@@ -664,6 +672,13 @@ export class OperationsService {
             note: 'Estimated benefits are calculations or planning figures. Verified benefits were recorded by an approver with evidence.',
           }
         : null,
+      targets: {
+        window: targets.window,
+        set: targets.targets.length,
+        met: targets.targets.filter((t) => t.met === true).length,
+        missed: targets.targets.filter((t) => t.met === false).length,
+        rows: targets.targets.filter((t) => !t.hidden).slice(0, 10),
+      },
       dataQuality: dataQuality
         ? {
             failing: dataQuality.failing,
@@ -675,6 +690,117 @@ export class OperationsService {
           }
         : null,
     };
+  }
+
+  // ── KPI targets (append-only history; latest row per KPI and scope wins) ──
+
+  async currentTargets() {
+    const [rows, products, machines] = await Promise.all([
+      this.prisma.oiKpiTarget.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.product.findMany({ select: { id: true, productId: true, productName: true } }),
+      this.prisma.machine.findMany({ select: { machineId: true, machineName: true } }),
+    ]);
+    const pName = new Map(products.map((p) => [p.id, `${p.productId} · ${p.productName}`]));
+    const mName = new Map(machines.map((m) => [m.machineId, `${m.machineId} · ${m.machineName}`]));
+    const latest = new Map<string, (typeof rows)[number] & { changes: number }>();
+    for (const r of rows) {
+      const key = `${r.kpiId}|${r.machineCode ?? ''}|${r.productId ?? ''}`;
+      latest.set(key, { ...r, changes: (latest.get(key)?.changes ?? 0) + 1 });
+    }
+    return [...latest.values()]
+      .filter((r) => r.target !== null)
+      .map((r) => {
+        const scope: Record<string, string> = {};
+        if (r.machineCode) scope.machine = r.machineCode;
+        if (r.productId) scope.product = r.productId;
+        const label = r.machineCode
+          ? (mName.get(r.machineCode) ?? r.machineCode)
+          : r.productId
+            ? (pName.get(r.productId) ?? 'Deleted product')
+            : 'Whole company';
+        return {
+          id: r.id,
+          kpiId: r.kpiId,
+          kpiVersion: r.kpiVersion,
+          scope,
+          label,
+          target: r.target!,
+          reason: r.reason,
+          setBy: r.setByEmail,
+          setAt: r.createdAt,
+          changes: r.changes,
+        };
+      });
+  }
+
+  /** Targets with the KPI over the last 30 days, measured with the shared calculation. */
+  async targets(caller: Caller) {
+    const [targets, ds] = await Promise.all([this.currentTargets(), this.loadDataset(60)]);
+    const toExcl = addDays(startOfDay(new Date()), 1);
+    const from = addDays(toExcl, -30);
+    return {
+      window: { from: dayKey(from), to: dayKey(addDays(toExcl, -1)) },
+      targets: targets.map((t) => {
+        const m = MEASURE_BY_KPI.get(t.kpiId);
+        const canSee = !!m && m.requires.every((r) => caller.can(r));
+        const r = canSee ? m.measure(ds, t.scope, from, toExcl) : null;
+        const value = r?.value ?? null;
+        const met =
+          value === null || !m ? null : m.direction === 'lower-better' ? value <= t.target : value >= t.target;
+        return {
+          ...t,
+          kpiName: m?.name ?? t.kpiId,
+          unit: m?.unit ?? null,
+          direction: m?.direction ?? null,
+          value,
+          met,
+          hidden: !canSee,
+          records: r?.records ?? null,
+        };
+      }),
+    };
+  }
+
+  async setTarget(dto: TargetDto, caller: Caller) {
+    const m = assertCanMeasure(dto.kpiId, caller);
+    const reason = dto.reason?.trim();
+    if (!reason) throw new BadRequestError('Say why the target is set or changed', { reason: 'Required' });
+    const scope: Record<string, string> = {};
+    if (dto.machineCode) scope.machine = dto.machineCode.trim().toUpperCase();
+    if (dto.productId) scope.product = dto.productId;
+    const bad = unsupportedScope(m, scope);
+    if (bad.length)
+      throw new BadRequestError(`${m.name} cannot be set per ${bad.join(', ')}`, { kpiId: 'Scope not supported' });
+    if (scope.machine && !(await this.prisma.machine.findFirst({ where: { machineId: scope.machine } })))
+      throw new BadRequestError('Unknown machine', { machineCode: 'Not found' });
+    if (scope.product && !(await this.prisma.product.findFirst({ where: { id: scope.product } })))
+      throw new BadRequestError('Unknown product', { productId: 'Not found' });
+    const target = dto.target ?? null;
+    await this.prisma.transaction(async (tx) => {
+      const row = await tx.oiKpiTarget.create({
+        data: {
+          kpiId: m.kpiId,
+          kpiVersion: m.version,
+          machineCode: scope.machine ?? null,
+          productId: scope.product ?? null,
+          target,
+          reason,
+          setById: caller.userId,
+          setByEmail: caller.email,
+        },
+      });
+      await this.audit.record(
+        {
+          action: target === null ? 'oi.kpi_target.cleared' : 'oi.kpi_target.set',
+          entityType: 'oi_kpi_target',
+          entityId: row.id,
+          companyId: companyId(),
+          metadata: { kpiId: m.kpiId, scope, target, reason },
+        },
+        tx,
+      );
+    });
+    return this.targets(caller);
   }
 
   /** Active members of the company, for owner and RACI pickers. */

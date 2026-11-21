@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, KpiTile, LoadingState, Meter, Panel, StatusBadg
 import { PriorityBadge, ProblemStatus } from './shared';
 import { categoryLabel, fmtDeviation, fmtUnit } from './format';
 import type { Problem } from './types';
+import type { TargetRow } from './TargetsPage';
 
 interface Overview {
   problems: {
@@ -35,7 +36,15 @@ interface Overview {
   actions: { open: number; overdue: number; upcoming: Array<{ id: string; title: string; dueDate: string | null; status: string; overdue: boolean; project: { id: string; number: string; title: string } }> };
   benefits: { estimated: number; verified: number; verifiedProjects: number; note: string } | null;
   dataQuality: { failing: number; checks: number; issues: Array<{ id: string; title: string; severity: string; count: number }> } | null;
+  targets: { window: { from: string; to: string }; set: number; met: number; missed: number; rows: TargetRow[] };
 }
+
+const PLANNING = [
+  { key: 'capacity-analysis', title: 'Capacity', note: 'Machine hours needed for open orders vs available; orders at risk' },
+  { key: 'material-requirements', title: 'Material requirements (MRP)', note: 'Open orders through the BOM: shortages and order-by dates' },
+  { key: 'inventory-optimisation', title: 'Inventory optimisation', note: 'ABC/XYZ, safety stock, reorder point, EOQ, excess' },
+  { key: 'cost-leakage', title: 'Cost leakage', note: 'Material above BOM, scrap, price variance, claims' },
+];
 
 /** Operations Intelligence dashboard: what needs attention, what is being improved, and whether it worked. */
 export default function OperationsHome() {
@@ -212,6 +221,29 @@ export default function OperationsHome() {
                   ) : <p className="text-sm text-muted-foreground">All checks pass.</p>}
                 </Panel>
               )}
+              <Panel
+                title="KPI targets"
+                description={data.targets.set ? `${data.targets.met} on target · ${data.targets.missed} off target (last 30 days)` : 'No company targets set yet'}
+                actions={<Button variant="ghost" size="sm" asChild><Link to="/operations/targets">{data.targets.set ? 'All' : 'Set targets'}</Link></Button>}
+              >
+                {data.targets.rows.length ? (
+                  <ul className="space-y-1.5 text-sm">
+                    {data.targets.rows.map((t) => (
+                      <li key={t.id} className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate">{t.kpiName} <span className="text-muted-foreground">· {t.label}</span></span>
+                        <span className={t.met === false ? 'tabular-nums font-medium text-destructive' : 'tabular-nums text-muted-foreground'}>{fmtUnit(t.value, t.unit)} / {fmtUnit(t.target, t.unit)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-muted-foreground">Targets make “off target” visible here and in detection.</p>}
+              </Panel>
+              <Panel title="Planning" description="Reports on the open order book and stock (same calculations as detection)">
+                <ul className="space-y-2 text-sm">
+                  {PLANNING.map((r) => (
+                    <li key={r.key}><Link to={`/reports/${r.key}`} className="font-medium text-primary hover:underline">{r.title}</Link><div className="text-xs text-muted-foreground">{r.note}</div></li>
+                  ))}
+                </ul>
+              </Panel>
               <div className="flex flex-wrap gap-2 text-sm">
                 <Button variant="outline" size="sm" asChild><Link to="/operations/pareto">Pareto</Link></Button>
                 <Button variant="outline" size="sm" asChild><Link to="/operations/frameworks">Framework readiness</Link></Button>

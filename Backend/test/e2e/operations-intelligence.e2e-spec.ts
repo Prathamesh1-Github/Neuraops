@@ -325,6 +325,58 @@ describe('Operations Intelligence (e2e)', () => {
     expect(ok.body.priority.factors.find((f: { key: string }) => f.key === 'financial').weight).toBe(40);
   });
 
+  it('keeps KPI targets as history, gated by configure, and raises a KPI off target', async () => {
+    await t
+      .api(pm)
+      .post(url('/operations/targets'))
+      .send({ kpiId: 'time.downtime_share', machineCode: 'IMM-1', target: 5, reason: 'x' })
+      .expect(403);
+    await t.api().post(url('/operations/targets')).send({ kpiId: 'time.downtime_share', target: 5 }).expect(400);
+    await t
+      .api()
+      .post(url('/operations/targets'))
+      .send({ kpiId: 'time.downtime_share', machineCode: 'IMM-1', target: 8, reason: 'Plan for this year' })
+      .expect(200);
+    const set = await t
+      .api()
+      .post(url('/operations/targets'))
+      .send({ kpiId: 'time.downtime_share', machineCode: 'imm-1', target: 5, reason: 'Tightened after the PM review' })
+      .expect(200);
+    expect(set.body.targets).toHaveLength(1);
+    expect(set.body.targets[0]).toMatchObject({
+      target: 5,
+      changes: 2,
+      label: expect.stringContaining('IMM-1'),
+      met: false,
+    });
+    expect(set.body.targets[0].value).toBeGreaterThan(5);
+    await expect(t.owner.$executeRaw`UPDATE oi_kpi_targets SET target = 1`).rejects.toThrow(/append-only/);
+
+    const scan = await t.api().post(url('/operations/problems/scan')).expect(200);
+    expect(scan.body.created).toBeGreaterThanOrEqual(1);
+    const list = await t.api().get(url('/operations/problems')).expect(200);
+    expect(list.body.items.find((i: { ruleKey: string }) => i.ruleKey === 'kpi-off-target')).toMatchObject({
+      category: 'kpi-target',
+      target: 5,
+      scope: { machine: 'IMM-1' },
+    });
+    const ov = await t.api().get(url('/operations/overview')).expect(200);
+    expect(ov.body.targets).toMatchObject({ set: 1, missed: 1 });
+
+    const cleared = await t
+      .api()
+      .post(url('/operations/targets'))
+      .send({
+        kpiId: 'time.downtime_share',
+        machineCode: 'IMM-1',
+        target: null,
+        reason: 'Replaced by the plant-wide target',
+      })
+      .expect(200);
+    expect(cleared.body.targets).toEqual([]);
+    expect(await t.owner.oiKpiTarget.count()).toBe(3);
+  });
+
   it('applies role permissions and never shows another company’s problems or projects', async () => {
     await createUser(t, {
       companyId: tenant.companyId,
