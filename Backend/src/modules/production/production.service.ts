@@ -7,10 +7,10 @@ import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
 import { mergeDefined } from '../../common/serialization/json';
 import { advisoryLock } from '../../database/locks';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
-import type { Machine, Prisma, Production } from '../../generated/prisma/client';
+import type { Machine, Prisma, Production, ProductionRecordedVia } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { aggregateOee, groupBy } from './oee';
-import type { ProductionDto, ProductionQueryDto } from './production.dto';
+import type { ProductionDto, ProductionQueryDto, UpdateProductionDto } from './production.dto';
 import {
   dateRange,
   productionToDraft,
@@ -23,8 +23,41 @@ import {
   type DefectTypeRef,
   type DowntimeLineData,
   type DowntimeReasonRef,
+  unifiedRunNotDeletable,
 } from './production.rules';
 import { validateChangeovers, type ChangeoverLineData } from './changeovers';
+
+/**
+ * What a unified run's machine entry may change in place (owner decision D8 Q6, approved list for slice 3): operator,
+ * the four time fields and the defect, stop-reason and changeover lines. Quantities, identity and the ideal cycle
+ * time (it sets OEE performance) change only through an authorised correction.
+ */
+const RUN_EDITABLE = [
+  'operatorName',
+  'availableMachineTime',
+  'plannedProductionTime',
+  'totalDowntime',
+  'changeoverTime',
+  'defects',
+  'downtimes',
+  'changeovers',
+] as const;
+type RunEditable = (typeof RUN_EDITABLE)[number];
+
+/** The editable part of a run, in a stable shape for before/after comparison and the audit record. */
+function runEditableSnapshot(row: Parameters<typeof productionToDraft>[0]): Record<RunEditable, unknown> {
+  const d = productionToDraft(row);
+  return {
+    operatorName: d.operatorName ?? null,
+    availableMachineTime: d.availableMachineTime,
+    plannedProductionTime: d.plannedProductionTime,
+    totalDowntime: d.totalDowntime,
+    changeoverTime: d.changeoverTime,
+    defects: d.defects ?? [],
+    downtimes: d.downtimes ?? [],
+    changeovers: d.changeovers ?? [],
+  };
+}
 
 /** Insertion order — the order MongoDB returned unsorted queries in. */
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -238,11 +271,18 @@ export class ProductionService {
     return valid;
   }
 
-  /** Insert one prepared machine entry (overlap check under the machine-day lock, then its lines). */
-  async insertEntry(tx: Tx, { m, data, lines, stops, changes }: PreparedEntry): Promise<Production> {
+  /**
+   * Insert one prepared machine entry (overlap check under the machine-day lock, then its lines). `recordedVia`
+   * is RUN_ENTRY only for the unified run save (D8); it can never change afterwards (database trigger).
+   */
+  async insertEntry(
+    tx: Tx,
+    { m, data, lines, stops, changes }: PreparedEntry,
+    recordedVia: ProductionRecordedVia = 'MACHINE_ENTRY',
+  ): Promise<Production> {
     await this.assertProduct(data.productId, tx);
     await this.assertNoOverlap(tx, m, data); // also sees entries saved earlier in the same batch
-    const row = await tx.production.create({ data });
+    const row = await tx.production.create({ data: { ...data, recordedVia } });
     await this.writeDefects(tx, row.id, lines, false);
     await this.writeDowntimes(tx, row.id, stops, false);
     await this.writeChangeovers(tx, row.id, changes, false);
@@ -266,7 +306,7 @@ export class ProductionService {
     };
   }
 
-  async update(id: string, body: ProductionDto): Promise<JsonObject> {
+  async update(id: string, body: UpdateProductionDto): Promise<JsonObject> {
     const existing = await this.prisma.production.findUnique({
       where: { id },
       include: { defects: true, downtimes: true, changeovers: true, productEntry: { select: { id: true } } },
@@ -293,6 +333,26 @@ export class ProductionService {
           Object.fromEntries(changed.map((k) => [k, 'Linked run: use a correction'])),
         );
     }
+    // D8 Q6: a unified run's times are edited in place only with a reason; the change is audited below.
+    const unified = existing.recordedVia === 'RUN_ENTRY';
+    const reason = unified ? (body.reason ?? '').trim() : '';
+    if (unified) {
+      if (
+        body.idealCycleTime !== undefined &&
+        body.idealCycleTime !== null &&
+        Number(body.idealCycleTime) !== existing.idealCycleTime
+      )
+        throw new BadRequestError(
+          'The ideal cycle time of a production run sets its OEE performance, so it can only be changed by an authorised correction.',
+          { idealCycleTime: 'Production run: use a correction' },
+        );
+      if (!reason)
+        throw new BadRequestError('Give the reason for changing this production run', {
+          reason: 'Required for a production run',
+        });
+      if (reason.length > 500)
+        throw new BadRequestError('Keep the reason under 500 characters', { reason: 'Too long' });
+    }
     if (body.machineId) await this.assertMachine(body.machineId);
     // Saved defect lines are part of the merged record, so lowering scrap below them is refused.
     const draft = mergeDefined(productionToDraft(existing), body);
@@ -313,9 +373,41 @@ export class ProductionService {
       if (body.defects !== undefined) await this.writeDefects(tx, id, lines, true);
       if (body.downtimes !== undefined) await this.writeDowntimes(tx, id, stops, true);
       if (body.changeovers !== undefined) await this.writeChangeovers(tx, id, changes, true);
-      return tx.production.findUniqueOrThrow({ where: { id }, include: WITH_DEFECTS });
+      const saved = await tx.production.findUniqueOrThrow({ where: { id }, include: WITH_DEFECTS });
+      if (unified) {
+        const before = runEditableSnapshot(existing);
+        const after = runEditableSnapshot(saved);
+        const fields = RUN_EDITABLE.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+        if (!fields.length) throw new BadRequestError('Nothing on this production run changed');
+        if (!this.audit) throw new Error('Audit service unavailable: a production run edit must be audited');
+        await this.audit.record(
+          {
+            action: 'production.run_times_edited',
+            entityType: 'Production',
+            entityId: id,
+            companyId: currentCompanyId() ?? null,
+            metadata: {
+              reason,
+              fields,
+              before: Object.fromEntries(fields.map((k) => [k, before[k]])),
+              after: Object.fromEntries(fields.map((k) => [k, after[k]])),
+              availability: { before: existing.availability, after: saved.availability },
+              oee: { before: existing.oee, after: saved.oee },
+              machineId: existing.machineId,
+              productId: existing.productId,
+              productionDate: dayKey(existing.productionDate),
+              shift: Shifts.toApi(existing.shift),
+            },
+          },
+          tx,
+        );
+      }
+      return saved;
     });
-    return { message: 'Production entry updated', productionData: serializeProduction(row) };
+    return {
+      message: unified ? 'Production run times updated' : 'Production entry updated',
+      productionData: serializeProduction(row),
+    };
   }
 
   async remove(id: string): Promise<JsonObject> {
@@ -325,6 +417,8 @@ export class ProductionService {
         include: { productEntry: { select: { id: true } } },
       });
       if (!entry) throw new NotFoundError('Production entry not found');
+      // D8: a unified run is never deleted; it is corrected, which keeps the original (Q1).
+      if (entry.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
       if (entry.productEntry)
         throw new BadRequestError(
           'This machine entry is linked to the product entry that moved stock for the same run. Delete the product entry first (it reverses the stock), then this entry.',

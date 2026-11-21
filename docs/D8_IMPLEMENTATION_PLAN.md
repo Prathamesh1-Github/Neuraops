@@ -1,6 +1,6 @@
 # D8 — Unified production recording and production orders: implementation plan
 
-**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slices 1–2 done (slice 2: `POST /production/runs`, rollout mode, idempotency); slices 3–6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
+**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slices 1–3 done (slice 2: `POST /production/runs`, rollout mode, idempotency; slice 3: run entry screen, unified runs not deletable, audited time edits, stock preview, Super Admin mode screen); slices 4–6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
 
 ## 1. Existing behaviour (inspected in code, 2026-11-21)
 
@@ -78,7 +78,7 @@ Dev DB `neuraops`: 559 machine entries, 559 product entries, all pairing 1:1 on 
 
 1. **Schema + backfill tool** (dry-run report; link exact matches only) and the unlinked-history review/data-quality check.
 2. **Unified run save** (API) with pilot guard; tests: atomicity (stock failure saves nothing), equal quantities in both rows, lock ordering under concurrency, tenant isolation, reports and OEE equal stock units.
-3. **Run entry screen** (pilot only) + rollout setting.
+3. **Run entry screen** (pilot only) + rollout setting. ✅ 2026-11-22 — see §9.
 4. **Corrections** (supersede), permission, reason, audit; every reader filters superseded rows; a reconciliation e2e proves all reports, dashboard, OEE, finance and stock equal the corrected figures after a correction.
 5. **Production orders** (create/release/close/cancel, produced vs ordered, override).
 6. **Pilot in the demo** (one plant unified, the other legacy), verification checks, docs.
@@ -107,3 +107,23 @@ Recorded with who verified and when.
 | Q5 | **Production orders permissions** | New action `production.plan` on the existing production module (create, release, close, cancel orders) — no new module request for existing companies. |
 | Q6 | **Time-only edits** (downtime, operator, changeover minutes) on unified runs | Allowed in place (no stock effect) but now audited with before/after values. |
 | Q7 | **Pilot company for the demo** | Shivneri (Pune) unified, Rajhans (Vapi) legacy. |
+
+## 9. Slice 3 as built (2026-11-22)
+
+Owner decisions for the slice (2026-11-22): **A** over-order warning and `production.override` deferred to slice 5, no placeholder order fields; **B** `productions.recorded_via` (existing rows `machine_entry`, unified runs `run_entry`), immutable in the database, unified runs not deletable through any backend path, history-linked pairs unchanged; **C** Q6 reason + audit only for unified runs, legacy edits unchanged; **D** time-only fields = operator, available/planned/downtime/changeover minutes, defect, stop-reason and changeover lines (ideal cycle time excluded); **E** pending submissions in browser storage per signed-in user, exact body and key kept across reloads, tab closure and uncertain outcomes, cleared for that user only on sign-out; **F** Super Admin mode screen in this slice; **G** scripted Playwright check, no new frontend test framework; **H** sub-forms exported from `ProductionInputForm.tsx`.
+
+| Part | What |
+|---|---|
+| Migration `20261122160000_d8_run_entry` | enum `ProductionRecordedVia`, `productions.recorded_via` NOT NULL default `machine_entry`; trigger `productions_recorded_via_unchanged`; triggers `productions_unified_no_delete` / `product_productions_unified_no_delete` (row DELETE of either record of a `run_entry` run is refused; TRUNCATE unaffected). Additive, no data changed. |
+| Save | `ProductionRunService` inserts machine entries with `RUN_ENTRY`; errors carry `entries.<i>` (and `entries.<i>.<field>`). Lock order unchanged. |
+| Delete | `DELETE /production/:id` and `DELETE /productproduction/:id` → 409 for a unified run (shared `unifiedRunNotDeletable`). |
+| Time edits (Q6) | `PUT /production/:id` on a unified run: `reason` required (≤ 500); quantities/identity/date (slice 1) and ideal cycle time refused; no-op refused; audit `production.run_times_edited` in the same transaction with reason, changed fields, before/after, availability and OEE before/after; actor and timestamp from the audit record. |
+| Preview | `POST /production/runs/preview` (`production.create`, 409 in legacy): read-only, no locks; `production-run.rules.ts` `simulateRuns` mirrors `record()` (actual or BOM estimate, components first, good = total − scrap, shortage against what is left after earlier runs); warnings for an existing machine entry / stock record of the same run, a product twice in the batch, > 1,440 planned minutes a machine-day; unknown BOM material codes are notices (the save skips them). The save recalculates everything itself. |
+| Super Admin | `GET /platform/companies/:id/production-recording-mode` (mode + audited history, no ERP data); company page tab *Production recording* (legacy ⇄ pilot with reason; unified disabled). |
+| Screen | `/production-runs`, menu item only in pilot/unified (`useRecordingMode`); legacy companies see *Not enabled* and keep both daily entries unchanged. Date + shift, one card per machine, several product runs per machine; time, output, defect/stop/changeover lines, optional actual material; live run time, downtime, changeover, A/P/Q/OEE; *Review stock impact* (server preview) must be current before *Save*; save disabled on shortages, refusals or a stale review. |
+| Idempotency in the UI | On Save the key (`crypto.randomUUID`, or `getRandomValues` without HTTPS) and the exact JSON body are written to `localStorage` (`neuraops:pending:<userId>:production-runs`) before sending; the form is locked; network error / timeout / 5xx / 401 / 429 = uncertain → banner with *Retry* that resends the stored body unchanged; 400/403/404/409/422 = definitive refusal → pending cleared, errors shown on the runs, the next save gets a new key. Sign-out clears only that user's pending submissions. |
+| Records page | Unified runs show a lock instead of the delete menu (machine and product tabs). |
+
+**Temporary limitation until slice 4:** a unified run cannot be deleted and its quantities, product, machine, shift, date and ideal cycle time cannot be changed, so a wrong quantity **cannot be fixed at all** until the authorised correction workflow (slice 4, Q1/Q2) exists. Only time-only fields can be edited (with a reason). Pilot companies should be told before they start.
+
+**Tests:** e2e `production-run-entry.e2e-spec.ts` (9: marking, delete refused via API and DB, immutable column, audited time edit + refusals + operator 403, legacy edit and history-linked delete unchanged, preview = what the save does and writes nothing, shortage/overlap warned and refused independently, errors name the run, Super Admin history, tenant isolation and legacy refusal); unit `production-run.rules.spec.ts` (4). Browser walkthrough 44/44 on a throwaway demo DB (see `Memory.md` §13).

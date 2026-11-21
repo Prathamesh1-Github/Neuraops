@@ -252,12 +252,13 @@ Module: `production`.
 | GET | `/production/latest` | Entries from the most recent production day |
 | GET | `/production/machineaverage` | All-time aggregated OEE per machine |
 | POST | `/production/batch` | Save a shift for several machines (one entry per machine, day, shift and product; at most 1,440 planned minutes per machine per day) |
-| GET | `/production` | List production entries |
+| GET | `/production` | List production entries. Each has `recordedVia`: `machine_entry` (machine daily entry) or `run_entry` (D8 production run entry) |
 | POST | `/production` | Save one production entry |
-| PUT | `/production/:id` | Update a production entry |
-| DELETE | `/production/:id` | Delete a production entry |
+| PUT | `/production/:id` | Update a production entry. On a `run_entry` run (D8 Q6) only `operatorName`, `availableMachineTime`, `plannedProductionTime`, `totalDowntime`, `changeoverTime` and the `defects` / `downtimes` / `changeovers` lines change; `reason` is required (≤ 500), quantities, product, machine, shift, date and `idealCycleTime` are refused (400, "use a correction"), an edit that changes nothing is refused, and the change is audited (`production.run_times_edited`: reason, changed fields, before/after, availability and OEE before/after) in the same transaction. Machine daily entries: unchanged, `reason` ignored |
+| DELETE | `/production/:id` | Delete a production entry. A `run_entry` run is refused (409; also refused by a database trigger): it is corrected, never deleted |
 | GET | `/production/recording-mode` | D8: the company's production recording mode (`legacy` / `pilot` / `unified`) and when it changed |
 | POST | `/production/runs` | D8 unified run save (`production.create`; pilot/unified only, 409 in legacy). Body `{ idempotencyKey, entries: [machine entry fields + productId (required) + actualMaterialUsed? + notes?] }` (≤ 100). One transaction writes each run's machine entry and stock record with the same quantities, linked; all or nothing. Same key + same content → stored result (`replayed: true`); same key + other content → 409 |
+| POST | `/production/runs/preview` | D8 slice 3, read-only (`production.create`; 409 in legacy). Body `{ entries }` as for `/production/runs`. Returns `{ runs, materials: [{ code, name, uom, inStock, consumed, after, short }], products: [{ productId, code, name, inStock, added, consumed, after, short }], shortages, problems, notices, warnings, canSave, note }`: the save's stock maths (actual usage or BOM estimate, components made first, good = total − scrap) and the refusals it would give (same run already recorded, more than 1,440 planned minutes a machine-day). Nothing is saved or locked; the save recalculates and checks everything again. Field errors name the run (`entries.<i>`), as on `/production/runs` |
 | GET | `/production/history-links` | D8: linked runs, exact matches not yet linked, and every unmatched machine/product entry with the reason (review only; linking is done by `npm run production:link-history` after a backup). For a linked run, `PUT /production/:id` refuses quantity, product, machine, shift and date changes |
 | GET / POST / PUT / DELETE | `/downtime-reasons[/:id]` | Downtime reasons (D9): the list creates the company's 7 standard reasons if missing. `code`, `name`, `planned`, `description`, `active`. Standard reasons keep code and name and cannot be deleted. Reading needs `production.view`; changes need `production.edit` |
 | GET / POST / PUT / DELETE | `/defect-types[/:id]` | Defect-type master (`code`, `name`, `category`, `description`, `active`). Reading needs `production.view`; changes need `production.edit`. Delete refused while a defect line uses the type |
@@ -276,7 +277,7 @@ Module: `production` (`POST /productproduction/estimated` and `/actual` need `pr
 | POST | `/productproduction/batch` | Save a day of product production |
 | GET | `/productproduction` | List product production entries |
 | POST | `/productproduction` | Save one product production entry |
-| DELETE | `/productproduction/:id` | Delete an entry and reverse its stock movements |
+| DELETE | `/productproduction/:id` | Delete an entry and reverse its stock movements. Refused (409) for the stock record of a `run_entry` run. The list (`GET /productproduction`) adds `productionId` and `recordedVia` for linked entries |
 
 ### Stock intake (GRN)
 
@@ -431,6 +432,7 @@ Paginated lists accept `page`, `pageSize` (≤ 100), `search`, `order` and answe
 | GET | `/platform/companies/:id/employees` | Who works there: names, roles, status |
 | GET | `/platform/companies/:id/invitations` | Invitations of the company |
 | POST | `/platform/companies/:id/invitations` | Invite another Company Admin |
+| GET | `/platform/companies/:id/production-recording-mode` | D8 rollout (Super Admin): `{ companyId, mode, changedAt, changedBy, reason, history: [{ at, by, role, from, to, reason }] }` from the audit log. No ERP data |
 | POST | `/platform/companies/:id/production-recording-mode` | D8 rollout: `{ mode: legacy\|pilot, reason }` (reason required; `unified` refused until the pilot verification exists). Audited; returns only the mode, time, actor and reason |
 | GET | `/platform/companies/:id/modules` | Every module and the company's entitlement |
 | POST | `/platform/companies/:id/modules/:key` | `grant`, `suspend`, `restore`, `revoke` a module (`reason` required to suspend or revoke) |

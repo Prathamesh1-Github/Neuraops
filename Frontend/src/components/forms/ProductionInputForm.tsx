@@ -14,7 +14,7 @@ import { useSubmit } from '@/components/form/useSubmit';
 import { StatusBadge } from '@/components/common/ui';
 import { SHIFTS, type DefectDisposition, type DefectType, type DowntimeReason, type Machine, type Product, type Production } from '@/types';
 
-type Entry = {
+export type Entry = {
   ran: boolean;
   productId: string;
   operatorName: string;
@@ -34,20 +34,21 @@ type Entry = {
   changeovers?: ChangeLine[];
 };
 
-type Activity = { description: string; minutes: number | null; kind: 'internal' | 'external' };
-type ChangeLine = { fromProductId: string; toProductId: string; internalMinutes: number | null; externalMinutes: number | null; activities: Activity[] };
+export type Activity = { description: string; minutes: number | null; kind: 'internal' | 'external' };
+export type ChangeLine = { fromProductId: string; toProductId: string; internalMinutes: number | null; externalMinutes: number | null; activities: Activity[] };
 
-type StopLine = { reasonId: string; minutes: number | null };
+export type StopLine = { reasonId: string; minutes: number | null };
 
-type DefectLine = { defectTypeId: string; disposition: DefectDisposition; quantity: number | null };
+export type DefectLine = { defectTypeId: string; disposition: DefectDisposition; quantity: number | null };
 
 const lineSum = (lines: DefectLine[] | undefined, d: DefectDisposition) =>
   (lines ?? []).filter((l) => l.disposition === d).reduce((s, l) => s + (l.quantity ?? 0), 0);
 
-type Values = { productionDate: string; shift: string; entries: Record<string, Entry> };
+export type Values = { productionDate: string; shift: string; entries: Record<string, Entry> };
 
 /** Same maths as Backend/models/Production.js — shown live so supervisors can sanity-check. */
-function calcOee(e: Partial<Entry>) {
+// eslint-disable-next-line react-refresh/only-export-components -- shared with the production run entry (D8)
+export function calcOee(e: Partial<Entry>) {
   const planned = e.plannedProductionTime ?? 0;
   const run = Math.max(planned - (e.totalDowntime ?? 0) - (e.changeoverTime ?? 0), 0);
   const total = e.totalUnitsProduced ?? 0;
@@ -65,11 +66,14 @@ function calcOee(e: Partial<Entry>) {
   };
 }
 
-const oeeTone = (v: number) => (v >= 85 ? 'text-success' : v >= 65 ? 'text-foreground' : 'text-destructive');
+// eslint-disable-next-line react-refresh/only-export-components -- shared with the production run entry (D8)
+export const oeeTone = (v: number) => (v >= 85 ? 'text-success' : v >= 65 ? 'text-foreground' : 'text-destructive');
 
-const shiftMinutes = (shift: string, m?: Machine) => (shift === 'General' ? Math.min(Math.round((m?.availableMachineTime ?? 8) * 60), 1440) : 720);
+// eslint-disable-next-line react-refresh/only-export-components -- shared with the production run entry (D8)
+export const shiftMinutes = (shift: string, m?: Machine) => (shift === 'General' ? Math.min(Math.round((m?.availableMachineTime ?? 8) * 60), 1440) : 720);
 
-function blankEntry(m: Machine, shift: string, productId: string): Entry {
+// eslint-disable-next-line react-refresh/only-export-components -- shared with the production run entry (D8)
+export function blankEntry(m: Machine, shift: string, productId: string): Entry {
   const available = shiftMinutes(shift, m);
   return {
     ran: m.status === 'Running',
@@ -89,7 +93,9 @@ function blankEntry(m: Machine, shift: string, productId: string): Entry {
   };
 }
 
-const validate = (v: Values): Errors => {
+/** Machine-entry rules, keyed `<entry key>.<field>`; also used per run by the production run entry (D8). */
+// eslint-disable-next-line react-refresh/only-export-components -- shared with the production run entry (D8)
+export const validate = (v: Values): Errors => {
   const e: Errors = {};
   const ran = Object.entries(v.entries).filter(([, x]) => x.ran);
   if (!v.productionDate) e.productionDate = 'Choose the production date';
@@ -454,7 +460,7 @@ export function ProductionInputForm() {
 }
 
 /** Optional changeover detail: what changed and how much of it stopped the machine (SMED). */
-function ChangeLines({ entry, products, errors, prefix, onChange }: {
+export function ChangeLines({ entry, products, errors, prefix, onChange }: {
   entry: Entry;
   products: Product[];
   errors: Record<string, string | undefined>;
@@ -505,7 +511,7 @@ function ChangeLines({ entry, products, errors, prefix, onChange }: {
 }
 
 /** Optional downtime reasons: why the machine stopped. Minutes not given a reason stay unclassified. */
-function StopLines({ entry, reasons, errors, prefix, onChange }: {
+export function StopLines({ entry, reasons, errors, prefix, onChange }: {
   entry: Entry;
   reasons: DowntimeReason[];
   errors: Record<string, string | undefined>;
@@ -548,7 +554,7 @@ function StopLines({ entry, reasons, errors, prefix, onChange }: {
 }
 
 /** Optional defect lines: which defects the scrap and rework units had. The remainder stays "not classified". */
-function DefectLines({ entry, types, errors, prefix, onChange }: {
+export function DefectLines({ entry, types, errors, prefix, onChange }: {
   entry: Entry;
   types: DefectType[];
   errors: Record<string, string | undefined>;
@@ -596,7 +602,7 @@ function DefectLines({ entry, types, errors, prefix, onChange }: {
   );
 }
 
-function Metric({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+export function Metric({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
   return (
     <div>
       <div className="text-[11px] text-muted-foreground">{label}</div>

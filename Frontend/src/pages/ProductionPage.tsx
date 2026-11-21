@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, Factory, Layers } from 'lucide-react';
+import { Activity, Factory, Layers, Lock } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, BarChart, Bar } from 'recharts';
 import { useFetch } from '@/hooks/useFetch';
 import { date, inr, num, numCompact, pct, shortDate } from '@/lib/format';
@@ -41,7 +41,7 @@ export default function ProductionPage() {
     { key: 'p', header: 'P', align: 'right', value: (p) => p.performance, cell: (p) => pct(p.performance, 0), hideOnMobile: true },
     { key: 'q', header: 'Q', align: 'right', value: (p) => p.quality, cell: (p) => pct(p.quality, 1), hideOnMobile: true },
     { key: 'oee', header: 'OEE', align: 'right', value: (p) => p.oee, cell: (p) => <span className={cn('font-semibold', oeeTone(p.oee))}>{pct(p.oee)}</span> },
-    { key: 'act', header: '', cell: (p) => <RowActions name={`${p.machineId} entry on ${date(p.productionDate)}`} deleteUrl={`/production/${p._id}`} onDeleted={() => { machineEntries.reload(); summary.reload(); }} />, className: 'w-10' },
+    { key: 'act', header: '', cell: (p) => (p.recordedVia === 'run_entry' ? <RunLock /> : <RowActions name={`${p.machineId} entry on ${date(p.productionDate)}`} deleteUrl={`/production/${p._id}`} onDeleted={() => { machineEntries.reload(); summary.reload(); }} />), className: 'w-10' },
   ];
 
   const productCols: Column<ProductProduction>[] = [
@@ -58,7 +58,7 @@ export default function ProductionPage() {
     { key: 'cost', header: 'Material cost', align: 'right', value: (p) => p.materialCost, cell: (p) => inr(p.materialCost) },
     {
       key: 'act', header: '',
-      cell: (p) => <RowActions name={`${p.productId?.productName ?? 'production'} on ${date(p.productionDate)}`} deleteUrl={`/productproduction/${p._id}`} onDeleted={() => productEntries.reload()} />,
+      cell: (p) => (p.recordedVia === 'run_entry' ? <RunLock /> : <RowActions name={`${p.productId?.productName ?? 'production'} on ${date(p.productionDate)}`} deleteUrl={`/productproduction/${p._id}`} onDeleted={() => productEntries.reload()} />),
       className: 'w-10',
     },
   ];
@@ -162,5 +162,17 @@ export default function ProductionPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * D8: a run saved with the production run entry is never deleted — it is corrected with an authorised correction,
+ * which keeps the original. Shown only on such runs, so legacy entries look exactly as before (the API refuses too).
+ */
+function RunLock() {
+  return (
+    <span className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground" title="Saved with the production run entry: cannot be deleted. Wrong figures are fixed with an authorised correction (not available yet).">
+      <Lock className="h-3.5 w-3.5" aria-label="Production run: cannot be deleted" />
+    </span>
   );
 }

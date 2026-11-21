@@ -80,6 +80,15 @@ export class ProductionDto {
   changeovers?: ProductionChangeoverDto[] | null;
 }
 
+/** PUT /production/:id. `reason` is required when the entry is a unified run (owner decision D8 Q6). */
+export class UpdateProductionDto extends ProductionDto {
+  @StringField(
+    { trim: true },
+    { description: 'Why the times were changed. Required for unified runs; ignored for machine daily entries.' },
+  )
+  reason?: string | null;
+}
+
 export class ProductionBatchDto {
   @NestedArrayField(() => ProductionDto, { description: 'All machines for a shift — saved together or not at all' })
   entries?: ProductionDto[] | null;

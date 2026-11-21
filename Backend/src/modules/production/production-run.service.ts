@@ -4,8 +4,14 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsObject, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
 import { currentCompanyId } from '../../common/context/request-context';
-import { Shifts } from '../../common/enums';
-import { BadRequestError, ConflictError } from '../../common/errors/app-errors';
+import { Shifts, Uoms } from '../../common/enums';
+import {
+  AppException,
+  BadRequestError,
+  ConflictError,
+  type ApiErrorBody,
+  type FieldErrors,
+} from '../../common/errors/app-errors';
 import { isPrismaError } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
@@ -16,8 +22,19 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { ProductProductionService } from '../product-production/product-production.service';
 import { estimateUsage } from '../product-production/product-production.rules';
+import {
+  makeOrder,
+  simulateRuns,
+  type PreviewIssue,
+  type PreviewMaterial,
+  type PreviewProduct,
+} from './production-run.rules';
 import { ProductionDto } from './production.dto';
-import { ProductionService } from './production.service';
+import { ProductionService, type PreparedEntry } from './production.service';
+
+export { componentLevels } from './production-run.rules';
+
+const MINUTES_PER_DAY = 1440;
 
 /** One run: the machine entry fields plus what the stock record needs (owner decision D8). */
 export class ProductionRunDto extends ProductionDto {
@@ -45,6 +62,15 @@ export class ProductionRunBatchDto {
   entries!: ProductionRunDto[];
 }
 
+export class ProductionRunPreviewDto {
+  @ApiPropertyOptional({ type: [ProductionRunDto], description: 'The runs as they would be submitted' })
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ProductionRunDto)
+  entries!: ProductionRunDto[];
+}
+
 export interface RunCaller {
   userId: string;
   email: string;
@@ -64,32 +90,23 @@ interface RunResult {
 }
 
 /**
- * Depth of each product in the batch's component tree: 0 for products that use no other product of the batch,
- * otherwise 1 + the deepest component in the batch. Making products in ascending depth makes components first.
- * Memoised per product (siblings never hide each other's depth); a cycle counts as depth 0 rather than looping.
+ * The same error, also naming the run it belongs to (`entries.<i>`), so the run entry screen can show it on that
+ * run. Status, message and code are unchanged.
  */
-export function componentLevels(products: Array<{ id: string; components: string[] }>): Map<string, number> {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const memo = new Map<string, number>();
-  const visit = (id: string, path: Set<string>): number => {
-    const known = memo.get(id);
-    if (known !== undefined) return known;
-    const p = byId.get(id);
-    if (!p || path.has(id)) return 0;
-    path.add(id);
-    const inBatch = p.components.filter((c) => byId.has(c) && c !== id);
-    const depth = inBatch.length ? 1 + Math.max(...inBatch.map((c) => visit(c, path))) : 0;
-    path.delete(id);
-    memo.set(id, depth);
-    return depth;
-  };
-  for (const p of products) visit(p.id, new Set());
-  return memo;
+function forRun(err: unknown, i: number): unknown {
+  if (!(err instanceof AppException)) return err;
+  const body = err.getResponse() as ApiErrorBody;
+  const fields: FieldErrors = {};
+  for (const [k, v] of Object.entries(body.fields ?? {}))
+    fields[k.startsWith('entries.') ? k : `entries.${i}.${k}`] = v;
+  fields[`entries.${i}`] ??= body.message;
+  return new AppException(err.getStatus(), body.message, fields, body.code);
 }
 
 /**
  * Unified production run save (D8 slice 2). One transaction per batch writes, for each run, the machine entry
- * (time, OEE) and the stock record (materials, finished goods) with the same quantities, linked 1:1.
+ * (time, OEE) and the stock record (materials, finished goods) with the same quantities, linked 1:1. The machine
+ * entry is marked `recorded_via = run_entry` (slice 3): it can't be deleted, only corrected.
  *
  * Lock order (the same everywhere, so concurrent saves cannot deadlock):
  *   1. idempotency key (advisory) — a retry waits for the first attempt, then gets its result;
@@ -120,6 +137,40 @@ export class ProductionRunService {
     return { mode: c.productionRecordingMode.toLowerCase(), changedAt: c.productionModeChangedAt };
   }
 
+  private async assertEnabled(): Promise<void> {
+    const { mode } = await this.mode();
+    if (mode === 'legacy')
+      throw new ConflictError(
+        'The production run entry is not enabled for this company yet; keep using the machine and product daily entries.',
+        { mode: 'legacy' },
+      );
+  }
+
+  private static checkEntries(list: ProductionRunDto[] | undefined): ProductionRunDto[] {
+    const entries = Array.isArray(list) ? list : [];
+    if (!entries.length) throw new BadRequestError('Enter at least one run', { entries: 'Required' });
+    const missing = entries.findIndex((e) => !e.productId || !e.machineId);
+    if (missing >= 0)
+      throw new BadRequestError('Every run needs a machine and a product', {
+        [`entries.${missing}.${entries[missing].machineId ? 'productId' : 'machineId'}`]: 'Required',
+        [`entries.${missing}`]: 'Every run needs a machine and a product',
+      });
+    return entries;
+  }
+
+  /** Field validation of every run's machine-entry side (the machine daily entry's rules), naming the run. */
+  private async prepareAll(tx: Tx, entries: ProductionRunDto[]): Promise<PreparedEntry[]> {
+    const prepared: PreparedEntry[] = [];
+    for (const [i, e] of entries.entries()) {
+      try {
+        prepared.push(...(await this.machineEntries.prepareEntries(tx, [e])));
+      } catch (err) {
+        throw forRun(err, i);
+      }
+    }
+    return prepared;
+  }
+
   private static hash(entries: ProductionRunDto[]): string {
     return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
   }
@@ -131,19 +182,8 @@ export class ProductionRunService {
 
   /** POST /production/runs */
   async create(dto: ProductionRunBatchDto, caller: RunCaller): Promise<JsonObject> {
-    const { mode } = await this.mode();
-    if (mode === 'legacy')
-      throw new ConflictError(
-        'The production run entry is not enabled for this company yet; keep using the machine and product daily entries.',
-        { mode: 'legacy' },
-      );
-    const entries = Array.isArray(dto.entries) ? dto.entries : [];
-    if (!entries.length) throw new BadRequestError('Enter at least one run', { entries: 'Required' });
-    const missing = entries.findIndex((e) => !e.productId || !e.machineId);
-    if (missing >= 0)
-      throw new BadRequestError('Every run needs a machine and a product', {
-        [`entries.${missing}.${entries[missing].machineId ? 'productId' : 'machineId'}`]: 'Required',
-      });
+    await this.assertEnabled();
+    const entries = ProductionRunService.checkEntries(dto.entries);
     const key = dto.idempotencyKey;
     const requestHash = ProductionRunService.hash(entries);
     try {
@@ -171,7 +211,7 @@ export class ProductionRunService {
     }
 
     // Validate every run's machine-entry side first (field errors before anything else).
-    const prepared = await this.machineEntries.prepareEntries(tx, entries);
+    const prepared = await this.prepareAll(tx, entries);
 
     // Products the batch makes, in an order where components are made before the products that use them.
     const productIds = [...new Set(entries.map((e) => e.productId!))];
@@ -179,12 +219,10 @@ export class ProductionRunService {
       where: { id: { in: productIds } },
       include: { rawMaterials: true, components: true },
     });
-    const levels = componentLevels(
+    const order = makeOrder(
+      entries.map((e) => e.productId!),
       boms.map((b) => ({ id: b.id, components: b.components.map((c) => c.componentProductId) })),
     );
-    const order = entries
-      .map((_e, i) => i)
-      .sort((a, b) => levels.get(entries[a].productId!)! - levels.get(entries[b].productId!)! || a - b);
 
     // 2. Machine-day locks, sorted.
     const dayKeys = [
@@ -202,57 +240,16 @@ export class ProductionRunService {
     await lockProducts(tx, [...lockProductIds].sort());
     await lockRawMaterialsByCode(tx, [...lockCodes].sort());
 
-    const byIndex: RunResult[] = [];
+    // Each run's stock is recalculated and checked here, under the locks — never taken from a preview.
+    const results: RunResult[] = [];
     for (const i of order) {
-      const e = entries[i];
-      const p = prepared[i];
-      const shift = p.data.shift ?? 'GENERAL';
-      const day = startOfDay(p.data.productionDate);
-      // No double posting: refuse when a product entry for the same run already exists (either path).
-      const clash = await tx.productProduction.findFirst({
-        where: {
-          productId: e.productId!,
-          shift,
-          productionDate: { gte: day, lt: addDays(day, 1) },
-          OR: [{ machineId: p.m.machineId }, { machineId: null }],
-        },
-        select: { productionId: true },
-      });
-      if (clash)
-        throw new BadRequestError(
-          `${p.m.machineName}: this run's stock was already recorded ${clash.productionId ? 'as a production run' : 'with the product daily entry'} for ${dayKey(day)} (${Shifts.toApi(shift)} shift).`,
-        );
-      const machineEntry = await this.machineEntries.insertEntry(tx, p);
-      const stockEntry = await this.stock.record(
-        tx,
-        {
-          productId: e.productId,
-          machineId: p.m.machineId,
-          productionDate: machineEntry.productionDate,
-          shift: Shifts.toApi(machineEntry.shift),
-          totalUnitsProduced: machineEntry.totalUnitsProduced,
-          scrapUnits: machineEntry.scrapUnits,
-          reworkUnits: machineEntry.reworkUnits,
-          actualMaterialUsed: e.actualMaterialUsed ?? undefined,
-          notes: e.notes ?? undefined,
-        },
-        { productionId: machineEntry.id },
-      );
-      byIndex[i] = {
-        productionId: machineEntry.id,
-        productEntryId: stockEntry.id,
-        machineId: p.m.machineId,
-        productId: e.productId!,
-        productionDate: dayKey(day),
-        shift: Shifts.toApi(shift),
-        totalUnitsProduced: machineEntry.totalUnitsProduced,
-        scrapUnits: machineEntry.scrapUnits,
-        reworkUnits: machineEntry.reworkUnits,
-        goodUnitsProduced: stockEntry.goodUnitsProduced,
-      };
+      try {
+        results[i] = await this.saveRun(tx, entries[i], prepared[i]);
+      } catch (err) {
+        throw forRun(err, i);
+      }
     }
-    // In the order the runs were submitted.
-    const results = byIndex;
+    // `results` is in the order the runs were submitted.
 
     await tx.productionRunSubmission.create({
       data: {
@@ -274,5 +271,179 @@ export class ProductionRunService {
       tx,
     );
     return { message: `Saved ${results.length} run${results.length === 1 ? '' : 's'}`, replayed: false, runs: results };
+  }
+
+  /** One run: the double-posting guard, the machine entry, then its stock record linked to it. */
+  private async saveRun(tx: Tx, e: ProductionRunDto, p: PreparedEntry): Promise<RunResult> {
+    const shift = p.data.shift ?? 'GENERAL';
+    const day = startOfDay(p.data.productionDate);
+    // No double posting: refuse when a product entry for the same run already exists (either path).
+    const clash = await tx.productProduction.findFirst({
+      where: {
+        productId: e.productId!,
+        shift,
+        productionDate: { gte: day, lt: addDays(day, 1) },
+        OR: [{ machineId: p.m.machineId }, { machineId: null }],
+      },
+      select: { productionId: true },
+    });
+    if (clash)
+      throw new BadRequestError(
+        `${p.m.machineName}: this run's stock was already recorded ${clash.productionId ? 'as a production run' : 'with the product daily entry'} for ${dayKey(day)} (${Shifts.toApi(shift)} shift).`,
+      );
+    const machineEntry = await this.machineEntries.insertEntry(tx, p, 'RUN_ENTRY');
+    const stockEntry = await this.stock.record(
+      tx,
+      {
+        productId: e.productId,
+        machineId: p.m.machineId,
+        productionDate: machineEntry.productionDate,
+        shift: Shifts.toApi(machineEntry.shift),
+        totalUnitsProduced: machineEntry.totalUnitsProduced,
+        scrapUnits: machineEntry.scrapUnits,
+        reworkUnits: machineEntry.reworkUnits,
+        actualMaterialUsed: e.actualMaterialUsed ?? undefined,
+        notes: e.notes ?? undefined,
+      },
+      { productionId: machineEntry.id },
+    );
+    return {
+      productionId: machineEntry.id,
+      productEntryId: stockEntry.id,
+      machineId: p.m.machineId,
+      productId: e.productId!,
+      productionDate: dayKey(day),
+      shift: Shifts.toApi(shift),
+      totalUnitsProduced: machineEntry.totalUnitsProduced,
+      scrapUnits: machineEntry.scrapUnits,
+      reworkUnits: machineEntry.reworkUnits,
+      goodUnitsProduced: stockEntry.goodUnitsProduced,
+    };
+  }
+
+  /**
+   * POST /production/runs/preview — what saving these runs would do to stock, and what would be refused, without
+   * saving anything. Read-only: no locks, no writes. Informational only: the save recalculates and validates
+   * everything again inside its own transaction, and stock can change in between.
+   */
+  async preview(dto: ProductionRunPreviewDto): Promise<JsonObject> {
+    await this.assertEnabled();
+    const entries = ProductionRunService.checkEntries(dto.entries);
+    return this.prisma.transaction(async (tx) => {
+      const prepared = await this.prepareAll(tx, entries);
+      const productIds = [...new Set(entries.map((e) => e.productId!))];
+      const boms = await tx.product.findMany({
+        where: { id: { in: productIds } },
+        include: { rawMaterials: true, components: true },
+      });
+      const componentIds = boms.flatMap((b) => b.components.map((c) => c.componentProductId));
+      const codes = [...new Set(boms.flatMap((b) => b.rawMaterials.map((r) => r.rawMaterialId)))];
+      const [stockRows, raws] = await Promise.all([
+        tx.product.findMany({
+          where: { id: { in: [...new Set([...productIds, ...componentIds])] } },
+          select: { id: true, productId: true, productName: true, currentStock: true },
+        }),
+        tx.rawMaterial.findMany({ where: { rawMaterialCode: { in: codes } } }),
+      ]);
+      const bomById = new Map(boms.map((b) => [b.id, b]));
+      const products = new Map<string, PreviewProduct>(
+        stockRows.map((p) => [
+          p.id,
+          {
+            id: p.id,
+            code: p.productId,
+            name: p.productName,
+            currentStock: p.currentStock,
+            rawMaterials: bomById.get(p.id)?.rawMaterials ?? [],
+            components: bomById.get(p.id)?.components ?? [],
+          },
+        ]),
+      );
+      const materials = new Map<string, PreviewMaterial>(
+        raws.map((r) => [
+          r.rawMaterialCode,
+          {
+            code: r.rawMaterialCode,
+            name: r.rawMaterialName,
+            uom: Uoms.toApi(r.purchaseUOM) ?? '',
+            currentStock: r.currentStockLevel,
+          },
+        ]),
+      );
+      const sim = simulateRuns(
+        entries.map((e) => ({ ...e, productId: e.productId! })),
+        products,
+        materials,
+      );
+      const warnings = await this.clashWarnings(tx, entries, prepared);
+      return {
+        ...sim,
+        warnings,
+        canSave: !sim.shortages.length && !sim.problems.length && !warnings.length,
+        note: 'Estimate from current stock. Nothing is saved; saving checks everything again.',
+      };
+    });
+  }
+
+  /**
+   * What the save would refuse for overlap or double posting, read without locks: a machine entry for the same
+   * machine, day, shift and product (saved or twice in this batch), a product entry already recorded for the run,
+   * or more than 24 hours of planned time on a machine-day.
+   */
+  private async clashWarnings(tx: Tx, entries: ProductionRunDto[], prepared: PreparedEntry[]): Promise<PreviewIssue[]> {
+    const warnings: PreviewIssue[] = [];
+    const seen = new Map<string, number>();
+    const planned = new Map<string, { name: string; day: string; minutes: number; first: number }>();
+    for (const [i, p] of prepared.entries()) {
+      const shift = p.data.shift ?? 'GENERAL';
+      const day = startOfDay(p.data.productionDate);
+      const range = { gte: day, lt: addDays(day, 1) };
+      const label = `${p.m.machineName}, ${dayKey(day)}, ${Shifts.toApi(shift)} shift`;
+      const runKey = `${p.m.machineId}|${dayKey(day)}|${shift}|${entries[i].productId}`;
+      if (seen.has(runKey)) warnings.push({ run: i, message: `${label}: this product is entered twice in this shift` });
+      else seen.set(runKey, i);
+
+      const [machineEntry, stockEntry] = await Promise.all([
+        tx.production.findFirst({
+          where: { machineId: p.m.machineId, shift, productId: entries[i].productId!, productionDate: range },
+          select: { id: true },
+        }),
+        tx.productProduction.findFirst({
+          where: {
+            productId: entries[i].productId!,
+            shift,
+            productionDate: range,
+            OR: [{ machineId: p.m.machineId }, { machineId: null }],
+          },
+          select: { productionId: true },
+        }),
+      ]);
+      if (machineEntry) warnings.push({ run: i, message: `${label}: a machine entry for this product already exists` });
+      else if (stockEntry)
+        warnings.push({
+          run: i,
+          message: `${label}: this run's stock was already recorded ${stockEntry.productionId ? 'as a production run' : 'with the product daily entry'}`,
+        });
+
+      const dayId = `${p.m.machineId}|${dayKey(day)}`;
+      const slot = planned.get(dayId) ?? { name: p.m.machineName, day: dayKey(day), minutes: 0, first: i };
+      slot.minutes += Number(p.data.plannedProductionTime) || 0;
+      planned.set(dayId, slot);
+    }
+    for (const [dayId, slot] of planned) {
+      const [machineId] = dayId.split('|');
+      const day = startOfDay(slot.day);
+      const saved = await tx.production.aggregate({
+        where: { machineId, productionDate: { gte: day, lt: addDays(day, 1) } },
+        _sum: { plannedProductionTime: true },
+      });
+      const total = (saved._sum.plannedProductionTime ?? 0) + slot.minutes;
+      if (total > MINUTES_PER_DAY)
+        warnings.push({
+          run: slot.first,
+          message: `${slot.name} would have ${total} minutes of planned production on ${slot.day}; a day has ${MINUTES_PER_DAY}.`,
+        });
+    }
+    return warnings.sort((a, b) => a.run - b.run);
   }
 }

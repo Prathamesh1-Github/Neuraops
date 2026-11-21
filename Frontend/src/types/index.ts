@@ -177,6 +177,8 @@ export interface Production extends Doc {
   defects?: ProductionDefect[];
   downtimes?: ProductionDowntime[];
   changeovers?: Array<{ fromProductId: string; fromProduct: string; toProductId: string; toProduct: string; totalMinutes: number; internalMinutes: number; externalMinutes: number; activities: Array<{ description: string; minutes: number; kind: 'internal' | 'external' }> }>;
+  /** D8: how the entry was saved; `run_entry` runs are never deleted, only corrected. */
+  recordedVia?: 'machine_entry' | 'run_entry';
 }
 
 export interface DefectType extends Doc {
@@ -219,6 +221,9 @@ export interface ProductionDefect {
 
 export interface ProductProduction extends Doc {
   productId: { _id: string; productName: string; productId: string; productCategory?: string } | null;
+  /** D8: the machine entry this stock record is linked to, and how that run was saved. */
+  productionId?: string;
+  recordedVia?: 'machine_entry' | 'run_entry';
   machineId?: string;
   productionDate: string;
   shift: string;

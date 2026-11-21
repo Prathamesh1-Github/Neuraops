@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, authEvents, refreshAccessToken, setAccessToken, type BlockedDetail } from './api';
 import { clearUserDrafts, setDraftScope } from '@/hooks/useDraftForm';
+import { clearUserPending } from '@/lib/pendingSubmission';
 import { moduleOf, type CompanySession, type ModuleKey, type ModuleView, type Session } from './session';
 
 type Status = 'loading' | 'signed-out' | 'signed-in' | 'blocked';
@@ -108,7 +109,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(null);
     setState((s) => {
       // Shared plant PCs: leave nothing of this user's unsaved work behind.
-      if (s.session) clearUserDrafts(s.session.user.id);
+      if (s.session) {
+        clearUserDrafts(s.session.user.id);
+        clearUserPending(s.session.user.id);
+      }
       return { status: 'signed-out', session: null, blocked: null, notice: null };
     });
     setDraftScope(null);

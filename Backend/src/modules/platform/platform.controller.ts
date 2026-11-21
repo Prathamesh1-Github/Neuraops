@@ -100,6 +100,17 @@ export class PlatformController {
     return this.platform.changeStatus(id, dto.action, dto.reason);
   }
 
+  @Get('companies/:id/production-recording-mode')
+  @ApiOp(
+    'Production recording mode and its change history (D8 rollout)',
+    'Current mode and every audited change (previous mode, new mode, who, when, reason). No company production data.',
+  )
+  @ApiIdParam()
+  @ApiNotFound('Company')
+  productionRecordingMode(@Param('id', ObjectIdPipe) id: string) {
+    return this.platform.productionRecordingMode(id);
+  }
+
   @Post('companies/:id/production-recording-mode')
   @HttpCode(HttpStatus.OK)
   @ApiOp(

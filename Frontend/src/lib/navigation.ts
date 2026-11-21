@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, TimerOff, Repeat, Link2, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, TimerOff, Repeat, Link2, ClipboardPen, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -16,6 +16,14 @@ export interface NavItem {
   createPath?: string;
   /** Permission needed to open it (module must be enabled for the company and the role must hold it). */
   permission?: string;
+  /** Shown only to companies on the production run entry (D8 pilot / unified); legacy companies never see it. */
+  runEntryOnly?: boolean;
+}
+
+/** What else decides visibility besides permissions. */
+export interface NavOptions {
+  /** The company records production with the run entry (pilot or unified mode). */
+  runEntry?: boolean;
 }
 
 export interface NavGroup {
@@ -68,6 +76,7 @@ export const NAV: NavGroup[] = [
   {
     title: 'Production',
     items: [
+      { title: 'Production run entry', path: '/production-runs', permission: 'production.create', runEntryOnly: true, icon: ClipboardPen, description: 'One entry per run: machine time, OEE, materials and finished stock together (pilot)', keywords: 'run shift unified entry oee stock d8' },
       { title: 'Machine daily entry', path: '/production-entry', permission: 'production.create', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
       { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
       { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
@@ -132,11 +141,14 @@ export const CREATE_PAGES: NavItem[] = [
 export const ALL_PAGES: NavItem[] = [...NAV.flatMap((g) => g.items), ...CREATE_PAGES];
 
 /** Navigation the current user may open (hidden items are also refused by the API). */
-export function visibleNav(can: (permission: string) => boolean): NavGroup[] {
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || can(i.permission)) })).filter((g) => g.items.length);
+const shows = (i: NavItem, can: (permission: string) => boolean, opts: NavOptions) =>
+  (!i.permission || can(i.permission)) && (!i.runEntryOnly || !!opts.runEntry);
+
+export function visibleNav(can: (permission: string) => boolean, opts: NavOptions = {}): NavGroup[] {
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => shows(i, can, opts)) })).filter((g) => g.items.length);
 }
 
-export const visiblePages = (can: (permission: string) => boolean) => ALL_PAGES.filter((p) => !p.permission || can(p.permission));
+export const visiblePages = (can: (permission: string) => boolean, opts: NavOptions = {}) => ALL_PAGES.filter((p) => shows(p, can, opts));
 export const visibleCreatePages = (can: (permission: string) => boolean) => CREATE_PAGES.filter((p) => !p.permission || can(p.permission));
 
 /** Find the nav item + group for a pathname (used for breadcrumbs and the active state). */

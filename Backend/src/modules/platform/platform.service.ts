@@ -339,6 +339,42 @@ export class PlatformService {
   }
 
   /**
+   * D8 rollout, Super Admin only: the company's production recording mode and every audited change of it (previous
+   * mode, new mode, who, when, reason). Reads only the company's mode columns and these audit entries — never the
+   * company's production, stock or other ERP records.
+   */
+  async productionRecordingMode(id: string) {
+    const c = await this.prisma.company.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        productionRecordingMode: true,
+        productionModeChangedAt: true,
+        productionModeChangedBy: true,
+        productionModeNote: true,
+      },
+    });
+    if (!c) throw new NotFoundError('Company not found');
+    const changes = await this.prisma.auditLog.findMany({
+      where: { companyId: id, action: 'company.production_recording_mode_changed' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { createdAt: true, actorEmail: true, actorRole: true, metadata: true },
+    });
+    return {
+      companyId: c.id,
+      mode: c.productionRecordingMode.toLowerCase(),
+      changedAt: c.productionModeChangedAt,
+      changedBy: c.productionModeChangedBy,
+      reason: c.productionModeNote,
+      history: changes.map((h) => {
+        const m = (h.metadata ?? {}) as { from?: string; to?: string; reason?: string };
+        return { at: h.createdAt, by: h.actorEmail, role: h.actorRole, from: m.from, to: m.to, reason: m.reason };
+      }),
+    };
+  }
+
+  /**
    * D8 rollout, Super Admin only (owner decision Q3): legacy ⇄ pilot with a reason, audited. Unified needs the
    * documented pilot verification, which arrives with D8 slice 6, so it is refused for now. Only the mode is
    * read or written here — never the company's production records.

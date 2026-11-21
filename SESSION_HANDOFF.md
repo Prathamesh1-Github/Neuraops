@@ -1,170 +1,188 @@
-# Session handoff: Operations Intelligence
+# Session handoff: NeuraOps — D8 unified production recording
 
-Hand this file to a new session first. Written 2026-11-21 after Operations Intelligence phases 1 and 2; updated the same day after phase 3 steps 1–3 (defect capture, SPC, 5 Whys).
+Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 3** (run entry screen). The next task is **D8 slice 4** (corrections), which needs the owner's go-ahead.
 
 ## Start here
 
-1. Read `CLAUDE.md`, then `Memory.md` (living project state; update it after every task, with evidence), then `docs/OPERATIONS_INTELLIGENCE_PLAN.md` (assessment, framework readiness, architecture, phases, owner decisions in §18a).
-2. Branch: **`feature/operations-intelligence`**, pushed to `origin`. It was cut from `pre-development` @ `98fe522`.
-   - `28d83a0` Operations Intelligence phase 1
-   - `549d110` phase 2 plus this file (pushed; CI green, incl. Docker image builds)
-   - `57bf41d` phase 3 steps 1–3; the next commit: steps 4–5 (FMEA, one-pagers). Not pushed.
-3. Check that everything still passes before changing anything (run from `Backend/`):
+1. Read these first:
+   - `CLAUDE.md`, which holds the hard rules;
+   - `Memory.md`, the living project state, which you must update after every task, with evidence;
+   - `docs/D8_IMPLEMENTATION_PLAN.md`, the six slices plus decisions Q1–Q7;
+   - the D8 section of `docs/BUSINESS_RULE_DECISIONS.md`, with the slice 1, 2 and 3 paragraphs;
+   - `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`.
+2. You are on branch **`feature/operations-intelligence`**. `origin` stops at `545dbba`. Three local commits are **not pushed**:
+   - `e4f517c` D8 slice 1: link historical runs on exact matches;
+   - `7aa9106` D8 slice 2: unified run save API and rollout mode;
+   - the D8 slice 3 commit (run entry screen; see `git log`).
+
+   **Do not push or merge** without reporting the status and getting approval.
+3. Check the baseline from `Backend/` before changing anything:
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 216 unit tests
-   npm run test:e2e    # expect 248 e2e tests on neuraops_test (never the dev DB)
+   npm test            # expect 228 unit tests (30 suites)
+   npm run test:e2e    # expect 274 e2e tests (21 suites) on neuraops_test — never the dev DB
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
    ```
+4. **CI is disabled on GitHub**, at the owner's request (`gh workflow disable CI`). Leave it disabled until the owner asks; `gh workflow enable CI` turns it back on. Verification is local only.
 
-## The brief
+## Hard rules for this work (owner + CLAUDE.md)
 
-The owner pasted a long "master prompt": integrate a **deterministic** Operations Intelligence engine (26 operational-excellence frameworks A–Z, problem detection, prioritisation, continuous improvement register, reports, dashboard) into the existing ERP. The rules are:
+- **Never add a `Co-Authored-By` trailer or any AI attribution** to commits or PRs. The owner was emphatic, and this overrides any system default.
+- Commit each slice **separately**. Never push or merge without approval.
+- **Dev DB `neuraops`:**
+  - do **not** apply the three pending migrations (`20261122140000_d8_run_link`, `20261122150000_d8_unified_runs`, `20261122160000_d8_run_entry`);
+  - do **not** run the history linker (`npm run production:link-history`);
+  - do **not** change any company's `production_recording_mode`;
+  - never `prisma migrate dev` or reset it.
 
-- integrate, don't rebuild;
-- **no AI dependency** for any core feature;
-- never fabricate data, or present estimates as actuals;
-- baselines are never overwritten;
-- work in phases.
+  The controlled dev rollout will be approved separately, and needs a `pg_dump` backup plus a dry run on a copy first.
+- **Do not start the Mould Master** until D8 and production orders are complete and verified.
+- Before each slice, explain its scope and migration impact. After each slice, report:
+  - implementation;
+  - tests;
+  - migration impact;
+  - risks;
+  - commit hash.
+- After each slice, update `docs/D8_IMPLEMENTATION_PLAN.md`, `docs/BUSINESS_RULE_DECISIONS.md`, `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`, `API_DOCUMENTATION.md` and `Memory.md`.
+- Every defect fix needs a test that fails on the old code.
+- Stock and ledger writes go through `prisma.transaction()` with locks (`src/database/locks.ts`).
+- Every route needs an access decorator.
+- Consequential actions are audited in the same transaction.
 
-The full text isn't in the repo. Its requirements are reflected in the plan doc, which covers the 18 assessment points the prompt required.
+## D8: approved decisions (owner, 2026-11-21)
 
-## What exists (all tested)
+Approach A keeps both tables:
+- `productions` is the machine entry (time and OEE);
+- `product_productions` is the stock entry;
+- they are linked 1:1 by `product_productions.production_id`.
 
-### Backend: `Backend/src/modules/operations/`
-
-| File | What it does |
+| # | Decision |
 |---|---|
-| `measures.ts` | One function per project-measurable KPI (OEE and its parts, cycle deviation, downtime/changeover share, scrap, FPY, rework, material variance %, OTD). Built on the same primitives as the reports. A unit test asserts that measure = report KPI. |
-| `detection.ts` | 18 rules, each a pure function of (dataset, params, targets, projects). They use σ-based confidence and raise only an anomaly or a deviation, never a root cause. Parameters are per-company in `oi_settings`. `mrp-shortage` supersedes `stockout-risk` for the same material. |
-| `priority.ts` | Weighted, transparent score. Factors without data are left out. Management can override it with a rationale. |
-| `lifecycle.ts` | Project stages and their gates. Approval stages need `operations.approve`. `evaluate()` compares baseline / check / target and never decides. |
-| `frameworks.ts` | The 26 frameworks with readiness and reason, plus selection rules per problem category. |
-| `pareto.ts` | Pareto explorer measures. |
-| `operations.service.ts` | Scan (dedupe, suppression, recurrence), problem workflow, settings, KPI targets, overview. |
-| `projects.service.ts` | The register: append-only measurements, actions, causes (verifying one needs evidence), RACI, decisions, verified benefits. |
+| Q1 | Corrections **replace and preserve**: the original is kept and marked replaced, and a new linked record holds the corrected quantities. The stock reversal and the corrected posting happen in the same transaction. A correction record links both. Nothing is silently overwritten or deleted. |
+| Q2 | `production.correct` goes to Company Admin and Production Manager. One authorised person gives a mandatory reason. The record holds the actor, timestamp, reason, and the original and corrected quantities. Enforced on the backend. |
+| Q3 | The Super Admin moves a company legacy → pilot → unified, and only after the documented verification passes. The Super Admin must **not** gain access to tenant ERP data through this. |
+| Q4 | `production.override` (over-order) goes to Company Admin and Production Manager. Operators cannot override. It needs a mandatory reason, shows the excess, and leaves a full audit trail. |
+| Q5 | `production.plan` is a new action under the existing Production module, with no new module entitlement. |
+| Q6 | Time-only edits (downtime, operator, changeover times) are made in place. Each needs a **reason** and records before/after values, the editor and a timestamp. |
+| Q7 | Shivneri is the pilot. Rajhans stays legacy until the pilot is verified. |
 
-### Backend: intelligence additions
+Mandatory requirements:
+1. Corrections are atomic.
+2. **One shared filter** for replaced records across all 13 production read sites (listed in plan §1), with regression tests covering reports, dashboard, finance, OI, quality evidence and stock.
+3. Original production and stock history are preserved.
+4. Permissions and tenant isolation are enforced on the server.
+5. One lock order, with tests for concurrent saves and concurrent corrections.
+6. Historical links are exact one-to-one matches. Unmatched records are listed, never merged.
+7. No other company joins the new workflow before Shivneri passes the pilot.
+8. The legacy workflow keeps working.
 
-- `intelligence/calc/planning.ts`: capacity on three bases (theoretical / practical / demonstrated) with order feasibility; time-phased multi-level MRP.
-- Four reports in `intelligence/reports/planning.ts`: `capacity-analysis` (B4), `material-requirements` (F8), `inventory-optimisation` (F5), `cost-leakage` (H8). 24 of the catalogue's reports are now implemented.
+### Slices
 
-### Database
+| # | Slice | Status |
+|---|---|---|
+| 1 | Link column + consistency triggers + exact-match history linker + review page *Run links* + data-quality check | ✅ `e4f517c` (dry run on a dev-DB copy: 559/559 linked, checksums identical; **not** on dev DB) |
+| 2 | `POST /production/runs` unified save, idempotency, rollout mode, double-posting guards | ✅ `7aa9106` |
+| 3 | Run-entry screen (pilot only) + Super Admin mode screen | ✅ (commit after `7aa9106`; browser 44/44 on a throwaway demo DB) |
+| 4 | **Corrections (supersede) + shared filter across 13 readers** | ⏭ next — needs the owner's go-ahead |
+| 5 | Production orders (`production.plan`, override) | waiting |
+| 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
 
-Migrations `20261121120000_operations_intelligence` and `20261121180000_oi_kpi_targets`. Every table has forced RLS and composite FKs.
+### What slices 1–2 built (where to look)
 
-| Table | Rule |
-|---|---|
-| `oi_problems` | |
-| `oi_projects` | |
-| `oi_project_measurements` | append-only (DB trigger) |
-| `oi_project_actions` | |
-| `oi_project_causes` | |
-| `oi_project_members` | |
-| `oi_project_events` | append-only |
-| `oi_settings` | |
-| `oi_kpi_targets` | append-only |
+- **Migrations** (additive only, verified on a scratch DB with no drift):
+  - `20261122140000_d8_run_link`: link column; triggers `assert_production_link()` (same company, product, machine and shift, within 24 h, equal total/scrap/rework) and `assert_linked_production_unchanged()` (a linked machine entry's units and identity can't change).
+  - `20261122150000_d8_unified_runs`: enum `ProductionRecordingMode` and company columns `production_recording_mode` (default `legacy`), `production_mode_changed_at`, `production_mode_changed_by` and `production_mode_note`; plus table `production_run_submissions` (RLS, unique `(company_id, idempotency_key)`, `request_hash`, `result` JSON, UPDATE/DELETE revoked).
+- **`Backend/src/modules/production/production-run.service.ts`:**
+  - `create()`: 409 in legacy; every run needs a machine and a product; sha256 hash of `entries`; one transaction; P2002 → replay.
+  - `save()`, in lock order:
+    1. advisory lock on `production-run:<company>:<key>` (a prior submission replays, or gives 409 if its content differs);
+    2. `prepareEntries`;
+    3. sorted machine-day locks;
+    4. `lockProducts` (sorted), then `lockRawMaterialsByCode` (sorted).
+  - It saves components first (`componentLevels`). Per run: the pilot clash guard, `insertEntry`, then `stock.record(..., { productionId })`. Then it writes the submission and audits `production.runs_recorded`.
+  - The response is `{ message, replayed, runs: [{ productionId, productEntryId, machineId, productId, productionDate, shift, totalUnitsProduced, scrapUnits, reworkUnits, goodUnitsProduced }] }`, in submitted order.
+- **DTO:** `ProductionRunBatchDto { idempotencyKey: /^[A-Za-z0-9_-]{8,100}$/, entries ≤ 100 }`. Each entry is a `ProductionDto` plus `actualMaterialUsed?` and `notes?`.
+- **Routes:**
+  - `GET /production/recording-mode` (`production.view`);
+  - `POST /production/runs` (`production.create`);
+  - `POST /platform/companies/:id/production-recording-mode` (`@PlatformOnly`, reason required, `unified` refused until slice 6, allowed transitions legacy↔pilot and unified→pilot, audited `company.production_recording_mode_changed`; the response contains only companyId, mode, changedAt, changedBy and reason).
+- **`production.service.ts`:**
+  - `prepareEntries` / `insertEntry` (reused by `createBatch`);
+  - `update` refuses quantity or identity changes on a linked entry ("Linked run: use a correction");
+  - `remove` refuses a linked machine entry until the product entry is deleted.
+- **`product-production.service.ts`:**
+  - `record(tx, input, { productionId })`;
+  - the legacy path's `assertNoUnifiedRun` guard.
+- **History linking:**
+  - `production/history-link.ts` (matcher);
+  - `production/production-history.service.ts` (`GET /production/history-links`, `applyLinks`);
+  - `prisma/tools/link-production-history.ts`.
+- **Frontend:** `Frontend/src/pages/RunLinksPage.tsx`, route `run-links`.
+- **Tests:**
+  - `test/e2e/production-runs.e2e-spec.ts` (11);
+  - `test/e2e/production-history-link.e2e-spec.ts` (6);
+  - `production/history-link.spec.ts` (6);
+  - `production/production-run.service.spec.ts` (2).
 
-### Access
+### What slice 3 built (2026-11-22; details in `docs/D8_IMPLEMENTATION_PLAN.md` §9)
 
-The module is `operations`, with permissions view / manage / approve / configure. It is **requested**, not core (owner decision OI-1): companies must request it and the Super Admin approves it.
+- Owner decisions A–H for the slice are in the register (D8, "Slice 3 decisions").
+- Migration `20261122160000_d8_run_entry`: `productions.recorded_via` (`machine_entry` | `run_entry`, immutable) + triggers refusing row DELETE of either record of a `run_entry` run.
+- API: unified runs are refused on `DELETE /production/:id` and `DELETE /productproduction/:id` (409); `PUT /production/:id` on a unified run needs `reason`, allows only operator / four time fields / defect, stop and changeover lines (ideal cycle time refused), audits `production.run_times_edited`; `POST /production/runs/preview` (read-only stock impact + refusal warnings; `production-run.rules.ts`); run errors carry `entries.<i>`; lists expose `recordedVia`; `GET /platform/companies/:id/production-recording-mode` (mode + history).
+- Frontend: `pages/ProductionRunEntryPage.tsx` (route `production-runs`, menu only in pilot/unified via `hooks/useRecordingMode.ts`), `lib/pendingSubmission.ts` (per-user pending submission; cleared on sign-out in `lib/auth.tsx`), records page lock, `pages/platform/ProductionModePanel.tsx` (tab *Production recording*). Sub-forms and helpers exported from `ProductionInputForm.tsx` (no behaviour change).
+- Tests: `test/e2e/production-run-entry.e2e-spec.ts` (9), `production/production-run.rules.spec.ts` (4). Browser script lived in the session scratchpad (Playwright + `channel: 'chrome'`); the throwaway DB `neuraops_demo_d8s3` was dropped afterwards.
 
-### Frontend: `Frontend/src/pages/operations/`
+## NEXT TASK — D8 slice 4 (not yet approved; raise the scope note first)
 
-Pages: dashboard, problems, problem detail, register, project detail, Pareto, frameworks, settings, KPI targets. They sit in the nav group **Operations**. The new reports appear automatically in **Reports**.
+Corrections under Q1/Q2: replace-and-preserve (original pair kept and marked replaced, a new linked pair with the corrected quantities, stock reversed and re-posted in the same transaction, a correction record linking both), permission `production.correct` (Company Admin, Production Manager), mandatory reason, actor/timestamp/before/after, and **one shared filter** for replaced records across all 13 production readers (plan §1) with regression tests for reports, dashboard, finance, OI, quality evidence and stock. Concurrent-correction tests in the existing lock order.
 
-### Demo environment
-
-`npm run demo:environment` uses `prisma/demo/operations.ts` plus the `operations:` block in `plant-pune.ts` and `plant-vapi.ts`. It replays:
-
-- weekly detection;
-- triage by each manager;
-- dismissals and priority overrides;
-- KPI targets;
-- closing problems that later scans no longer find;
-- 5 improvement projects at different stages.
-
-### Phase 3 so far (steps 1–3)
-
-- **Defect capture (OI-7, optional):** `defect_types` master (`/defect-types`, read = `production.view`, change = `production.edit`) and `production_defects` lines on the **machine** entry (operators enter machine entries first; the product entry copies scrap from them). Σ scrap lines ≤ scrap units, Σ rework lines ≤ rework units; the remainder is shown as "Not classified", never spread over types. Update without `defects` keeps the lines; `[]` clears. Files: `production/defect-types*.ts`, `production.rules.ts` (`validateDefects`), form `ProductionInputForm.tsx`, page `DefectTypesPage.tsx`.
-- **Quality views** (`operations/quality.ts`, `operations/spc.ts`, page `operations/QualityPage.tsx`, route `/operations/quality`): defect check sheet; scrap p-chart per machine entry with varying limits, optional baseline, Western Electric 1–4, σz and Laney p′ (user's choice, never automatic). On the demo data σz ≈ 13, so a plain p-chart flags most entries; the page says so. Product defect tolerance is a separate specification line. No capability (no measured variables).
-- **Pareto:** `scrap-by-defect`, `rework-by-defect` (by defect or category). **Detection:** scrap-rise evidence lists the recorded defects and says the largest is not necessarily the cause.
-- **5 Whys** (`oi_why_chains`, `WhyChains.tsx` under the project's Causes tab): concluding records the last answer as a *suspected* cause and freezes the chain; verification stays the existing evidence-based cause flow. The fishbone panel already existed.
-- **Demo:** profile `defects:` blocks; Shivneri classifies from day −42 (IMM-01 black-specks episode −21…−15), Rajhans from −35. Uses its own random stream, so the rest of the story is unchanged.
-
-### Phase 3 steps 4–5
-
-- **FMEA** (`operations/fmea.ts`, `fmea.service.ts`, `fmea.controller.ts`, pages `FmeaPage.tsx`, `FmeaDetailPage.tsx`): owner decision **OI-9** — traditional RPN only, labelled as such, never as AIAG & VDA 2019 Action Priority; do not write the AP table from memory. Adding AP later = a new entry in `FMEA_METHODS` (+ allow it in the `fmea.method` setting). Each rating row stores S/O/D, method, method version and result; results are never recalculated. Revised ratings need the action taken; closed items must be reopened before edits.
-- **One-pagers:** `/operations/projects/:id/one-pager` (`OnePagerPage.tsx`), A3 or DMAIC (by methodology, switchable), printable; composed only from the register; empty sections say so.
-
-### Docs updated
-
-`README.md`, `API_DOCUMENTATION.md`, `MANUFACTURING_INTELLIGENCE.md`, `docs/REMEDIATION_LOG.md` (R27), `Memory.md`.
-
-## Owner decisions (2026-11-21, plan §18a)
-
-- **OI-1:** `operations` is a requested module.
-- **OI-3:** `operations.approve` is Company Admin only by default.
-- **OI-4:** verified benefits are entered only by an approver, with evidence.
-- **OI-7:** new operator-screen fields (downtime reasons, defect types, moulds, changeover lines) are approved for later phases. Introduce them as optional fields first.
-- Still open, from the ERP-wide register (`docs/BUSINESS_RULE_DECISIONS.md`):
-  - D1: OEE rework definition
-  - D4: costing basis; this blocks valuing machine hours in cost leakage
-  - D8: machine entry vs product entry
-  - D2, D3, D5
+Points to raise before coding slice 4:
+1. **Urgency:** until slice 4 exists, a wrong quantity on a unified run cannot be fixed at all (no delete, no quantity edit). Pilot companies should not start before it ships.
+2. **Which records "replaced" applies to:** unified runs only, or also history-linked pairs (today those can still be deleted in order through the legacy screens).
+3. **Delete trigger interplay:** slice 3's DB trigger refuses deleting `run_entry` rows; corrections must supersede, never delete. Decide whether a correction's new pair is `run_entry` (recommended) and whether a `correction` value is needed in `ProductionRecordedVia`.
+4. **Consumed output:** reversing a run whose finished goods were already used (sold or consumed as a component) — refuse, or allow the stock to go negative? `record()`/`remove()` refuse today.
+5. **UI:** a correction dialog on the run entry screen's saved runs (permission-gated), showing original vs corrected quantities and the stock effect (reuse the preview maths).
+6. **Reader audit:** list the 13 readers from plan §1 again in code before adding the filter; a reader that forgets it double counts.
 
 ## Local databases (not in git)
 
-- **`neuraops` (dev):** both OI migrations are applied. It has **no** Operations demo data. Backups taken this session are in `Backend/backups/`:
-  - `neuraops-before-operations-intelligence-20261121-124417.dump`
-  - `neuraops-before-oi-kpi-targets-20261121-133106.dump`
-- **`neuraops_demo_oi`:** a fully generated demo with Operations history. All accounts share one password, given to the owner in chat. It is not stored anywhere, so ask the owner. Whether to swap it in for `neuraops` is the owner's call.
-- **`neuraops_demo_p3`:** generated 2026-11-21 with phase 3 data (defects) and all 7 migrations. Company users and the Super Admin have passwords given to the owner in chat only. The click-through added three test 5 Whys chains (and suspected causes) to Shivneri project CI-0003.
-- The dev DB `neuraops` does **not** have `20261121200000_oi_defect_capture` or `20261121210000_oi_why_chains`. Both are additive; take a `pg_dump` first, as before.
-- **`neuraops_test`:** used only by the e2e suite.
+- **`neuraops` (dev):**
+  - 13 migrations applied: everything up to the 5S audits;
+  - D8 slices 1–2 **not applied**: no link column, no mode column;
+  - 559 machine and 559 product entries, which pair 1:1.
 
-## Gotchas learned this session
+  Latest backup: `Backend/backups/neuraops-before-phase3-4-migrations-20261121-230439.dump`.
+- **`neuraops_test`:** e2e only. The suite refuses DB names without "test" and applies migrations itself.
+- **`neuraops_demo_oi`, `neuraops_demo_p3`:** older demo DBs. Their passwords were given to the owner in chat only, so ask.
+- The slice 1 dry-run copy (`neuraops_d8_dryrun`) was dropped after verification.
 
-- **Check before you write a file.** `test/e2e/operations.e2e-spec.ts` (the ERP operations suite) already existed, and a Write overwrote it. It was restored from HEAD; the OI suite is `operations-intelligence.e2e-spec.ts`.
-- `PrismaService` adds `companyId` to every `where`. For compound unique keys (`companyId_key`) pass the real `currentCompanyId()`, never a placeholder.
-- `AuditService.record` needs `companyId` explicitly. Without it the record becomes a platform event.
-- Report query parameters are whitelisted by `ReportQueryDto` (`intelligence.controller.ts`). A new report option must be added there, or it is silently dropped.
-- Demo scripts run under tsx (no decorator metadata). Construct services by hand, as `prisma/demo/*.ts` does; Nest DI does not work there.
-- Demo story steps that fall on Sundays or holidays run the next working morning. Steps run as the project owner, because roles matter: a Production Manager cannot see sales data.
-- Never add a Co-Authored-By or any AI attribution to commits or PRs (CLAUDE.md, and the owner was emphatic). Commit or push only when asked.
+## Gotchas
 
-## Not done or known gaps
+- **Check before you write a file.** A Write once overwrote an existing e2e suite. Use unique names.
+- `PrismaService` adds `companyId` to every `where`. For compound unique keys, pass the real `currentCompanyId()`.
+- `AuditService.record` needs `companyId` explicitly; otherwise the entry becomes a platform event.
+- `ConflictError` / `BadRequestError`: the second argument is `FieldErrors` (`{ field: message }`), not a code string.
+- Nested `validateList` paths must carry the full prefix, for example `changeovers.0.activities.0`.
+- The onboarding e2e expects **9** system roles, because Maintenance was added.
+- Report query params are whitelisted by `ReportQueryDto`; a new option must be added there.
+- Demo scripts run under tsx, with no decorator metadata. Construct services by hand, as `prisma/demo/*.ts` does.
+- Rajhans demo detection counts vary with the time of day the generator runs (59 vs 63); Shivneri is stable (51).
+- `Field` (`components/form/fields.tsx`) links its label only when given `htmlFor`. In browser tests, prefer id selectors (`getByLabel` can match checklist items).
+- Lint flags `no-unnecessary-type-assertion` on tx casts and `!`. CLI tools must not use `console`; use `process.stdout.write`.
 
-- Browser click-through done 2026-11-21 (headless Chrome via `playwright-core` from a scratch folder, not a repo dependency) on `neuraops_demo_p3`: no errors. There are still no automated frontend tests.
-- `Field` (`components/form/fields.tsx`) only links its label to the control when given `htmlFor`; many existing forms omit it (the new phase 3 dialogs pass it).
-- Detection runs on demand only; the API has no scheduler (phase 5).
-- Machine breakdown days have no machine entries in the demo data, so availability during breakdowns is invisible (A13 in Memory.md).
-- The old consumption-based check A11 (`stock-unreconciled` ignoring counts) is unrelated to this work and still open.
+## Other open items (not part of slice 4)
 
-## Next: phase 3 (quality and structured problem solving)
+- TPM framework readiness in `operations/frameworks.ts` is stale ("not-ready"); update it.
+- No automated frontend tests exist. Browser checks are manual scripts.
+- Open ERP decisions: D1 (OEE rework definition), D2, D3, D4 (costing basis), D5 (`docs/BUSINESS_RULE_DECISIONS.md`).
+- A11 (`stock-unreconciled` ignores counted adjustments) is still open.
+- Detection runs on demand only; there is no scheduler.
+- ERP roadmap after D8 and production orders: the Mould Master (D12; leftover tables assessed in `docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`), then GST invoice correctness.
 
-The plan doc §16 has the full phase table. Suggested order:
+## Earlier history (for reference)
 
-Steps 1–3 below are **done** (see "Phase 3 so far"). Continue with step 4.
+Operations Intelligence phases 1–4 are complete and committed:
+- defects, SPC, 5 Whys, FMEA (RPN only, OI-9), A3/DMAIC one-pagers, Poka-Yoke;
+- downtime reasons (D9), changeovers and SMED (D11), maintenance jobs (D10), 5S (D13).
 
-1. ~~**Defect capture (OI-7, optional fields).**~~
-   - Add a `defect_types` master and optional defect lines (code, qty) on the product/machine daily entry.
-   - Use a migration with RLS. Run any change to stock or production history past `docs/BUSINESS_RULE_DECISIONS.md`. Adding optional lines doesn't change history.
-   - Then add `scrap` by defect type to the Pareto explorer and a defect check sheet.
-2. ~~**SPC.**~~ A p-chart of scrap fraction per entry (attribute data that exists now): centre line, varying control limits, Western Electric rules. Keep control limits clearly separate from specification limits. Don't calculate capability.
-3. ~~**RCA records.**~~ 5 Whys chains and fishbone on projects (causes already have fishbone categories), linked to evidence.
-4. ~~**FMEA register.**~~ Done (see "Phase 3 steps 4–5"). Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects. Occurrence evidence can come from defect lines (rate of a defect type for the item's machine/product), shown next to the user's rating, never replacing it. The AIAG & VDA (2019) Action Priority table must be checked against the owner's copy of the handbook before it is relied on.
-5. ~~**A3 and DMAIC one-pagers.**~~ Done. Printable views composed from the project record.
-6. ~~**Poka-Yoke proposals.**~~ Done (`operations/pokayoke*.ts`, pages `PokaYokePage.tsx`, `PokaYokeDetailPage.tsx`; approver-only verification with evidence, OI-10).
-
-## Phase 4 progress (2026-11-21)
-
-Done, each committed separately: downtime reasons (D9, `f13579d`), changeover detail + SMED (D11, `1661549`), maintenance jobs (D10, `ce7a3d3` + `e38dbd0`), 5S audits (D13). `neuraops_test` was reset (approved; see `docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`). Evidence per feature: `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`. **Next:** D8 (approach A approved with six conditions in `docs/BUSINESS_RULE_DECISIONS.md`), then the mould master. **CI:** `ce7a3d3` changed `.github/workflows/ci.yml` so that `branches:` sits directly under `on:`; GitHub rejects the file and no job runs — fix before relying on CI.
-
-## Next: phase 4 (original notes)
-
-Owner decisions D8–D13 are in `docs/BUSINESS_RULE_DECISIONS.md`. **Waiting for approval:** the D8 migration approach (`docs/D8_UNIFIED_PRODUCTION_PROPOSAL.md`, approach A recommended) and resetting `neuraops_test` before the mould master (`docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`). **Can be built now:** downtime reasons (D9: 7 starter reasons per company + own reasons, Σ reason minutes ≤ downtime + changeover, unclassified remainder), changeover lines (D11: from/to product, total, internal, external minutes with activities, consistent totals), maintenance jobs (D10: Maintenance role records, Production Manager approves, operators request; approved completion sets last-maintenance date, next date only with a configured interval, no automatic release to running), 5S audits (D13: standard checklist and scoring, company items allowed).
-
-6. (kept for reference) **Poka-Yoke proposals.** Record proposals, test them and verify their effectiveness.
-
-Every phase is a vertical slice: DB → rules → API → frontend → permissions → audit → unit and e2e tests → demo environment → docs and Memory.md.
+Per-feature evidence is in `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`, and the commit list in `git log`. Architecture and owner decisions OI-1…OI-10 are in `docs/OPERATIONS_INTELLIGENCE_PLAN.md`.

@@ -38,6 +38,7 @@ import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
 import RunLinksPage from '@/pages/RunLinksPage';
+import ProductionRunEntryPage from '@/pages/ProductionRunEntryPage';
 import MaintenancePage from '@/pages/maintenance/MaintenancePage';
 import MaintenanceJobPage from '@/pages/maintenance/MaintenanceJobPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
@@ -179,6 +180,7 @@ export default function App() {
               <Route path="customerinsights" element={P('sales.view', <CustomerInsightsPage />)} />
 
               {/* Production */}
+              <Route path="production-runs" element={P('production.create', <ProductionRunEntryPage />)} />
               <Route path="production-entry" element={P('production.create', <ProductionInputForm />)} />
               <Route path="productproduction-entry" element={P('production.create', <ProductProductionInputForm />)} />
               <Route path="production" element={P('production.view', <ProductionPage />)} />

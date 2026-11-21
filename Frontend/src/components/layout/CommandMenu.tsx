@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { visibleNav, visibleCreatePages } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth';
+import { useRunEntryEnabled } from '@/hooks/useRecordingMode';
 
 export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const navigate = useNavigate();
   const { can } = useAuth();
-  const nav = visibleNav(can);
+  const runEntry = useRunEntryEnabled();
+  const nav = visibleNav(can, { runEntry });
   const creates = visibleCreatePages(can);
 
   useEffect(() => {

@@ -4,9 +4,15 @@ import { ModuleAccess, RequirePermission } from '../../common/auth/access.decora
 import { Session, type AuthSession } from '../../common/auth/session';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
-import { DaysQueryDto, ProductionBatchDto, ProductionDto, ProductionQueryDto } from './production.dto';
+import {
+  DaysQueryDto,
+  ProductionBatchDto,
+  ProductionDto,
+  ProductionQueryDto,
+  UpdateProductionDto,
+} from './production.dto';
 import { ProductionHistoryService } from './production-history.service';
-import { ProductionRunBatchDto, ProductionRunService } from './production-run.service';
+import { ProductionRunBatchDto, ProductionRunPreviewDto, ProductionRunService } from './production-run.service';
 import { ProductionService } from './production.service';
 
 @ApiTags('Machine production (OEE)')
@@ -45,6 +51,19 @@ export class ProductionController {
   @ApiValidationErrors()
   createRuns(@Session() s: AuthSession, @Body() body: ProductionRunBatchDto) {
     return this.runs.create(body, { userId: s.userId, email: s.email });
+  }
+
+  @Post('runs/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('production.create')
+  @ApiOp(
+    'Preview production runs before saving (D8)',
+    'Pilot and unified companies only. Read-only and informational: raw materials and components consumed, finished goods added, stock before and after, shortages, and the overlap or double-posting refusals the save would give. Nothing is saved or locked; saving recalculates and validates everything again.',
+  )
+  @ApiOkResponse({ description: '{ runs, materials, products, shortages, problems, warnings, canSave, note }' })
+  @ApiValidationErrors()
+  previewRuns(@Body() body: ProductionRunPreviewDto) {
+    return this.runs.preview(body);
   }
 
   @Get('history-links')
@@ -102,17 +121,20 @@ export class ProductionController {
   }
 
   @Put(':id')
-  @ApiOp('Update a production entry')
+  @ApiOp(
+    'Update a production entry',
+    'On a production run saved with the run entry (D8) only the operator, times and defect/stop/changeover lines change, a `reason` is required and the change is audited with before/after values; quantities, identity and ideal cycle time need a correction.',
+  )
   @ApiIdParam()
   @ApiOkResponse({ description: '{ message: "Production entry updated", productionData }' })
   @ApiValidationErrors()
   @ApiNotFound('Production entry')
-  update(@Param('id', ObjectIdPipe) id: string, @Body() body: ProductionDto) {
+  update(@Param('id', ObjectIdPipe) id: string, @Body() body: UpdateProductionDto) {
     return this.production.update(id, body);
   }
 
   @Delete(':id')
-  @ApiOp('Delete a production entry')
+  @ApiOp('Delete a production entry', 'Refused (409) for a production run saved with the run entry (D8).')
   @ApiIdParam()
   @ApiOkResponse({ description: '{ message: "Production entry deleted" }' })
   @ApiNotFound('Production entry')

@@ -3,6 +3,7 @@ import { PanelLeftClose, PanelLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { visibleNav, findPage } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth';
+import { useRunEntryEnabled } from '@/hooks/useRecordingMode';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 function Logo({ collapsed }: { collapsed: boolean }) {
@@ -22,12 +23,13 @@ function Logo({ collapsed }: { collapsed: boolean }) {
 export function SidebarNav({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const { can } = useAuth();
+  const runEntry = useRunEntryEnabled();
   const current = findPage(pathname).item;
 
   return (
     <TooltipProvider delayDuration={0}>
       <nav aria-label="Main" className="space-y-5">
-        {visibleNav(can).map((group) => (
+        {visibleNav(can, { runEntry }).map((group) => (
           <div key={group.title}>
             {!collapsed ? (
               <div className="mb-1 px-3 text-xs font-medium text-sidebar-muted">{group.title}</div>

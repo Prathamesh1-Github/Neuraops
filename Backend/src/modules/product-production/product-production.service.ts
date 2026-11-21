@@ -13,7 +13,7 @@ import { lockProducts, lockRawMaterialsByCode } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordMovements, type MovementInput } from '../inventory/stock-ledger';
-import { dateRange, windowDays } from '../production/production.rules';
+import { dateRange, unifiedRunNotDeletable, windowDays } from '../production/production.rules';
 import type { DateRangeQueryDto } from '../production/production.dto';
 import type { ProductProductionDto } from './product-production.dto';
 import {
@@ -249,10 +249,17 @@ export class ProductProductionService {
     const productId = q.productId ? assertObjectId(q.productId, 'productId') : undefined;
     const rows = await this.prisma.productProduction.findMany({
       where: { productId, productionDate: dateRange(q.from, q.to) },
-      include: { ...PRODUCT_PRODUCTION_INCLUDE, product: true },
+      include: { ...PRODUCT_PRODUCTION_INCLUDE, product: true, production: { select: { recordedVia: true } } },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
-    return { productions: rows.map((r) => serializeProductProduction(r, r.product)) };
+    // D8: say which entries belong to a unified run, so screens don't offer to delete them (the API refuses).
+    return {
+      productions: rows.map((r) => ({
+        ...serializeProductProduction(r, r.product),
+        ...(r.productionId ? { productionId: r.productionId } : {}),
+        ...(r.production ? { recordedVia: r.production.recordedVia.toLowerCase() } : {}),
+      })),
+    };
   }
 
   /** POST /productproduction — one entry. */
@@ -384,8 +391,13 @@ export class ProductProductionService {
   /** DELETE /productproduction/:id — reverses the stock movements of that entry. */
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
-      const entry = await tx.productProduction.findUnique({ where: { id }, include: PRODUCT_PRODUCTION_INCLUDE });
+      const entry = await tx.productProduction.findUnique({
+        where: { id },
+        include: { ...PRODUCT_PRODUCTION_INCLUDE, production: { select: { recordedVia: true } } },
+      });
       if (!entry) throw new NotFoundError('Production entry not found');
+      // D8: the stock record of a unified run is never deleted; the run is corrected instead (Q1).
+      if (entry.production?.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
       await lockProducts(tx, [entry.productId, ...entry.components.map((c) => c.componentProductId)].sort());
       const codes = entry.materials.filter((m) => m.actualQuantity !== null).map((m) => m.materialCode);
       await lockRawMaterialsByCode(tx, [...codes].sort());

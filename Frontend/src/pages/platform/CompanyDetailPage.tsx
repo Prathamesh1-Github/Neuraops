@@ -13,6 +13,7 @@ import { AuditColumns, ConfirmDialog, Pill, ServerTable, useMutation } from '@/c
 import { InvitationTable, type Invitation } from '@/pages/settings/EmployeesPage';
 import type { AuditRow } from '@/pages/settings/CompanyAuditPage';
 import { useFetch } from '@/hooks/useFetch';
+import { ProductionModePanel } from './ProductionModePanel';
 import { api } from '@/lib/api';
 import { date, dateTime } from '@/lib/format';
 import { COMPANY_STATUS_TONE, STATUS_LABEL, titleCase, type CompanyStatus, type EntitlementStatus } from '@/lib/session';
@@ -167,6 +168,7 @@ export function CompanyDetailPage() {
           <TabsTrigger value="people">Admins & employees</TabsTrigger>
           <TabsTrigger value="invitations">Invitations</TabsTrigger>
           <TabsTrigger value="history">Module history</TabsTrigger>
+          <TabsTrigger value="production-mode">Production recording</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="mt-4 grid gap-6 lg:grid-cols-2">
@@ -231,6 +233,9 @@ export function CompanyDetailPage() {
               { key: 'note', header: 'Note', cell: (e) => <span className="text-xs text-muted-foreground">{e.note ?? '—'}</span> },
             ]}
           />
+        </TabsContent>
+        <TabsContent value="production-mode" className="mt-4">
+          <ProductionModePanel companyId={c.id} companyName={c.name} />
         </TabsContent>
         <TabsContent value="audit" className="mt-4">
           <ServerTable<AuditRow> endpoint="/platform/audit-logs" params={{ companyId: c.id }} rowKey={(r) => r.id} columns={AuditColumns<AuditRow>(false, dateTime)} searchPlaceholder="Search action or person" />

@@ -6,13 +6,15 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/ui';
 import { visibleNav, visibleCreatePages } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth';
+import { useRunEntryEnabled } from '@/hooks/useRecordingMode';
 
 /** Daily tasks first — the screens people open every shift. */
 const DAILY = ['/production-entry', '/productproduction-entry', '/orderupdate', '/rawmaterialstock-entry', '/ordermanagement'];
 
 export default function LinksPage() {
   const { can } = useAuth();
-  const NAV = visibleNav(can);
+  const runEntry = useRunEntryEnabled();
+  const NAV = visibleNav(can, { runEntry });
   const CREATE_PAGES = visibleCreatePages(can);
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();

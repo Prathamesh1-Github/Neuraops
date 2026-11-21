@@ -1,5 +1,5 @@
 import { DefectDispositions, Shifts } from '../../common/enums';
-import { BadRequestError } from '../../common/errors/app-errors';
+import { BadRequestError, ConflictError } from '../../common/errors/app-errors';
 import { compact, type JsonObject } from '../../common/serialization/json';
 import { addDays, startOfDay } from '../../common/utils/dates';
 import { RecordValidator, validateList } from '../../common/validation/record-validator';
@@ -282,10 +282,24 @@ export function serializeProduction(
   },
   product?: Product | null,
 ): JsonObject {
-  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, downtimes, changeovers, ...rest } = p;
+  const {
+    id,
+    productId,
+    shift,
+    createdAt,
+    updatedAt,
+    product: _joined,
+    defects,
+    downtimes,
+    changeovers,
+    recordedVia,
+    ...rest
+  } = p;
   return compact({
     _id: id,
     ...rest,
+    // D8: 'run_entry' = saved by the unified run entry (never deleted; corrected). Absent on old fixtures.
+    recordedVia: recordedVia ? recordedVia.toLowerCase() : undefined,
     defects: defects ? serializeDefects(defects) : undefined,
     downtimes: downtimes ? serializeDowntimes(downtimes) : undefined,
     changeovers: changeovers ? serializeChangeovers(changeovers) : undefined,
@@ -311,3 +325,11 @@ export function dateRange(from?: string, to?: string, field = 'productionDate'):
 /** `?days=` window, clamped to 1–365 with a default. */
 export const windowDays = (raw: string | undefined, fallback: number): number =>
   Math.min(Math.max(parseInt(raw ?? '', 10) || fallback, 1), 365);
+
+/** Refusal for deleting either record of a unified run (D8). Shared by the machine and product entry deletes. */
+export function unifiedRunNotDeletable(): ConflictError {
+  return new ConflictError(
+    'This production run was saved with the production run entry and cannot be deleted. Wrong figures are fixed with an authorised correction, which keeps the original record; the correction workflow is not available yet.',
+    { id: 'Production run: use a correction' },
+  );
+}
