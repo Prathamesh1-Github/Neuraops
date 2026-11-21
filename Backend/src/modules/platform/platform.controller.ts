@@ -62,7 +62,7 @@ export class PlatformController {
   @Post('companies')
   @ApiOp(
     'Create a company and invite its Company Admin',
-    'The company starts as INVITED with the eight system roles. The invitation is saved, then emailed through Resend; ' +
+    'The company starts as INVITED with the system roles. The invitation is saved, then emailed through Resend; ' +
       'its delivery status is returned. The company becomes ONBOARDING when the admin accepts.',
   )
   @ApiValidationErrors()

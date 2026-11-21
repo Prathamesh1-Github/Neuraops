@@ -86,8 +86,8 @@ describe('Onboarding, module entitlements, roles and invitations (e2e)', () => {
       const stored = await t.owner.invitation.findFirstOrThrow({ where: { email: adminEmail } });
       expect(stored.tokenHash).not.toContain(token);
       expect(stored.tokenHash).toHaveLength(64);
-      // Eight system roles were created.
-      expect(await t.owner.role.count({ where: { companyId, isSystem: true } })).toBe(8);
+      // Nine system roles were created (Maintenance added by owner decision D10).
+      expect(await t.owner.role.count({ where: { companyId, isSystem: true } })).toBe(9);
     });
 
     it('a duplicate pending invitation is refused', async () => {

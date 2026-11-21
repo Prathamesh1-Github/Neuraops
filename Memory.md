@@ -187,6 +187,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 
 ## 13. Testing status (re-run 2026-11-21; demo environment 2026-11-21)
 
+- **2026-11-21, OI-4 maintenance (D10):** unit **216/216**, e2e **242/242** (+8; onboarding role count 8 → 9 by design); new Maintenance role (also created in existing companies by the boot sync); demo jobs; browser walk-through. Migration `20261122120000_maintenance_jobs` not applied to the dev DB.
 - **2026-11-21, OI-4 changeovers (D11):** unit **208/208** (+5), e2e **234/234** (+6); SMED page; demo (Shivneri 12 detailed changeovers); browser check. Migration `20261122110000_changeovers` not applied to the dev DB.
 - **2026-11-21, OI-4 downtime reasons (D9):** unit **203/203** (+8), e2e **222→228** (+6); demo regenerated (identical detection counts); browser check manager + operator. `neuraops_test` recreated (approved, D12) before this: 9 current migrations, suites green. Migration `20261122100000_downtime_reasons` not applied to the dev DB.
 - **2026-11-21, OI-3 step 6 (Poka-Yoke):** unit **195/195** (+5), e2e **222/222** (+5 `pokayoke.e2e-spec.ts`, readiness totals now 9/14/3), frontend clean. Demo regenerated: Shivneri PY-0001 verified by the Company Admin, Rajhans PY-0001 proposed; ledgers 0 mismatches. Browser check of the Poka-Yoke page: no errors. **Finding:** `neuraops_test` still records the discarded `20261115120000_process_intelligence` migration with 11 empty leftover tables (incl. `moulds`) and 26 extra columns; the dev DB is clean (see `docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`).

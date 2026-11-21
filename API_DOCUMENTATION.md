@@ -131,6 +131,20 @@ Module: `operations` (requested by the company and approved by the Super Admin, 
 | POST | `/operations/poka-yoke/:id/verify` | **approve** | Verify a proposal on trial; `evidence` mandatory (owner decision OI-10; the database also refuses a verified row without evidence) |
 | POST | `/operations/projects/:id/whys/:chainId/conclude` | manage | Records the last answer as a **suspected** cause (`category` = 6M) and freezes the chain; audited `oi.whys.concluded` |
 
+### Maintenance
+
+Module: `maintenance` (owner decision D10). Permissions: `view`, `create` (report), `manage` (jobs), `approve` (approve & release).
+
+| Method | Path | Permission | Summary |
+|---|---|---|---|
+| GET | `/maintenance/jobs` · `/maintenance/jobs/:id` | view | Jobs (filters `status`, `machine`); `awaitingRelease` when approved work has not released a stopped machine |
+| GET | `/maintenance/summary` | view | Per machine: dates, interval, overdue, open jobs, measured MTBF/MTTR (breakdown jobs, 365 days) next to the declared values |
+| POST | `/maintenance/jobs` | create (breakdown, request) / manage (preventive, inspection) | `machineId`, `type`, `title`, `description`; numbered `MJ-0001` |
+| PATCH | `/maintenance/jobs/:id` | manage | Title, description, assignee, planned date (not after approval or cancellation) |
+| POST | `/maintenance/jobs/:id/plan` · `start` · `complete` · `cancel` | manage | `plannedDate`; —; `workDone` (required); `note` (required) |
+| POST | `/maintenance/jobs/:id/approve` · `reject` | approve | Approval sets the machine's last-maintenance date (next date only for preventive jobs with `maintenanceIntervalDays`); never the status. Reject needs `note` |
+| POST | `/maintenance/jobs/:id/release` | approve | `inspection` (required); sets the machine to Running; once per job |
+
 ### Machines
 
 Module: `machines`.

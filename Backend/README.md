@@ -97,7 +97,7 @@ Isolation is enforced in four independent layers (details in `../MULTI_TENANCY_P
 3. **Composite foreign keys** — ERP rows reference `(company_id, id)`, so a row can never point at another company's row. Optional references have a same-company trigger.
 4. **Row-level security** — every ERP table has `FORCE ROW LEVEL SECURITY` with the policy `company_id = current_company_id()`.
 
-Every route declares its access: `@Public()`, `@Authenticated()`, `@PlatformOnly()`, `@ModuleAccess('sales')` (permission from the HTTP method) or `@RequirePermission('sales.cancel')`. Routes without one are refused, and a unit test checks that every route has one. The module and permission catalogue, and the eight system roles, are defined in `src/modules/access/catalog.ts`.
+Every route declares its access: `@Public()`, `@Authenticated()`, `@PlatformOnly()`, `@ModuleAccess('sales')` (permission from the HTTP method) or `@RequirePermission('sales.cancel')`. Routes without one are refused, and a unit test checks that every route has one. The module and permission catalogue, and the system roles, are defined in `src/modules/access/catalog.ts`.
 
 Business keys (codes, SKUs, GST numbers, document numbers) are unique per company. Invoice numbering follows each company's prefix, padding and year basis.
 
