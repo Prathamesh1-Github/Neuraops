@@ -121,6 +121,7 @@ export class IntelligenceService {
       suppliers,
       customers,
       defectTypes,
+      downtimeReasons,
       productions,
       productProductions,
       receipts,
@@ -145,9 +146,10 @@ export class IntelligenceService {
       this.prisma.supplier.findMany({ select: { id: true, supplierName: true, creditDays: true } }),
       this.prisma.businessCustomer.findMany({ select: { id: true, customerName: true } }),
       this.prisma.defectType.findMany({ orderBy: { code: 'asc' } }),
+      this.prisma.downtimeReason.findMany({ orderBy: { code: 'asc' } }),
       this.prisma.production.findMany({
         where: { productionDate: { gte: since } },
-        include: { defects: { orderBy: { position: 'asc' } } },
+        include: { defects: { orderBy: { position: 'asc' } }, downtimes: { orderBy: { position: 'asc' } } },
         orderBy: [{ productionDate: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.productProduction.findMany({
@@ -228,6 +230,13 @@ export class IntelligenceService {
       ],
       suppliers: suppliers.map((s) => ({ id: s.id, name: s.supplierName, creditDays: s.creditDays })),
       customers: customers.map((c) => ({ id: c.id, name: c.customerName })),
+      downtimeReasons: downtimeReasons.map((r) => ({
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        planned: r.planned,
+        active: r.active,
+      })),
       defectTypes: defectTypes.map((t) => ({
         id: t.id,
         code: t.code,
@@ -259,6 +268,7 @@ export class IntelligenceService {
           disposition: l.disposition === 'SCRAP' ? ('scrap' as const) : ('rework' as const),
           qty: l.quantity,
         })),
+        stops: e.downtimes.map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
       })),
       productEntries: productProductions.map((e) => ({
         id: e.id,

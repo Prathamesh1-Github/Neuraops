@@ -1,0 +1,28 @@
+# Operations Intelligence — progress
+
+Verified status per capability. A capability is **complete** only when its database logic, UI, permissions, calculations and tests have been verified (owner instruction, 2026-11-21). Design and decisions: [OPERATIONS_INTELLIGENCE_PLAN.md](OPERATIONS_INTELLIGENCE_PLAN.md); business rules: [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md).
+
+**Status key:** ✅ complete (verified) · 🟨 in progress · ⏸ approved, not started · ⬜ not started
+
+## Phases 1–3 (committed)
+
+| Capability | Status | Commit | Verification |
+|---|---|---|---|
+| Core OI: measures, detection, prioritisation, problem and improvement registers, Pareto, frameworks, dashboard | ✅ | `28d83a0` | phase 1 e2e + unit; CI |
+| Planning: capacity, MRP, inventory optimisation, cost leakage, KPI targets | ✅ | `549d110` | phase 2 e2e + unit; CI |
+| Defect capture, check sheet, defect Pareto, scrap p-chart, 5 Whys | ✅ | `57bf41d` | `defect-capture` e2e 10, 5 Whys e2e 1, unit 27; browser click-through |
+| FMEA register (traditional RPN, OI-9), A3/DMAIC one-pagers | ✅ | `2e948f4` | `fmea` e2e 6, unit 7; browser check |
+| Poka-Yoke (approver verifies with evidence, OI-10) | ✅ | `d0e67ec` | `pokayoke` e2e 5, unit 5; browser check |
+
+## Phase 4
+
+| Capability | Decision | Status | Verification |
+|---|---|---|---|
+| Test database reset (abandoned 15 Nov migration) | D12 | ✅ 2026-11-21 | identity confirmed; only `neuraops_test` recreated; 9 current migrations; unit 195/195, e2e 222/222 |
+| Downtime reasons | D9 | ✅ 2026-11-21 | DB (RLS, check) · API (validation, permissions) · UI (reasons page, stop lines on machine entry, Pareto) · unit 8 · e2e 6 · full suites 203/203 + 228/228 · demo · browser check (manager, operator) |
+| Changeover details | D11 | ⬜ | — |
+| Maintenance jobs | D10 | ⬜ | — |
+| 5S audits | D13 | ⬜ | — |
+| Unified production recording + production orders | D8 (approach A approved) | ⏸ | — |
+| Mould master | D12 | ⏸ (unblocked by the test-DB reset) | — |
+| TOC, VSM, TPM metrics, SMED analysis, Kanban, S&OP views | OI-11 | ⬜ (need the records above) | — |

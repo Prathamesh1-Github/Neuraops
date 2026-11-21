@@ -92,6 +92,16 @@ export interface MachineEntry {
   performance: number;
   /** Optional defect lines classifying some of `scrap` (disposition scrap) and `rework` (rework). */
   defects: Array<{ typeId: string; disposition: 'scrap' | 'rework'; qty: number }>;
+  /** Optional downtime reason lines: minutes of `downtime` + `changeover` by reason (owner decision D9). */
+  stops: Array<{ reasonId: string; minutes: number }>;
+}
+
+export interface DowntimeReasonRec {
+  id: string;
+  code: string;
+  name: string;
+  planned: boolean;
+  active: boolean;
 }
 
 export interface DefectTypeRec {
@@ -179,6 +189,7 @@ export interface Dataset {
   suppliers: Array<{ id: string; name: string; creditDays: number }>;
   customers: Array<{ id: string; name: string }>;
   defectTypes: DefectTypeRec[];
+  downtimeReasons: DowntimeReasonRec[];
   /** From the comparison start onward (also later than the period end, for stock rebuilding). */
   machineEntries: MachineEntry[];
   productEntries: ProductEntry[];

@@ -237,9 +237,10 @@ Module: `production`.
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry |
 | DELETE | `/production/:id` | Delete a production entry |
+| GET / POST / PUT / DELETE | `/downtime-reasons[/:id]` | Downtime reasons (D9): the list creates the company's 7 standard reasons if missing. `code`, `name`, `planned`, `description`, `active`. Standard reasons keep code and name and cannot be deleted. Reading needs `production.view`; changes need `production.edit` |
 | GET / POST / PUT / DELETE | `/defect-types[/:id]` | Defect-type master (`code`, `name`, `category`, `description`, `active`). Reading needs `production.view`; changes need `production.edit`. Delete refused while a defect line uses the type |
 
-Entries accept optional `defects: [{ defectTypeId, disposition: "Scrap" | "Rework", quantity }]` (owner decision OI-7). Σ Scrap lines ≤ `scrapUnits` and Σ Rework lines ≤ `reworkUnits`; the rest stays not classified. On update, omit `defects` to keep the saved lines, send `[]` to clear them. Responses include the lines with the type's `code` and `name`.
+Entries accept optional `downtimes: [{ reasonId, minutes, note }]` (D9: Σ minutes ≤ `totalDowntime` + `changeoverTime`, the rest unclassified) and optional `defects: [{ defectTypeId, disposition: "Scrap" | "Rework", quantity }]` (owner decision OI-7). Σ Scrap lines ≤ `scrapUnits` and Σ Rework lines ≤ `reworkUnits`; the rest stays not classified. On update, omit `defects` to keep the saved lines, send `[]` to clear them. Responses include the lines with the type's `code` and `name`.
 
 ### Product production (stock movements)
 

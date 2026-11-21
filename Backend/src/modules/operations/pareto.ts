@@ -74,6 +74,29 @@ const defectLoss = (disposition: 'scrap' | 'rework') => (ds: Dataset, by: string
   return out;
 };
 
+/** Downtime + changeover minutes by reason (owner decision D9); minutes no line covers stay "Not classified". */
+function stopsByReason(ds: Dataset, by: string, from: Date, toExcl: Date): Contribution[] {
+  const reasons = new Map(ds.downtimeReasons.map((r) => [r.id, r]));
+  const out: Contribution[] = [];
+  for (const e of ds.machineEntries.filter((x) => within(x.date, from, toExcl))) {
+    let classified = 0;
+    for (const l of e.stops) {
+      const r = reasons.get(l.reasonId);
+      classified += l.minutes;
+      out.push(
+        by === 'planned'
+          ? r?.planned
+            ? { key: 'planned', label: 'Planned stops', value: l.minutes / 60 }
+            : { key: 'unplanned', label: 'Unplanned stops', value: l.minutes / 60 }
+          : { key: l.reasonId, label: r ? r.name : 'Deleted reason', value: l.minutes / 60 },
+      );
+    }
+    const rest = e.downtime + e.changeover - classified;
+    if (rest > 1e-9) out.push({ key: UNCLASSIFIED, label: 'Not classified', value: rest / 60 });
+  }
+  return out;
+}
+
 const MEASURES: readonly ParetoMeasure[] = [
   {
     key: 'scrap-units',
@@ -142,8 +165,23 @@ const MEASURES: readonly ParetoMeasure[] = [
     financial: false,
     dims: ['machine', 'shift', 'product'],
     method: 'Σ downtime minutes ÷ 60 on machine entries.',
-    limits: ['Downtime reasons are not recorded, so downtime cannot be ranked by cause.'],
+    limits: ['To rank stops by cause, use "Stop time by reason" (machine entries with downtime reason lines).'],
     collect: machineLoss((e) => e.downtime / 60),
+  },
+  {
+    key: 'stops-by-reason',
+    label: 'Stop time by reason',
+    unit: 'h',
+    requires: ['production.view', 'machines.view'],
+    financial: false,
+    dims: ['reason', 'planned'],
+    method:
+      'Σ minutes on the downtime reason lines of machine entries ÷ 60. Downtime + changeover minutes no line covers are ranked as "Not classified".',
+    limits: [
+      'Reason lines are optional (owner decision D9), so the classified part depends on what operators record.',
+      'Planned/unplanned follows each reason’s setting at the time of the analysis.',
+    ],
+    collect: stopsByReason,
   },
   {
     key: 'changeover-hours',

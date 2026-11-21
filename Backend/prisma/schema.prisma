@@ -616,10 +616,11 @@ model Production {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine Machine            @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product Product?           @relation(fields: [productId], references: [id], onDelete: SetNull)
-  defects ProductionDefect[]
+  company   Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine   Machine              @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product   Product?             @relation(fields: [productId], references: [id], onDelete: SetNull)
+  defects   ProductionDefect[]
+  downtimes ProductionDowntime[]
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
@@ -677,6 +678,48 @@ model ProductionDefect {
   @@unique([productionId, defectTypeId, disposition])
   @@index([companyId, defectTypeId])
   @@map("production_defects")
+}
+
+/// Company list of downtime reasons (owner decision D9). Seven standard reasons are created for every company
+/// (standard = true: cannot be renamed or deleted, may be deactivated); companies add their own.
+model DowntimeReason {
+  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  code        String
+  name        String
+  /// Planned stop (e.g. planned maintenance) rather than a loss that should not happen.
+  planned     Boolean  @default(false)
+  standard    Boolean  @default(false)
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lines   ProductionDowntime[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, id])
+  @@map("downtime_reasons")
+}
+
+/// Downtime reason lines of a machine entry: minutes of its downtime and changeover by reason.
+/// Σ minutes <= downtime + changeover minutes; the rest is "unclassified" (owner decision D9).
+model ProductionDowntime {
+  id           String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId    String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  productionId String  @map("production_id") @db.Char(24)
+  reasonId     String  @map("reason_id") @db.Char(24)
+  minutes      Float
+  note         String?
+  position     Int
+
+  production Production     @relation(fields: [companyId, productionId], references: [companyId, id], onDelete: Cascade)
+  reason     DowntimeReason @relation(fields: [companyId, reasonId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([productionId, reasonId])
+  @@index([companyId, reasonId])
+  @@map("production_downtimes")
 }
 
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
@@ -1910,6 +1953,7 @@ model Company {
   businessCustomers  BusinessCustomer[]
   productions        Production[]
   defectTypes        DefectType[]
+  downtimeReasons    DowntimeReason[]
   productProductions ProductProduction[]
   stockIntakes       StockIntake[]
   purchaseLedgers    PurchaseLedger[]

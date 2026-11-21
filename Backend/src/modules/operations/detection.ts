@@ -705,6 +705,43 @@ const scrapAboveTolerance: RuleFn = ({ ds }, rule, p) => {
   return out;
 };
 
+/**
+ * Downtime + changeover by reason on a machine in a window, from the optional reason lines (owner decision D9).
+ * Evidence only: the largest reason is not presented as the cause of a rise.
+ */
+export function stopBreakdown(
+  ds: Dataset,
+  machine: string,
+  from: Date,
+  toExcl: Date,
+): { evidence: string[]; limitation: string } {
+  const entries = ds.machineEntries.filter((e) => e.machine === machine && e.date >= from && e.date < toExcl);
+  const stopped = sum(entries.map((e) => e.downtime + e.changeover));
+  const byReason = new Map<string, number>();
+  for (const e of entries)
+    for (const l of e.stops) byReason.set(l.reasonId, (byReason.get(l.reasonId) ?? 0) + l.minutes);
+  const classified = sum([...byReason.values()]);
+  if (!classified || stopped <= 0)
+    return {
+      evidence: [],
+      limitation:
+        'No downtime reasons are recorded on this machine in the window; MTBF/MTTR on the machine master are declared, not measured.',
+    };
+  const name = new Map(ds.downtimeReasons.map((r) => [r.id, r.name]));
+  const pct = (v: number) => `${n0((v / stopped) * 100, 0)}%`;
+  const parts = [...byReason.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([id, v]) => `${name.get(id) ?? 'deleted reason'} ${n0(v)} min (${pct(v)})`);
+  return {
+    evidence: [
+      `Recorded stop reasons: ${parts.join(', ')}; not classified ${n0(stopped - classified)} min (${pct(stopped - classified)}).`,
+    ],
+    limitation:
+      'Reasons come from the optional reason lines (downtime + changeover minutes); the largest reason is not necessarily the cause of the rise.',
+  };
+}
+
 const machineShareRise =
   (kpiId: 'time.downtime_share' | 'time.changeover_share', label: string): RuleFn =>
   ({ ds }, rule, p) => {
@@ -743,11 +780,12 @@ const machineShareRise =
           evidence: [
             `≈ ${n0(extraHours, 1)} more hours than the baseline share`,
             `${c.recentRecords} recent and ${c.baseRecords} baseline entries`,
+            ...(kpiId === 'time.downtime_share' ? stopBreakdown(ds, mc.code, w.recentFrom, w.toExcl).evidence : []),
           ],
           limitations: [
             ...c.notes,
             kpiId === 'time.downtime_share'
-              ? 'Downtime reasons are not recorded; MTBF/MTTR on the machine master are declared, not measured.'
+              ? stopBreakdown(ds, mc.code, w.recentFrom, w.toExcl).limitation
               : 'Changeovers are one number per entry: no from/to product or internal/external split.',
           ],
           impact: {

@@ -118,7 +118,77 @@ export function validateDefects(
   return lines;
 }
 
-export function productionToDraft(p: Production & { defects?: DefectLineData[] }): ProductionDto {
+export interface DowntimeReasonRef {
+  id: string;
+  code: string;
+  name: string;
+  active: boolean;
+}
+
+export interface DowntimeLineData {
+  reasonId: string;
+  minutes: number;
+  note: string | null;
+  position: number;
+}
+
+export type DowntimeLineRow = DowntimeLineData & { reason: { code: string; name: string; planned: boolean } };
+
+/**
+ * Validate the optional downtime reason lines (owner decision D9): each reason once, minutes > 0, and
+ * Σ minutes ≤ downtime + changeover of the entry. Minutes left over are "unclassified", never invented.
+ */
+export function validateDowntimes(
+  d: ProductionDto,
+  entry: { totalDowntime: number; changeoverTime: number },
+  reasons: ReadonlyMap<string, DowntimeReasonRef>,
+  alreadyOnEntry: ReadonlySet<string> = new Set(),
+): DowntimeLineData[] {
+  const v = new RecordValidator(d);
+  const seen = new Set<string>();
+  const lines = validateList(v, 'downtimes', d.downtimes, (lv, item, i) => {
+    const reasonId = lv.requiredId('reasonId', 'Choose a reason');
+    const minutes = lv.requiredNumber('minutes', 'Minutes are required');
+    if (minutes <= 0 && typeof item.minutes === 'number') lv.invalidate('minutes', 'Must be more than 0');
+    const r = reasonId ? reasons.get(reasonId) : undefined;
+    if (reasonId && !r) lv.invalidate('reasonId', 'Reason does not exist');
+    else if (r && !r.active && !alreadyOnEntry.has(r.id))
+      lv.invalidate('reasonId', `${r.name} is inactive; choose an active reason`);
+    if (reasonId && seen.has(reasonId)) lv.invalidate('reasonId', `${r?.name ?? 'This reason'} is listed twice`);
+    seen.add(reasonId);
+    return { reasonId, minutes, note: lv.optionalString('note'), position: i };
+  });
+  const total = round4(lines.reduce((s, l) => s + l.minutes, 0));
+  const stopped = round4(entry.totalDowntime + entry.changeoverTime);
+  if (total > stopped)
+    v.invalidate(
+      'downtimes',
+      `Reasons add up to ${total} minutes, more than the ${stopped} minutes of downtime and changeover`,
+    );
+  v.finish();
+  return lines;
+}
+
+/** Downtime lines as the API returns them. */
+export function serializeDowntimes(lines: readonly DowntimeLineRow[]): JsonObject[] {
+  return lines
+    .slice()
+    .sort((a, b) => a.position - b.position)
+    .map((l) =>
+      compact({
+        reasonId: l.reasonId,
+        code: l.reason.code,
+        name: l.reason.name,
+        planned: l.reason.planned,
+        minutes: l.minutes,
+        note: l.note,
+      }),
+    );
+}
+
+export function productionToDraft(
+  p: Production & { defects?: DefectLineData[]; downtimes?: DowntimeLineData[] },
+): ProductionDto {
   return {
     machineId: p.machineId,
     productId: p.productId,
@@ -141,6 +211,10 @@ export function productionToDraft(p: Production & { defects?: DefectLineData[] }
         disposition: DefectDispositions.toApi(l.disposition),
         quantity: l.quantity,
       })),
+    downtimes: p.downtimes
+      ?.slice()
+      .sort((a, b) => a.position - b.position)
+      .map((l) => ({ reasonId: l.reasonId, minutes: l.minutes, note: l.note })),
   };
 }
 
@@ -160,14 +234,15 @@ export function serializeDefects(lines: readonly DefectLineRow[]): JsonObject[] 
 
 /** Entry JSON. With `product` given, productId is rendered populated ({ productName, productId }). */
 export function serializeProduction(
-  p: Production & { product?: unknown; defects?: DefectLineRow[] },
+  p: Production & { product?: unknown; defects?: DefectLineRow[]; downtimes?: DowntimeLineRow[] },
   product?: Product | null,
 ): JsonObject {
-  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, ...rest } = p;
+  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, downtimes, ...rest } = p;
   return compact({
     _id: id,
     ...rest,
     defects: defects ? serializeDefects(defects) : undefined,
+    downtimes: downtimes ? serializeDowntimes(downtimes) : undefined,
     productId: product === undefined ? productId : productRef(product, ['productName', 'productId']),
     shift: Shifts.toApi(shift),
     createdAt,

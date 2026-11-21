@@ -405,7 +405,7 @@ export function productionLosses(ds: Dataset, b: ReportBuilder): void {
       nature: 'fact',
       basis: 'actual',
       recommendation: top.category.startsWith('Downtime')
-        ? 'Start recording downtime reasons to find the causes behind this loss.'
+        ? 'Record downtime reasons on the machine entries (optional) and rank them in Operations › Pareto › Stop time by reason.'
         : undefined,
     });
   }

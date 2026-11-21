@@ -200,6 +200,8 @@ export interface Profile {
   operations?: OperationsProfile;
   /** Optional defect lines on machine entries. */
   defects?: DefectProfile;
+  /** Downtime reasons (owner decision D9): from `startDay` operators give reasons on `coverage` of entries. */
+  downtimeReasons?: { startDay: number; coverage: number };
   /** Machine status at the end (today). */
   finalStatus: Record<string, 'RUNNING' | 'IDLE' | 'UNDER_MAINTENANCE' | 'BREAKDOWN'>;
   seed: number;

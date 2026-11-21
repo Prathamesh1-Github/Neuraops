@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, ShieldAlert, TimerOff, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -70,6 +70,7 @@ export const NAV: NavGroup[] = [
       { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
       { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
       { title: 'Defect types', path: '/defect-types', permission: 'production.view', icon: Tags, description: 'Defects operators can record against scrap and rework', keywords: 'short shot flash sink rejection reasons quality' },
+      { title: 'Downtime reasons', path: '/downtime-reasons', permission: 'production.view', icon: TimerOff, description: 'Why machines stop: standard and company reasons', keywords: 'breakdown stop loss tpm reasons' },
     ],
   },
   {

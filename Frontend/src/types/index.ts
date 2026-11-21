@@ -175,6 +175,7 @@ export interface Production extends Doc {
   oee: number;
   /** Optional defect lines classifying some of the scrap / rework (Operations Intelligence phase 3). */
   defects?: ProductionDefect[];
+  downtimes?: ProductionDowntime[];
 }
 
 export interface DefectType extends Doc {
@@ -187,6 +188,25 @@ export interface DefectType extends Doc {
 }
 
 export type DefectDisposition = 'Scrap' | 'Rework';
+
+export interface DowntimeReason extends Doc {
+  code: string;
+  name: string;
+  planned: boolean;
+  standard: boolean;
+  description?: string;
+  active: boolean;
+  usedOnLines?: number;
+}
+
+export interface ProductionDowntime {
+  reasonId: string;
+  code: string;
+  name: string;
+  planned: boolean;
+  minutes: number;
+  note?: string;
+}
 
 export interface ProductionDefect {
   defectTypeId: string;

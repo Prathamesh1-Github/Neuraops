@@ -17,6 +17,13 @@ export class ProductionDefectDto {
   @NumberField({ description: 'Units with this defect' }) quantity?: number | null;
 }
 
+/** Optional reason for some of the entry's downtime and changeover minutes (owner decision D9). */
+export class ProductionDowntimeDto {
+  @IdField({ description: 'Downtime reason (GET /downtime-reasons)' }) reasonId?: string | null;
+  @NumberField({ description: 'Minutes stopped for this reason' }) minutes?: number | null;
+  @StringField() note?: string | null;
+}
+
 /** One machine's entry for a shift. Times in minutes; idealCycleTime in seconds per unit. */
 export class ProductionDto {
   @StringField({ trim: true, upper: true }, { description: 'Machine code', example: 'IMM-01' }) machineId?:
@@ -41,6 +48,12 @@ export class ProductionDto {
       'Optional defect lines. Σ Scrap lines ≤ scrapUnits, Σ Rework lines ≤ reworkUnits; the rest stays "not classified". On update, omit to keep the saved lines, send [] to clear them.',
   })
   defects?: ProductionDefectDto[] | null;
+
+  @NestedArrayField(() => ProductionDowntimeDto, {
+    description:
+      'Optional downtime reason lines. Σ minutes ≤ totalDowntime + changeoverTime; the rest stays unclassified. On update, omit to keep the saved lines, send [] to clear them.',
+  })
+  downtimes?: ProductionDowntimeDto[] | null;
 }
 
 export class ProductionBatchDto {

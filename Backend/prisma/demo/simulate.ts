@@ -36,6 +36,7 @@ import { ProductProductionService } from '../../src/modules/product-production/p
 import { estimateUsage } from '../../src/modules/product-production/product-production.rules';
 import { ProductionService } from '../../src/modules/production/production.service';
 import { DefectTypesService } from '../../src/modules/production/defect-types.service';
+import { ensureStandardDowntimeReasons } from '../../src/modules/production/downtime-reasons.service';
 import type { ProductionDefectDto } from '../../src/modules/production/production.dto';
 import { ProductCostService } from '../../src/modules/products/product-cost.service';
 import { ProductsService } from '../../src/modules/products/products.service';
@@ -242,6 +243,23 @@ export async function simulate(
     return lines.length ? lines : undefined;
   }
 
+  // ───────────── Downtime reasons (optional lines on machine entries, D9) ─────────────
+  const sr = rng(p.seed + 202);
+  const reasonIds = new Map<string, string>();
+  /** Reasons for the parts of a shift's stop time the operator knows; short start-up stops stay unclassified. */
+  function stopLines(d: number, parts: { long: number; slow: number; material: number; changeover: number }) {
+    const dp = p.downtimeReasons;
+    if (!dp || !reasonIds.size || d < dp.startDay || sr.next() >= dp.coverage) return undefined;
+    const minutes = new Map<string, number>();
+    const add = (code: string, m: number) => m > 0 && minutes.set(code, (minutes.get(code) ?? 0) + m);
+    add('MOULD_CHANGE', parts.changeover);
+    if (parts.long) add(sr.pick(['BREAKDOWN', 'POWER', 'QUALITY_HOLD', 'BREAKDOWN']), parts.long);
+    add('BREAKDOWN', parts.slow);
+    add('MATERIAL', parts.material);
+    const lines = [...minutes.entries()].map(([code, m]) => ({ reasonId: reasonIds.get(code)!, minutes: m }));
+    return lines.length ? lines : undefined;
+  }
+
   // ───────────── Production for one shift ─────────────
   async function shift(d: number, kind: 'Day' | 'Night'): Promise<void> {
     if (kind === 'Day' ? !at(d, 20, 15) : !at(d + 1, 7, 45)) return;
@@ -267,8 +285,12 @@ export async function simulate(
 
       const planned = 690;
       // Start-up and minor stops every shift; now and then a longer one (power trip, mould cleaning, dryer alarm).
-      let downtime =
-        r.int(35, 110) + (r.next() < 0.15 ? r.int(60, 220) : 0) + (ev?.kind === 'slowdown' ? (ev.downtime ?? 0) : 0);
+      // Same random calls in the same order as before, kept apart so reasons can be given to each part.
+      const minorStops = r.int(35, 110);
+      const longStop = r.next() < 0.15 ? r.int(60, 220) : 0;
+      const slowdown = ev?.kind === 'slowdown' ? (ev.downtime ?? 0) : 0;
+      let downtime = minorStops + longStop + slowdown;
+      let materialStop = 0;
       const changeover = last && last !== pick.key ? r.int(35, 70) : 0;
       lastProduct.set(code, pick.key);
       const run = planned - downtime - changeover;
@@ -290,7 +312,10 @@ export async function simulate(
         total = Math.min(total, Math.floor(rm.currentStockLevel / (perUnit * 1.03)));
       }
       if (total < 500) continue;
-      if (total < capacity) downtime += run - Math.ceil((total * ideal) / 60 / speed); // line stopped: no material
+      if (total < capacity) {
+        materialStop = run - Math.ceil((total * ideal) / 60 / speed); // line stopped: no material
+        downtime += materialStop;
+      }
       const scrap = Math.round(total * r.between(pick.scrap[0], pick.scrap[1]));
       const rework = Math.round((total - scrap) * r.between(0.002, 0.007));
       const productionDate = day(d, kind === 'Day' ? 8 : 20);
@@ -312,6 +337,7 @@ export async function simulate(
           scrapUnits: scrap,
           reworkUnits: rework,
           defects: defectLines(d, code, pick.key, scrap, rework),
+          downtimes: stopLines(d, { long: longStop, slow: slowdown, material: materialStop, changeover }),
         }),
       );
       const variance = r.between(1.0, 1.02);
@@ -369,6 +395,13 @@ export async function simulate(
     if (!working(d)) continue;
     if (morning) await morning(d);
 
+    // On the go-live day for downtime reasons the standard list is in place (as the app creates it).
+    if (p.downtimeReasons && d >= p.downtimeReasons.startDay && !reasonIds.size && at(d, 9, 4)) {
+      await act('production', async () => {
+        await ensureStandardDowntimeReasons(prisma);
+        for (const r of await prisma.downtimeReason.findMany()) reasonIds.set(r.code, r.id);
+      });
+    }
     // 09:05 on the go-live day for defect capture, the production manager sets up the defect list.
     if (p.defects && d >= p.defects.startDay && !defectIds.size && at(d, 9, 5)) {
       for (const t of p.defects.types) {

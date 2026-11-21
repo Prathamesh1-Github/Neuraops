@@ -31,7 +31,7 @@ const addDaysInput = (day: string, n: number) => {
   return toInputDate(d);
 };
 
-const DIM_LABEL: Record<string, string> = { machine: 'Machine', product: 'Product', shift: 'Shift', material: 'Material', customer: 'Customer', reason: 'Reason', loss: 'Loss type', defect: 'Defect type', category: 'Defect category' };
+const DIM_LABEL: Record<string, string> = { machine: 'Machine', product: 'Product', shift: 'Shift', material: 'Material', customer: 'Customer', reason: 'Reason', loss: 'Loss type', defect: 'Defect type', category: 'Defect category', planned: 'Planned / unplanned' };
 const dimLabel = (d: string) => DIM_LABEL[d] ?? d;
 const PERIODS = { '30': 'Last 30 days', '90': 'Last 90 days', '180': 'Last 180 days', '365': 'Last 12 months' } as const;
 

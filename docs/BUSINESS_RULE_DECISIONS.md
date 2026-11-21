@@ -13,11 +13,11 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21: unified production record + production orders; **migration approach proposed, awaiting approval** ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)) | Building the unified entry and production orders |
-| D9 | Downtime reasons | 🟩 decided 2026-11-21 | — |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21; **approach A approved 2026-11-21** with conditions ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)) | — (not built yet) |
+| D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 | — |
-| D12 | Mould master; leftover empty tables | 🟩 decided 2026-11-21 (mould master in Phase 4; no table dropped without impact assessment + approval) | Dropping any table |
+| D12 | Mould master; leftover empty tables | 🟩 decided 2026-11-21; `neuraops_test` reset approved and done ([assessment](LEFTOVER_TABLES_IMPACT_ASSESSMENT.md)); any other DB needs separate approval | Dropping tables in any other DB |
 | D13 | 5S audits | 🟩 decided 2026-11-21 | — |
 
 ---
@@ -105,13 +105,24 @@ Independent of the basis: machine cost should come from a machine-hour rate × c
 
 **Recommendation:** (b), because it removes double entry for operators and makes OEE and stock agree by construction. **Approval needed**: it changes how the plant records production, and historical pairs would be linked rather than merged.
 
-**Decision (owner, 2026-11-21):** adopt a **unified production record**: one run/shift record linked to machine, product, mould, shift and, where there is one, the production order. The same record drives machine performance (OEE), product output, production KPIs and stock. No duplicate machine and product entries. **Production orders** are the planning and execution layer and are linked to the actual production records. Traceability and historical data are preserved. **Before any existing workflow changes**, the current implementation is inspected and a migration approach proposed: see [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md) (awaiting approval of the approach; no workflow has changed yet).
+**Decision (owner, 2026-11-21):** adopt a **unified production record**: one run/shift record linked to machine, product, mould, shift and, where there is one, the production order. The same record drives machine performance (OEE), product output, production KPIs and stock. No duplicate machine and product entries. **Production orders** are the planning and execution layer and are linked to the actual production records. Traceability and historical data are preserved. **Before any existing workflow changes**, the current implementation is inspected and a migration approach proposed: see [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md) (no workflow has changed yet).
+
+**Approach A approved (owner, 2026-11-21), with these conditions:**
+1. One production entry screen creates both the machine and the product production record in **one transaction**.
+2. Quantities are entered **once** and shared by both records.
+3. History: link **only exact one-to-one matches**; never merge, recalculate or modify historical quantities; list unmatched records for review.
+4. **Quantity corrections** need authorisation, a mandatory reason and a complete audit trail; the original records are preserved and corrections are linked to them; production history is never silently overwritten.
+5. **Roll out company by company**, starting with a pilot; the old workflow stays until the new one is verified for that company.
+6. Producing **more than the production order quantity** needs an authorised override with a mandatory reason and an audit record; a clear over-production warning is shown.
+Existing stock-movement and reporting behaviour is preserved; OEE and stock must use the same production quantities.
 
 ---
 
 ## D9 — Downtime reasons 🟩
 
 **Decision (owner, 2026-11-21):** every company starts with seven standard reasons — Breakdown, Mould change, Material shortage, No operator, Power cut, Quality hold, Planned maintenance — and can add and manage its own. Reason lines on a machine entry are optional. Σ reason minutes ≤ downtime + changeover minutes of the entry; the rest stays **unclassified** (users are never forced to pick a reason). Existing downtime totals and OEE are unchanged.
+
+**Implemented (2026-11-21):** migration `20261122100000_downtime_reasons` (`downtime_reasons`, `production_downtimes`, RLS, composite FKs, minutes > 0). The 7 standard reasons are created per company by the app on first use of the list (inside that company's RLS context; idempotent); standard reasons keep code and name, cannot be deleted, can be deactivated; `planned` defaults: Mould change and Planned maintenance planned, the rest unplanned (editable). Lines on machine entries via `downtimes: [{ reasonId, minutes, note }]`; Σ minutes ≤ downtime + changeover, else 400; omit on update keeps, `[]` clears. Reading needs `production.view`, changing the list `production.edit`. Analysis: Pareto *Stop time by reason* (by reason or planned/unplanned) with *Not classified*; downtime-rise detection lists recorded reasons as evidence. **Verified:** unit 8 (`downtime.spec.ts`), e2e 6 (`downtime-reasons.e2e-spec.ts`), full suites 203/203 unit and 228/228 e2e; demo regenerated with reasons from day −40/−30 and identical detection counts; browser check as Production Manager and Operator (no errors).
 
 ## D10 — Maintenance jobs 🟩
 

@@ -34,6 +34,7 @@ import OnePagerPage from '@/pages/operations/OnePagerPage';
 import PokaYokePage from '@/pages/operations/PokaYokePage';
 import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
+import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -173,6 +174,7 @@ export default function App() {
               <Route path="productproduction-entry" element={P('production.create', <ProductProductionInputForm />)} />
               <Route path="production" element={P('production.view', <ProductionPage />)} />
               <Route path="defect-types" element={P('production.view', <DefectTypesPage />)} />
+              <Route path="downtime-reasons" element={P('production.view', <DowntimeReasonsPage />)} />
 
               {/* Inventory */}
               <Route path="inventory" element={P('inventory.view', <InventoryPage />)} />

@@ -12,7 +12,7 @@ import { FormShell, FormSection } from '@/components/form/FormShell';
 import { Field, FieldGrid, NumberInput, Combobox, PlainSelect, DateField } from '@/components/form/fields';
 import { useSubmit } from '@/components/form/useSubmit';
 import { StatusBadge } from '@/components/common/ui';
-import { SHIFTS, type DefectDisposition, type DefectType, type Machine, type Product, type Production } from '@/types';
+import { SHIFTS, type DefectDisposition, type DefectType, type DowntimeReason, type Machine, type Product, type Production } from '@/types';
 
 type Entry = {
   ran: boolean;
@@ -28,7 +28,11 @@ type Entry = {
   reworkUnits: number | null;
   /** Optional classification of the scrap / rework (absent in drafts saved before it existed). */
   defects?: DefectLine[];
+  /** Optional downtime reasons (owner decision D9). */
+  downtimes?: StopLine[];
 };
+
+type StopLine = { reasonId: string; minutes: number | null };
 
 type DefectLine = { defectTypeId: string; disposition: DefectDisposition; quantity: number | null };
 
@@ -75,6 +79,7 @@ function blankEntry(m: Machine, shift: string, productId: string): Entry {
     scrapUnits: null,
     reworkUnits: 0,
     defects: [],
+    downtimes: [],
   };
 }
 
@@ -111,6 +116,17 @@ const validate = (v: Values): Errors => {
     const reworkLines = lineSum(x.defects, 'Rework');
     if (scrapLines > (x.scrapUnits ?? 0)) e[k('defects')] = `Scrap defects add up to ${scrapLines}, more than the ${x.scrapUnits ?? 0} scrap units`;
     else if (reworkLines > (x.reworkUnits ?? 0)) e[k('defects')] = `Rework defects add up to ${reworkLines}, more than the ${x.reworkUnits ?? 0} reworked units`;
+    // Downtime reasons only explain minutes already recorded as downtime or changeover (same rule as the server).
+    const seenReason = new Set<string>();
+    (x.downtimes ?? []).forEach((l, i) => {
+      if (!l.reasonId) e[k(`downtimes.${i}`)] = 'Choose a reason';
+      else if (!((l.minutes ?? 0) > 0)) e[k(`downtimes.${i}`)] = 'Enter the minutes';
+      else if (seenReason.has(l.reasonId)) e[k(`downtimes.${i}`)] = 'Listed twice';
+      seenReason.add(l.reasonId);
+    });
+    const stopMinutes = (x.downtimes ?? []).reduce((s, l) => s + (l.minutes ?? 0), 0);
+    const stopped = (x.totalDowntime ?? 0) + (x.changeoverTime ?? 0);
+    if (stopMinutes > stopped) e[k('downtimes')] = `Reasons add up to ${stopMinutes} minutes, more than the ${stopped} minutes of downtime and changeover`;
   }
   return e;
 };
@@ -121,6 +137,7 @@ export function ProductionInputForm() {
   const products = useFetch<Product[]>('/product', (r) => r.products);
   const defectTypes = useFetch<DefectType[]>('/defect-types', (r) => r.defectTypes);
   const activeDefects = (defectTypes.data ?? []).filter((t) => t.active);
+  const downtimeReasons = useFetch<DowntimeReason[]>('/downtime-reasons', (r) => r.downtimeReasons);
   const form = useDraftForm<Values>({ key: 'machine-production:daily', initial: { productionDate: today(), shift: 'Day', entries: {} }, validate });
   const v = form.values;
   const existing = useFetch<Production[]>(v.productionDate ? `/production?from=${v.productionDate}&to=${v.productionDate}` : null, (r) => r.productions);
@@ -162,6 +179,9 @@ export function ProductionInputForm() {
     const keys = Object.keys(patch).map((f) => `${id}.${f}`);
     if ('defects' in patch || 'scrapUnits' in patch || 'reworkUnits' in patch) {
       keys.push(`${id}.defects`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.defects.`)));
+    }
+    if ('downtimes' in patch || 'totalDowntime' in patch || 'changeoverTime' in patch) {
+      keys.push(`${id}.downtimes`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.downtimes.`)));
     }
     if (keys.some((k) => form.errors[k])) form.setErrors({ ...form.errors, ...Object.fromEntries(keys.map((k) => [k, undefined])) });
   };
@@ -217,6 +237,7 @@ export function ProductionInputForm() {
             scrapUnits: e.scrapUnits,
             reworkUnits: e.reworkUnits ?? 0,
             defects: (e.defects ?? []).map((l) => ({ defectTypeId: l.defectTypeId, disposition: l.disposition, quantity: l.quantity })),
+            downtimes: (e.downtimes ?? []).map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
           })),
       }).then((r) => r.data as { message: string }),
     success: (r) => ({ title: r.message, description: `Shift OEE ${pct(A * P * Q * 100)} — next, record what each product made.` }),
@@ -335,6 +356,16 @@ export function ProductionInputForm() {
                   </FieldGrid>
                 </div>
 
+                {(downtimeReasons.data ?? []).some((r) => r.active) && ((e.totalDowntime ?? 0) + (e.changeoverTime ?? 0) > 0 || (e.downtimes ?? []).length > 0) && (
+                  <StopLines
+                    entry={e}
+                    reasons={downtimeReasons.data ?? []}
+                    errors={form.errors}
+                    prefix={m.machineId}
+                    onChange={(downtimes) => setEntry(m.machineId, { downtimes })}
+                  />
+                )}
+
                 <div>
                   <div className="mb-2 text-sm font-medium">Output <span className="font-normal text-muted-foreground">— units</span></div>
                   <FieldGrid cols={4}>
@@ -377,6 +408,49 @@ export function ProductionInputForm() {
         );
       })}
     </FormShell>
+  );
+}
+
+/** Optional downtime reasons: why the machine stopped. Minutes not given a reason stay unclassified. */
+function StopLines({ entry, reasons, errors, prefix, onChange }: {
+  entry: Entry;
+  reasons: DowntimeReason[];
+  errors: Record<string, string | undefined>;
+  prefix: string;
+  onChange: (lines: StopLine[]) => void;
+}) {
+  const lines = entry.downtimes ?? [];
+  const set = (i: number, patch: Partial<StopLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const stopped = (entry.totalDowntime ?? 0) + (entry.changeoverTime ?? 0);
+  const given = lines.reduce((s, l) => s + (l.minutes ?? 0), 0);
+  const options = (current: string) =>
+    reasons.filter((r) => r.active || r._id === current).map((r) => ({ value: r._id, label: r.name, hint: r.planned ? 'planned' : undefined }));
+  const err = errors[`${prefix}.downtimes`];
+  return (
+    <div data-field-error={err ? 'true' : undefined}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium">Stops by reason <span className="font-normal text-muted-foreground">— optional: why the {stopped} minutes of downtime and changeover happened</span></div>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, { reasonId: '', minutes: stopped > given ? stopped - given : null }])}>
+          <Plus className="mr-1 h-3.5 w-3.5" />Add reason
+        </Button>
+      </div>
+      {lines.length > 0 && (
+        <div className="space-y-2">
+          {lines.map((l, i) => (
+            <div key={i}>
+              <div className="grid grid-cols-[1fr_140px_auto] items-center gap-2">
+                <Combobox value={l.reasonId} onChange={(v) => set(i, { reasonId: v })} options={options(l.reasonId)} placeholder="Reason" invalid={!!errors[`${prefix}.downtimes.${i}`]} />
+                <NumberInput value={l.minutes} onChange={(v) => set(i, { minutes: v })} suffix="min" integer aria-label="Minutes for this reason" />
+                <Button type="button" variant="ghost" size="icon" aria-label="Remove reason" onClick={() => onChange(lines.filter((_, j) => j !== i))}><X className="h-4 w-4" /></Button>
+              </div>
+              {errors[`${prefix}.downtimes.${i}`] && <div className="mt-0.5 text-[11px] text-destructive">{errors[`${prefix}.downtimes.${i}`]}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">{num(given)} of {num(stopped)} minutes have a reason{stopped > given ? ` · ${num(stopped - given)} unclassified` : ''}</p>
+      {err && <p className="mt-1 text-xs font-medium text-destructive">{err}</p>}
+    </div>
   );
 }
 
