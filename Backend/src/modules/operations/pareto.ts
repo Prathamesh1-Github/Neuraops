@@ -46,6 +46,34 @@ const machineLoss =
   (pick: (e: MachineEntry) => number) => (ds: Dataset, by: string, from: Date, toExcl: Date, n: Names) =>
     ds.machineEntries.filter((e) => within(e.date, from, toExcl)).map((e) => ({ ...keyed(by, e, n), value: pick(e) }));
 
+/** Key of the "Not classified" bar: units an entry counts but no defect line classifies. */
+export const UNCLASSIFIED = '__unclassified';
+
+/**
+ * Scrap or rework units by defect type from the optional defect lines of machine entries. Units a line
+ * does not cover are ranked as "Not classified" rather than spread over the types, so the total always
+ * equals the units the entries record.
+ */
+const defectLoss = (disposition: 'scrap' | 'rework') => (ds: Dataset, by: string, from: Date, toExcl: Date) => {
+  const types = new Map(ds.defectTypes.map((t) => [t.id, t]));
+  const out: Contribution[] = [];
+  for (const e of ds.machineEntries.filter((x) => within(x.date, from, toExcl))) {
+    let classified = 0;
+    for (const l of e.defects.filter((x) => x.disposition === disposition)) {
+      const t = types.get(l.typeId);
+      classified += l.qty;
+      out.push(
+        by === 'category'
+          ? { key: t?.category ?? '—', label: t?.category ?? 'No category', value: l.qty }
+          : { key: l.typeId, label: t ? `${t.code} · ${t.name}` : 'Deleted defect type', value: l.qty },
+      );
+    }
+    const rest = (disposition === 'scrap' ? e.scrap : e.rework) - classified;
+    if (rest > 1e-9) out.push({ key: UNCLASSIFIED, label: 'Not classified', value: rest });
+  }
+  return out;
+};
+
 const MEASURES: readonly ParetoMeasure[] = [
   {
     key: 'scrap-units',
@@ -55,7 +83,7 @@ const MEASURES: readonly ParetoMeasure[] = [
     financial: false,
     dims: ['product', 'machine', 'shift'],
     method: 'Σ scrap units on product entries (machine entries when the period has no product entries).',
-    limits: ['Defect types are not recorded, so scrap cannot be ranked by defect.'],
+    limits: ['To rank scrap by defect, use "Scrap by defect type" (machine entries with defect lines).'],
     collect(ds, by, from, toExcl, n) {
       const pe = ds.productEntries.filter((e) => within(e.date, from, toExcl));
       const rows = pe.length
@@ -63,6 +91,33 @@ const MEASURES: readonly ParetoMeasure[] = [
         : ds.machineEntries.filter((e) => within(e.date, from, toExcl));
       return rows.map((e) => ({ ...keyed(by, e, n), value: e.scrap }));
     },
+  },
+  {
+    key: 'scrap-by-defect',
+    label: 'Scrap by defect type',
+    unit: 'units',
+    requires: ['production.view'],
+    financial: false,
+    dims: ['defect', 'category'],
+    method:
+      'Σ scrap units on the defect lines of machine entries. Scrap units no line classifies are ranked as "Not classified".',
+    limits: [
+      'Defect lines are optional, so the classified part depends on what operators record.',
+      'Machine entries, not product entries, are the source (defects are recorded where the machine runs).',
+    ],
+    collect: defectLoss('scrap'),
+  },
+  {
+    key: 'rework-by-defect',
+    label: 'Rework by defect type',
+    unit: 'units',
+    requires: ['production.view'],
+    financial: false,
+    dims: ['defect', 'category'],
+    method:
+      'Σ rework units on the defect lines of machine entries. Reworked units no line classifies are ranked as "Not classified".',
+    limits: ['Defect lines are optional, so the classified part depends on what operators record.'],
+    collect: defectLoss('rework'),
   },
   {
     key: 'scrap-cost',
@@ -281,6 +336,13 @@ export function runPareto(
     previous: prev ? round(Math.max(prevBy.get(r.key) ?? 0, 0), decimals) : null,
   }));
   const aCount = items.filter((i) => i.abcClass === 'A').length;
+  const unclassified = items.find((i) => i.key === UNCLASSIFIED);
+  const coverage =
+    unclassified && total > 0
+      ? [
+          `${round(100 - ((unclassified.value ?? 0) / total) * 100, 1)}% of the units are classified by a defect line; "Not classified" is the rest, not an estimate.`,
+        ]
+      : [];
   return {
     measure: { key: m.key, label: m.label, unit: m.unit, financial: m.financial },
     by: q.by,
@@ -293,7 +355,7 @@ export function runPareto(
     previousTotal: prev ? round(sum(prev.map((p) => Math.max(p.value, 0))), decimals) : null,
     items,
     summary: items.length
-      ? `${aCount} of ${items.length} ${q.by === 'loss' ? 'loss types' : `${q.by}s`} make up ${items[aCount - 1]?.cumulativeShare ?? 0}% of the total (class A, up to the item that crosses 80%).`
+      ? `${aCount} of ${items.length} ${q.by === 'loss' ? 'loss types' : q.by === 'category' ? 'categories' : `${q.by}s`} make up ${items[aCount - 1]?.cumulativeShare ?? 0}% of the total (class A, up to the item that crosses 80%).`
       : 'Nothing to rank in this period.',
     method: [
       m.method,
@@ -301,6 +363,7 @@ export function runPareto(
     ],
     limits: [
       ...m.limits,
+      ...coverage,
       ...(negatives ? [`${negatives} item(s) with a negative value (saving) are left out of the ranking.`] : []),
     ],
   };

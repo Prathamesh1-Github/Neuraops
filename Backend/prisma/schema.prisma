@@ -614,14 +614,65 @@ model Production {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine Machine  @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine Machine            @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product Product?           @relation(fields: [productId], references: [id], onDelete: SetNull)
+  defects ProductionDefect[]
 
+  @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
   @@index([companyId, machineId, productionDate(sort: Desc)])
   @@index([productId])
   @@map("productions")
+}
+
+enum DefectDisposition {
+  /// Rejected: counted in the entry's scrap units.
+  SCRAP  @map("scrap")
+  /// Repaired: counted in the entry's rework units.
+  REWORK @map("rework")
+}
+
+/// Company list of defect types (short shot, flash, sink mark…). Optional classification of the scrap and
+/// rework a machine entry already records (owner decision OI-7: optional operator fields first).
+model DefectType {
+  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  code        String
+  name        String
+  /// Free grouping, e.g. Visual, Dimensional, Functional, Contamination.
+  category    String?
+  description String?
+  /// Inactive types stay on past entries but cannot be chosen on new lines.
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lines   ProductionDefect[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, id])
+  @@map("defect_types")
+}
+
+/// Defect lines of a machine entry: how many of its scrap or rework units had each defect type.
+/// Σ scrap lines ≤ scrap units and Σ rework lines ≤ rework units; the rest is "not classified".
+model ProductionDefect {
+  id           String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId    String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  productionId String            @map("production_id") @db.Char(24)
+  defectTypeId String            @map("defect_type_id") @db.Char(24)
+  disposition  DefectDisposition
+  quantity     Float
+  position     Int
+
+  production Production @relation(fields: [companyId, productionId], references: [companyId, id], onDelete: Cascade)
+  defectType DefectType @relation(fields: [companyId, defectTypeId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([productionId, defectTypeId, disposition])
+  @@index([companyId, defectTypeId])
+  @@map("production_defects")
 }
 
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
@@ -1381,6 +1432,7 @@ model OiProject {
   causes       OiProjectCause[]
   members      OiProjectMember[]
   events       OiProjectEvent[]
+  whyChains    OiWhyChain[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1452,10 +1504,35 @@ model OiProjectCause {
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+  project   OiProject    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+  whyChains OiWhyChain[]
 
   @@index([companyId, projectId])
   @@map("oi_project_causes")
+}
+
+/// A 5 Whys chain on a project: an observed effect and the answers to "why?", each asked of the answer
+/// before. Concluding it records the last answer as a SUSPECTED cause; like any cause, it is verified only
+/// by a person with evidence. A concluded chain is kept as recorded.
+model OiWhyChain {
+  id             String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId      String    @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  projectId      String    @map("project_id") @db.Char(24)
+  effect         String
+  /// Ordered steps: [{ answer, evidence }]. The n-th answer explains the (n−1)-th (the effect for n = 1).
+  steps          Json      @default("[]")
+  causeId        String?   @map("cause_id") @db.Char(24)
+  concludedAt    DateTime? @map("concluded_at") @db.Timestamptz(3)
+  createdById    String?   @map("created_by_id") @db.Char(24)
+  createdByEmail String?   @map("created_by_email")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project OiProject       @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
+  cause   OiProjectCause? @relation(fields: [causeId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, projectId])
+  @@map("oi_why_chains")
 }
 
 model OiProjectMember {
@@ -1680,6 +1757,7 @@ model Company {
   products           Product[]
   businessCustomers  BusinessCustomer[]
   productions        Production[]
+  defectTypes        DefectType[]
   productProductions ProductProduction[]
   stockIntakes       StockIntake[]
   purchaseLedgers    PurchaseLedger[]

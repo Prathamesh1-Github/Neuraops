@@ -1359,6 +1359,32 @@ export const vapi: Profile = {
       },
     ],
   },
+  defects: {
+    startDay: -35,
+    coverage: 0.7,
+    types: [
+      { code: 'SHORT', name: 'Short shot', category: 'Visual' },
+      { code: 'FLASH', name: 'Flash', category: 'Visual' },
+      { code: 'SINK', name: 'Sink marks', category: 'Visual' },
+      { code: 'WARP', name: 'Warpage', category: 'Dimensional' },
+      { code: 'COLOUR', name: 'Colour variation', category: 'Visual', description: 'Masterbatch dosing' },
+      {
+        code: 'HINGE',
+        name: 'Hinge crack',
+        category: 'Functional',
+        description: 'Flip-top hinge breaks on first opening',
+      },
+      { code: 'PRINT', name: 'Print smudge / misregister', category: 'Visual' },
+      { code: 'HANDLE', name: 'Handle not seated', category: 'Functional' },
+    ],
+    mix: {
+      body: { SINK: 3, SHORT: 2, WARP: 3, COLOUR: 1 },
+      lid: { FLASH: 3, WARP: 3, SHORT: 2 },
+      prn: { PRINT: 5, HANDLE: 3 },
+      flip: { HINGE: 4, FLASH: 3, SHORT: 2, COLOUR: 1 },
+      jar: { SHORT: 3, FLASH: 2, SINK: 2, COLOUR: 2 },
+    },
+  },
   finalStatus: {
     'IMM-21': 'RUNNING',
     'IMM-22': 'RUNNING',

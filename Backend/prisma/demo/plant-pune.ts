@@ -1499,5 +1499,48 @@ export const pune: Profile = {
       },
     ],
   },
+  defects: {
+    // Defect capture went live six weeks ago (owner decision OI-7: optional operator fields).
+    startDay: -42,
+    coverage: 0.8,
+    types: [
+      {
+        code: 'BLKSPK',
+        name: 'Black specks',
+        category: 'Contamination',
+        description: 'Degraded resin or carbon in the melt',
+      },
+      { code: 'SHORT', name: 'Short shot', category: 'Visual', description: 'Cavity not completely filled' },
+      { code: 'HAZE', name: 'Haze / crystallinity', category: 'Visual', description: 'Whitening at the gate or neck' },
+      { code: 'GATE', name: 'Long gate / stringing', category: 'Dimensional' },
+      { code: 'FLASH', name: 'Flash', category: 'Visual', description: 'Excess material at the parting line' },
+      { code: 'WARP', name: 'Warpage / ovality', category: 'Dimensional' },
+      {
+        code: 'THIN',
+        name: 'Thin wall / rocker bottom',
+        category: 'Dimensional',
+        description: 'Blow-moulding wall distribution',
+      },
+      { code: 'NECK', name: 'Neck finish damage', category: 'Functional' },
+    ],
+    mix: {
+      pf25: { BLKSPK: 4, HAZE: 3, SHORT: 2, GATE: 2, NECK: 1 },
+      pf18: { BLKSPK: 3, HAZE: 2, SHORT: 3, GATE: 2, NECK: 1 },
+      capW: { FLASH: 4, SHORT: 3, WARP: 2, BLKSPK: 1 },
+      capB: { FLASH: 4, SHORT: 3, WARP: 2, BLKSPK: 1 },
+      b1000: { THIN: 5, HAZE: 2, NECK: 1 },
+      b500: { THIN: 5, HAZE: 2, NECK: 1 },
+    },
+    episodes: [
+      {
+        machine: 'IMM-01',
+        from: -21,
+        to: -15,
+        code: 'BLKSPK',
+        weight: 12,
+        note: 'Hot-runner nozzle tip degrading resin until it was replaced',
+      },
+    ],
+  },
   finalStatus: { 'IMM-01': 'RUNNING', 'IMM-02': 'IDLE', 'IMM-03': 'RUNNING', 'SBM-01': 'RUNNING' },
 };

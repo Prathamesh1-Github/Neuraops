@@ -15,6 +15,8 @@ import { defaultParams, detect, RULE_BY_KEY, RULES, type MonitoredProject, type 
 import { FRAMEWORKS, frameworksFor } from './frameworks';
 import { MEASURE_BY_KPI, MEASURES, unsupportedScope } from './measures';
 import { PARETO_MEASURES, paretoMeasure, runPareto } from './pareto';
+import { checkSheet, scrapPChart, type CheckSheetBy, type DispositionFilter } from './quality';
+import type { SpcMethod } from './spc';
 import {
   DEFAULT_FINANCIAL_REFERENCE,
   DEFAULT_WEIGHTS,
@@ -26,9 +28,11 @@ import {
 } from './priority';
 import { STAGE_LABELS, type Stage } from './lifecycle';
 import type {
+  CheckSheetQueryDto,
   DismissDto,
   NoteDto,
   ParetoQueryDto,
+  PChartQueryDto,
   PriorityOverrideDto,
   ProblemQueryDto,
   SettingsDto,
@@ -571,6 +575,46 @@ export class OperationsService {
     const period = resolvePeriod(q);
     const ds = await this.loadDataset(30, period.prevFrom ?? period.from);
     return runPareto(ds, { measure: q.measure, by: q.by, ...period });
+  }
+
+  // ── Quality (machine entries and their defect lines) ──
+
+  private requireSource(caller: Caller, permissions: string[]) {
+    if (!permissions.every((p) => caller.can(p)))
+      throw new ForbiddenError('Your role cannot see the data this view uses.', 'PERMISSION_DENIED');
+  }
+
+  async checkSheet(q: CheckSheetQueryDto, caller: Caller) {
+    this.requireSource(caller, ['production.view']);
+    const period = resolvePeriod({ from: q.from, to: q.to, compare: 'none' });
+    const ds = await this.loadDataset(0, period.from);
+    return checkSheet(ds, {
+      ...period,
+      by: (q.by ?? 'day') as CheckSheetBy,
+      disposition: (q.disposition ?? 'scrap') as DispositionFilter,
+      machine: q.machine?.trim().toUpperCase() || undefined,
+      product: q.product,
+    });
+  }
+
+  async pChart(q: PChartQueryDto, caller: Caller) {
+    this.requireSource(caller, ['production.view']);
+    if (!q.baselineFrom !== !q.baselineTo)
+      throw new BadRequestError('Give both baseline dates or neither', { baselineFrom: 'Incomplete baseline' });
+    const period = resolvePeriod({ from: q.from, to: q.to, compare: 'none' });
+    const baseline = q.baselineFrom ? resolvePeriod({ from: q.baselineFrom, to: q.baselineTo, compare: 'none' }) : null;
+    const earliest = baseline && baseline.from < period.from ? baseline.from : period.from;
+    const ds = await this.loadDataset(0, earliest);
+    // The chart covers the period and, when the baseline lies outside it, the baseline as well.
+    return scrapPChart(ds, {
+      from: earliest,
+      toExcl: baseline && baseline.toExcl > period.toExcl ? baseline.toExcl : period.toExcl,
+      machine: q.machine?.trim().toUpperCase() || undefined,
+      product: q.product,
+      method: (q.method ?? 'p') as SpcMethod,
+      baselineFrom: baseline?.from,
+      baselineToExcl: baseline?.toExcl,
+    });
   }
 
   // ── Overview ──

@@ -98,7 +98,7 @@ Planning reports (Operations Intelligence phase 2): `capacity-analysis` (options
 
 ### Operations Intelligence
 
-Module: `operations` (core, included for every company). Deterministic: no AI is called anywhere. Permissions: `operations.view` (read), `operations.manage` (run detection, validate/dismiss/resolve problems, create and run projects), `operations.approve` (approval stages, decisions, verified benefits, priority overrides), `operations.configure` (detection thresholds, priority weights). Every figure also needs view access to the module it comes from, and `reports.financial` for money. Details: [docs/OPERATIONS_INTELLIGENCE_PLAN.md](docs/OPERATIONS_INTELLIGENCE_PLAN.md).
+Module: `operations` (requested by the company and approved by the Super Admin, owner decision OI-1). Deterministic: no AI is called anywhere. Permissions: `operations.view` (read), `operations.manage` (run detection, validate/dismiss/resolve problems, create and run projects), `operations.approve` (approval stages, decisions, verified benefits, priority overrides), `operations.configure` (detection thresholds, priority weights). Every figure also needs view access to the module it comes from, and `reports.financial` for money. Details: [docs/OPERATIONS_INTELLIGENCE_PLAN.md](docs/OPERATIONS_INTELLIGENCE_PLAN.md).
 
 | Method | Path | Permission | Summary |
 |---|---|---|---|
@@ -108,7 +108,9 @@ Module: `operations` (core, included for every company). Deterministic: no AI is
 | GET | `/operations/problems/:id` | view | Problem with evidence, limitations, confidence, priority breakdown, frameworks, report link |
 | POST | `/operations/problems/:id/validate` · `/dismiss` · `/resolve` | manage | Review a problem (`note`; dismiss needs `reason`, `suppressDays`) |
 | POST | `/operations/problems/:id/priority` | approve | Override the level (`level` 1–4 or null) with a `rationale` |
-| GET | `/operations/pareto/measures` · `/operations/pareto` | view | Pareto of a loss (`measure`, `by`, `from`, `to`, `compare`) |
+| GET | `/operations/pareto/measures` · `/operations/pareto` | view | Pareto of a loss (`measure`, `by`, `from`, `to`, `compare`). `scrap-by-defect` / `rework-by-defect` rank by `defect` or `category`, with units no defect line classifies as "Not classified" |
+| GET | `/operations/quality/check-sheet` | view + `production.view` | Defect tally by type × `by` = day (≤ 62 days) \| machine \| shift \| product; `disposition` = scrap \| rework \| all; `from`, `to`, `machine`, `product`. Returns the not-classified row and the classified share |
+| GET | `/operations/quality/p-chart` | view + `production.view` | Scrap fraction per machine entry with varying 3σ limits; `method` = p \| laney; optional `baselineFrom` + `baselineTo`; Western Electric signals; σz; product defect tolerance as a separate `specification` (never a control limit) |
 | GET | `/operations/frameworks` · `/operations/measures` · `/operations/people` | view | Framework readiness with data coverage; measurable KPIs; company members |
 | GET / PUT | `/operations/settings` | view / configure | Rule parameters and priority weights |
 | GET / POST | `/operations/targets` | view / configure | Company KPI targets with the last-30-day value; POST adds a history row (`kpiId`, `machineCode` or `productId`, `target` or null to clear, `reason`) |
@@ -119,6 +121,8 @@ Module: `operations` (core, included for every company). Deterministic: no AI is
 | POST | `/operations/projects/:id/decision` · `/verified-benefit` | approve | Adopt/adapt/abandon with a note; verified ₹ with evidence (also needs `reports.financial`) |
 | POST / PATCH | `/operations/projects/:id/actions[/:actionId]` · `/causes[/:causeId]` | manage | Action plan; causes (verifying needs evidence) |
 | POST / DELETE | `/operations/projects/:id/members[/:memberId]` | manage | RACI |
+| POST / PUT / DELETE | `/operations/projects/:id/whys[/:chainId]` | manage | 5 Whys chains (`effect`, `steps: [{ answer, evidence }]`, ≤ 10). Edit/delete refused (409) once concluded |
+| POST | `/operations/projects/:id/whys/:chainId/conclude` | manage | Records the last answer as a **suspected** cause (`category` = 6M) and freezes the chain; audited `oi.whys.concluded` |
 
 ### Machines
 
@@ -227,6 +231,9 @@ Module: `production`.
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry |
 | DELETE | `/production/:id` | Delete a production entry |
+| GET / POST / PUT / DELETE | `/defect-types[/:id]` | Defect-type master (`code`, `name`, `category`, `description`, `active`). Reading needs `production.view`; changes need `production.edit`. Delete refused while a defect line uses the type |
+
+Entries accept optional `defects: [{ defectTypeId, disposition: "Scrap" | "Rework", quantity }]` (owner decision OI-7). Σ Scrap lines ≤ `scrapUnits` and Σ Rework lines ≤ `reworkUnits`; the rest stays not classified. On update, omit `defects` to keep the saved lines, send `[]` to clear them. Responses include the lines with the type's `code` and `name`.
 
 ### Product production (stock movements)
 

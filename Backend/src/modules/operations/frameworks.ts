@@ -31,6 +31,10 @@ const changeovers = (ds: Dataset) => ({
   label: 'entries with changeover time',
   count: ds.machineEntries.filter((e) => e.changeover > 0).length,
 });
+const defectLines = (ds: Dataset) => ({
+  label: 'machine entries with defect lines',
+  count: ds.machineEntries.filter((e) => e.defects.length > 0).length,
+});
 const routings = (ds: Dataset) => ({
   label: 'products with a cycle time',
   count: ds.products.filter((p) => p.cycleTime > 0).length,
@@ -54,12 +58,12 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     name: 'DMAIC — Define, Measure, Analyse, Improve, Control',
     readiness: 'partial',
     reason:
-      'Define, Measure, Improve and Control work on existing KPIs; Analyse is limited to product, machine and shift breakdowns because defect types and downtime reasons are not recorded.',
-    usesData: ['Machine and product entries', 'Pareto', 'Improvement projects'],
-    missingData: ['Defect types', 'Downtime reasons'],
+      'Define, Measure, Improve and Control work on existing KPIs. Analyse can use defect types where operators record defect lines (optional), but not downtime reasons, which are not recorded.',
+    usesData: ['Machine and product entries', 'Defect lines (optional)', 'Pareto', 'Improvement projects'],
+    missingData: ['Downtime reasons'],
     availableIn: ['Improvement register (methodology DMAIC)'],
     phase: 1,
-    coverage: (ds) => [machineEntries(ds), productEntries(ds)],
+    coverage: (ds) => [machineEntries(ds), productEntries(ds), defectLines(ds)],
   },
   {
     key: 'pareto',
@@ -67,12 +71,12 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     name: 'Pareto analysis',
     readiness: 'partial',
     reason:
-      'Scrap, downtime, changeover, OEE losses, material variance, scrap cost, credit notes and late orders can be ranked by product, machine, shift, material, customer or reason. Not by defect type, downtime reason or mould.',
-    usesData: ['Machine and product entries', 'Orders and credit notes'],
-    missingData: ['Defect types', 'Downtime reasons', 'Mould on each run'],
+      'Scrap, downtime, changeover, OEE losses, material variance, scrap cost, credit notes and late orders can be ranked by product, machine, shift, material, customer or reason; scrap and rework also by defect type where defect lines are recorded. Not by downtime reason or mould.',
+    usesData: ['Machine and product entries', 'Defect lines (optional)', 'Orders and credit notes'],
+    missingData: ['Downtime reasons', 'Mould on each run'],
     availableIn: ['Operations › Pareto', 'Quality report (scrap Pareto)'],
     phase: 1,
-    coverage: (ds) => [machineEntries(ds), productEntries(ds), orders(ds)],
+    coverage: (ds) => [machineEntries(ds), productEntries(ds), defectLines(ds), orders(ds)],
   },
   {
     key: 'rca',
@@ -143,9 +147,9 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     name: 'OEE — Overall Equipment Effectiveness',
     readiness: 'ready',
     reason:
-      'Calculated per entry and aggregated from sums; tested. Loss causes are not recorded; decision D1 (rework) is open.',
+      'Calculated per entry and aggregated from sums; tested. Downtime causes are not recorded; quality losses can be split by defect type where defect lines are recorded; decision D1 (rework) is open.',
     usesData: ['Machine entries'],
-    missingData: ['Downtime reasons', 'Defect types'],
+    missingData: ['Downtime reasons'],
     availableIn: ['Machine performance', 'Production losses', 'OEE drop detection'],
     phase: 1,
     coverage: (ds) => [machineEntries(ds)],
@@ -246,12 +250,13 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     letter: 'Q',
     name: 'Seven quality tools',
     readiness: 'partial',
-    reason: 'Pareto, histogram, scatter and flowchart are possible on existing data; check sheets need defect records.',
-    usesData: ['Product and machine entries', 'Product workflow steps'],
-    missingData: ['Defect records'],
-    availableIn: ['Quality performance report', 'Pareto'],
+    reason:
+      'Pareto and the defect check sheet are built (check sheets need the optional defect lines on machine entries); histogram, scatter and flowchart are possible on existing data but not built yet.',
+    usesData: ['Product and machine entries', 'Defect lines (optional)', 'Product workflow steps'],
+    missingData: [],
+    availableIn: ['Operations › Quality (check sheet)', 'Pareto', 'Quality performance report'],
     phase: 3,
-    coverage: (ds) => [productEntries(ds)],
+    coverage: (ds) => [machineEntries(ds), defectLines(ds)],
   },
   {
     key: 'spc',
@@ -260,11 +265,11 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     readiness: 'partial',
     reason:
       'An attribute p-chart of the scrap fraction per entry is valid now; variable charts and capability need measurements and specification limits.',
-    usesData: ['Scrap and total units per entry'],
-    missingData: ['Weight / dimension / parameter measurements', 'Specification limits'],
-    availableIn: [],
+    usesData: ['Scrap and total units per machine entry', 'Product defect tolerance (as a specification line)'],
+    missingData: ['Weight / dimension / parameter measurements', 'Specification limits for measured variables'],
+    availableIn: ['Operations › Quality (p-chart, Laney p′, Western Electric rules)'],
     phase: 3,
-    coverage: (ds) => [productEntries(ds)],
+    coverage: (ds) => [machineEntries(ds)],
   },
   {
     key: 'fmea',

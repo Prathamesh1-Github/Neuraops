@@ -35,6 +35,8 @@ import { totalsOf } from '../../src/modules/orders/order.model';
 import { ProductProductionService } from '../../src/modules/product-production/product-production.service';
 import { estimateUsage } from '../../src/modules/product-production/product-production.rules';
 import { ProductionService } from '../../src/modules/production/production.service';
+import { DefectTypesService } from '../../src/modules/production/defect-types.service';
+import type { ProductionDefectDto } from '../../src/modules/production/production.dto';
 import { ProductCostService } from '../../src/modules/products/product-cost.service';
 import { ProductsService } from '../../src/modules/products/products.service';
 import { StockIntakeService } from '../../src/modules/stock-intake/stock-intake.service';
@@ -78,6 +80,7 @@ export async function simulate(
     customers: new CustomersService(prisma),
     stock: new StockIntakeService(prisma),
     production: new ProductionService(prisma, audit),
+    defectTypes: new DefectTypesService(prisma),
     productProduction: new ProductProductionService(prisma, audit),
     orders: new OrderFinanceService(audit),
     purchases: new PurchaseLedgersService(prisma),
@@ -200,6 +203,45 @@ export async function simulate(
     p.machineEvents.find((e) => e.machine === machine && d >= e.from && d <= e.to);
   const seasonOf = (d: number) => p.seasonality[day(d).getMonth()] ?? 1;
 
+  // ───────────── Defect capture (optional lines on machine entries) ─────────────
+  // A separate random stream, so adding defects does not change the rest of the story.
+  const dr = rng(p.seed + 101);
+  const defectIds = new Map<string, string>();
+  /** The lines an operator records for one entry: most, not always all, of the scrap; rework sometimes. */
+  function defectLines(d: number, machine: string, productKey: string, scrap: number, rework: number) {
+    const dp = p.defects;
+    if (!dp || !defectIds.size || d < dp.startDay || dr.next() >= dp.coverage) return undefined;
+    const weights = { ...(dp.mix[productKey] ?? {}) };
+    for (const e of dp.episodes ?? [])
+      if (e.machine === machine && d >= e.from && d <= e.to) weights[e.code] = (weights[e.code] ?? 0) + e.weight;
+    const draw = (exclude: Set<string>) => {
+      const opts = Object.entries(weights).filter(([c]) => !exclude.has(c) && defectIds.has(c));
+      const total = opts.reduce((s, [, w]) => s + w, 0);
+      let x = dr.next() * total;
+      for (const [c, w] of opts) if ((x -= w) <= 0) return c;
+      return opts[opts.length - 1]?.[0];
+    };
+    const lines: ProductionDefectDto[] = [];
+    const classified = Math.floor(scrap * (dr.next() < 0.6 ? 1 : dr.between(0.6, 0.95)));
+    const k = 1 + (dr.next() < 0.6 ? 1 : 0) + (dr.next() < 0.3 ? 1 : 0);
+    const picked = new Set<string>();
+    for (let i = 0; i < k; i++) {
+      const c = draw(picked);
+      if (c) picked.add(c);
+    }
+    const shares = [...picked].map((c) => weights[c] * dr.between(0.5, 1.5));
+    const sumShares = shares.reduce((a, b) => a + b, 0);
+    [...picked].forEach((c, i) => {
+      const qty = Math.floor((classified * shares[i]) / sumShares);
+      if (qty > 0) lines.push({ defectTypeId: defectIds.get(c)!, disposition: 'Scrap', quantity: qty });
+    });
+    if (rework > 0 && dr.next() < 0.5) {
+      const c = draw(new Set());
+      if (c) lines.push({ defectTypeId: defectIds.get(c)!, disposition: 'Rework', quantity: rework });
+    }
+    return lines.length ? lines : undefined;
+  }
+
   // ───────────── Production for one shift ─────────────
   async function shift(d: number, kind: 'Day' | 'Night'): Promise<void> {
     if (kind === 'Day' ? !at(d, 20, 15) : !at(d + 1, 7, 45)) return;
@@ -269,6 +311,7 @@ export async function simulate(
           totalUnitsProduced: total,
           scrapUnits: scrap,
           reworkUnits: rework,
+          defects: defectLines(d, code, pick.key, scrap, rework),
         }),
       );
       const variance = r.between(1.0, 1.02);
@@ -325,6 +368,15 @@ export async function simulate(
     }
     if (!working(d)) continue;
     if (morning) await morning(d);
+
+    // 09:05 on the go-live day for defect capture, the production manager sets up the defect list.
+    if (p.defects && d >= p.defects.startDay && !defectIds.size && at(d, 9, 5)) {
+      for (const t of p.defects.types) {
+        const res = await act('production', () => svc.defectTypes.create(t));
+        defectIds.set(t.code, firstId(res));
+      }
+      log(`  defect capture starts: ${defectIds.size} defect types`);
+    }
 
     // 09:15 goods received
     if (at(d, 9, 15)) {

@@ -21,6 +21,7 @@ import { cleanScope, MEASURE_BY_KPI, unsupportedScope } from './measures';
 import type {
   ActionDto,
   CauseDto,
+  ConcludeWhyDto,
   CreateProjectDto,
   DecisionDto,
   MeasurementDto,
@@ -28,6 +29,8 @@ import type {
   StageDto,
   UpdateProjectDto,
   VerifiedBenefitDto,
+  WhyChainDto,
+  WhyStepDto,
 } from './operations.dto';
 import {
   assertCanMeasure,
@@ -40,6 +43,20 @@ import {
 } from './operations.service';
 
 const up = <T extends string>(s: string) => s.toUpperCase() as T;
+
+interface WhyStep {
+  answer: string;
+  evidence: string | null;
+}
+
+/** Trimmed steps; every step needs an answer (an empty step would break the chain of explanations). */
+function cleanSteps(steps: WhyStepDto[]): WhyStep[] {
+  const out = steps.map((x) => ({ answer: (x.answer ?? '').trim(), evidence: x.evidence?.trim() || null }));
+  const missing = out.findIndex((x) => !x.answer);
+  if (missing >= 0)
+    throw new BadRequestError(`Step ${missing + 1} needs an answer`, { [`steps.${missing}.answer`]: 'Required' });
+  return out;
+}
 const BEFORE_IMPLEMENTATION: Stage[] = ['identified', 'baseline', 'target', 'investigation', 'plan', 'approved'];
 const CHECK_STAGES: Stage[] = ['implementation', 'measurement', 'evaluation'];
 const MONITOR_STAGES: Stage[] = ['standardised', 'monitoring', 'closed'];
@@ -51,6 +68,7 @@ type ProjectFull = Prisma.OiProjectGetPayload<{
     causes: true;
     members: true;
     events: true;
+    whyChains: true;
     problems: { select: { id: true; number: true; title: true; status: true; requires: true } };
   };
 }>;
@@ -147,6 +165,7 @@ export class ProjectsService {
         causes: { orderBy: { createdAt: 'asc' } },
         members: { orderBy: { createdAt: 'asc' } },
         events: { orderBy: { createdAt: 'asc' } },
+        whyChains: { orderBy: { createdAt: 'asc' } },
         problems: { select: { id: true, number: true, title: true, status: true, requires: true } },
       },
     });
@@ -288,6 +307,15 @@ export class ProjectsService {
         evidence: c.evidence,
         verifiedBy: c.verifiedBy,
         verifiedAt: c.verifiedAt,
+      })),
+      whys: p.whyChains.map((w) => ({
+        id: w.id,
+        effect: w.effect,
+        steps: w.steps as unknown as WhyStep[],
+        causeId: w.causeId,
+        concludedAt: w.concludedAt,
+        createdBy: w.createdByEmail,
+        createdAt: w.createdAt,
       })),
       members: p.members.map((x) => ({ id: x.id, role: toApiStatus(x.role), person: person(x.userId) })),
       events: p.events.map((e) => ({
@@ -725,6 +753,82 @@ export class ProjectsService {
         },
       });
       if (verifying) await this.record(tx, 'oi.cause.verified', p, { cause: c.description, evidence });
+    });
+    return this.get(id, caller);
+  }
+
+  // ── 5 Whys ──
+
+  private async chain(tx: Tx, id: string, chainId: string) {
+    const w = await tx.oiWhyChain.findFirst({ where: { id: chainId, projectId: id } });
+    if (!w) throw new NotFoundError('5 Whys chain not found');
+    if (w.concludedAt)
+      throw new ConflictError('A concluded 5 Whys is kept as recorded; start a new chain to revise it.');
+    return w;
+  }
+
+  async addWhyChain(id: string, dto: WhyChainDto, caller: Caller) {
+    const effect = dto.effect?.trim();
+    if (!effect) throw new BadRequestError('Describe the effect the chain starts from', { effect: 'Required' });
+    const steps = cleanSteps(dto.steps ?? []);
+    await this.prisma.transaction(async (tx) => {
+      await this.editable(id, tx);
+      await tx.oiWhyChain.create({
+        data: {
+          projectId: id,
+          effect,
+          steps: steps as unknown as Prisma.InputJsonValue,
+          createdById: caller.userId,
+          createdByEmail: caller.email,
+        },
+      });
+    });
+    return this.get(id, caller);
+  }
+
+  async updateWhyChain(id: string, chainId: string, dto: WhyChainDto, caller: Caller) {
+    const effect = dto.effect === undefined ? undefined : dto.effect.trim();
+    if (effect === '') throw new BadRequestError('Describe the effect the chain starts from', { effect: 'Required' });
+    const steps = dto.steps === undefined ? undefined : cleanSteps(dto.steps);
+    await this.prisma.transaction(async (tx) => {
+      await this.editable(id, tx);
+      await this.chain(tx, id, chainId);
+      await tx.oiWhyChain.update({
+        where: { id: chainId },
+        data: { effect, steps: steps as unknown as Prisma.InputJsonValue | undefined },
+      });
+    });
+    return this.get(id, caller);
+  }
+
+  /** Record the last answer as a suspected cause and keep the chain as it stands. */
+  async concludeWhyChain(id: string, chainId: string, dto: ConcludeWhyDto, caller: Caller) {
+    await this.prisma.transaction(async (tx) => {
+      const p = await this.editable(id, tx);
+      const w = await this.chain(tx, id, chainId);
+      const steps = w.steps as unknown as WhyStep[];
+      const last = steps[steps.length - 1];
+      if (!last) throw new BadRequestError('Answer at least one "why?" before concluding.', { steps: 'Required' });
+      const cause = await tx.oiProjectCause.create({
+        data: {
+          projectId: id,
+          description: last.answer,
+          category: dto.category ?? null,
+          status: 'SUSPECTED',
+          evidence: last.evidence,
+        },
+      });
+      await tx.oiWhyChain.update({ where: { id: chainId }, data: { causeId: cause.id, concludedAt: new Date() } });
+      await this.record(tx, 'oi.whys.concluded', p, { effect: w.effect, steps: steps.length, cause: last.answer });
+    });
+    return this.get(id, caller);
+  }
+
+  async deleteWhyChain(id: string, chainId: string, caller: Caller) {
+    await this.prisma.transaction(async (tx) => {
+      await this.editable(id, tx);
+      await this.chain(tx, id, chainId);
+      await tx.oiWhyChain.delete({ where: { id: chainId } });
     });
     return this.get(id, caller);
   }

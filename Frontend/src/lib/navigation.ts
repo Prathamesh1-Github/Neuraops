@@ -2,7 +2,7 @@ import {
   Building, KeyRound, ScrollText, UserCog, PackageCheck,
   LayoutDashboard, LayoutGrid, ShoppingCart, Truck, ListChecks, CheckCheck, Users, Factory, Cog, Boxes,
   PackagePlus, Package, Archive, Box, Wrench, Hand, Building2, Handshake, Landmark, BookOpen, FileText,
-  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, type LucideIcon,
+  CalendarRange, Activity, Layers, ClipboardList, BarChart3, Sigma, ShieldCheck, Target, AlertTriangle, ListTodo, Compass, Crosshair, ClipboardCheck, Tags, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -47,6 +47,7 @@ export const NAV: NavGroup[] = [
       { title: 'Improvement register', path: '/operations/projects', icon: ListTodo, permission: 'operations.view', description: 'PDCA, DMAIC and A3 projects with baselines, targets and results', keywords: 'pdca dmaic a3 kaizen project rca fishbone raci' },
       { title: 'KPI targets', path: '/operations/targets', icon: Crosshair, permission: 'operations.view', description: 'Company targets per KPI, machine or product, against the last 30 days', keywords: 'goals balanced scorecard objectives' },
       { title: 'Pareto', path: '/operations/pareto', icon: BarChart3, permission: 'operations.view', description: 'Rank scrap, downtime, losses, variance and claims by where they happen', keywords: '80 20 abc ranking' },
+      { title: 'Quality', path: '/operations/quality', icon: ClipboardCheck, permission: 'operations.view', description: 'Scrap p-chart with control limits and the defect check sheet', keywords: 'spc control chart p-chart western electric check sheet defects tally' },
       { title: 'Framework readiness', path: '/operations/frameworks', icon: Compass, permission: 'operations.view', description: 'Which operational-excellence frameworks your data supports', keywords: 'tpm smed spc fmea vsm toc mrp kanban' },
     ],
   },
@@ -66,6 +67,7 @@ export const NAV: NavGroup[] = [
       { title: 'Machine daily entry', path: '/production-entry', permission: 'production.create', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
       { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
       { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },
+      { title: 'Defect types', path: '/defect-types', permission: 'production.view', icon: Tags, description: 'Defects operators can record against scrap and rework', keywords: 'short shot flash sink rejection reasons quality' },
     ],
   },
   {

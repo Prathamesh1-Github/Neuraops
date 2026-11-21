@@ -41,6 +41,7 @@ export function machineEntry(p: Partial<MachineEntry> & { date: Date; machine: s
     capacity: Math.floor((planned * 60) / idealCycle),
     performance: 0,
     ...p,
+    defects: p.defects ?? [],
   };
 }
 
@@ -206,6 +207,7 @@ export function fixture(): Dataset {
       { id: 'C1', name: 'Customer One' },
       { id: 'C2', name: 'Customer Two' },
     ],
+    defectTypes: [],
     machineEntries: [
       // M1, period: 600 planned, 60 downtime → run 540; 30,000 units at 1 s = 500 min ideal; 300 scrap.
       machineEntry({ date: day(-3), machine: 'M1', downtime: 60, total: 30_000, scrap: 300 }),

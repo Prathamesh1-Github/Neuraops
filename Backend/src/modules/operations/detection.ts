@@ -567,6 +567,44 @@ function productMaterialCostPerUnit(ds: Dataset, productId: string): number | nu
   return prod && prod.materialCost > 0 ? prod.materialCost : null;
 }
 
+/**
+ * Scrap by defect type on the machine entries of a product in a window, from the optional defect lines.
+ * Evidence only: the largest defect is not presented as the cause of a rise.
+ */
+export function defectBreakdown(
+  ds: Dataset,
+  productId: string,
+  from: Date,
+  toExcl: Date,
+): { evidence: string[]; limitation: string } {
+  const entries = ds.machineEntries.filter((e) => e.productId === productId && e.date >= from && e.date < toExcl);
+  const scrap = sum(entries.map((e) => e.scrap));
+  const byType = new Map<string, number>();
+  for (const e of entries)
+    for (const l of e.defects.filter((x) => x.disposition === 'scrap'))
+      byType.set(l.typeId, (byType.get(l.typeId) ?? 0) + l.qty);
+  const classified = sum([...byType.values()]);
+  if (!classified || scrap <= 0)
+    return {
+      evidence: [],
+      limitation:
+        'No defect lines are recorded on the machine entries of this product in the window, so the scrap cannot be broken down by defect.',
+    };
+  const code = new Map(ds.defectTypes.map((t) => [t.id, t.code]));
+  const pct = (v: number) => `${n0((v / scrap) * 100, 0)}%`;
+  const parts = [...byType.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([id, v]) => `${code.get(id) ?? 'deleted type'} ${n0(v)} (${pct(v)})`);
+  return {
+    evidence: [
+      `Recorded defects on machine entries: ${parts.join(', ')}; not classified ${n0(scrap - classified)} (${pct(scrap - classified)}).`,
+    ],
+    limitation:
+      'The defect breakdown comes from the optional defect lines on machine entries; the scrap rate comes from product entries. The largest defect is not necessarily the cause of the rise.',
+  };
+}
+
 const scrapRise: RuleFn = ({ ds }, rule, p) => {
   const w = windows(ds, p);
   const N = names(ds);
@@ -582,6 +620,7 @@ const scrapRise: RuleFn = ({ ds }, rule, p) => {
     );
     const extraScrap = (c.diff / 100) * recentTotal;
     const unitCost = productMaterialCostPerUnit(ds, prod.id);
+    const defects = defectBreakdown(ds, prod.id, w.recentFrom, w.toExcl);
     out.push(
       base(rule, {
         dedupeKey: `scrap-rise:product=${prod.id}`,
@@ -602,8 +641,9 @@ const scrapRise: RuleFn = ({ ds }, rule, p) => {
         evidence: [
           `${c.recentRecords} recent and ${c.baseRecords} baseline entries`,
           `≈ ${n0(extraScrap)} more scrapped units than the baseline rate would give on ${n0(recentTotal)} units made`,
+          ...defects.evidence,
         ],
-        limitations: [...c.notes, 'Defect types are not recorded, so the scrap cannot be broken down by defect.'],
+        limitations: [...c.notes, defects.limitation],
         impact: unitCost
           ? {
               value: Math.round(extraScrap * unitCost),

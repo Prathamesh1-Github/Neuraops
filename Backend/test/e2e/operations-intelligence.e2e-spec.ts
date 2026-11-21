@@ -428,4 +428,93 @@ describe('Operations Intelligence (e2e)', () => {
     const oee = r.body.frameworks.find((f: { key: string }) => f.key === 'oee');
     expect(oee.coverage[0]).toMatchObject({ label: 'machine entries', count: 70 });
   });
+
+  it('records 5 Whys chains whose conclusion is only a suspected cause, then keeps them frozen', async () => {
+    const base = `/operations/projects/${projectId}/whys`;
+    await t.api().post(url(base)).send({ steps: [] }).expect(400);
+    const bad = await t
+      .api()
+      .post(url(base))
+      .send({ effect: 'OEE fell on IMM-1', steps: [{ answer: 'More downtime' }, { answer: '  ' }] })
+      .expect(400);
+    expect(bad.body.fields).toEqual({ 'steps.1.answer': 'Required' });
+
+    const created = await t
+      .api()
+      .post(url(base))
+      .send({
+        effect: 'OEE fell on IMM-1',
+        steps: [{ answer: 'Downtime rose to 150 min a shift', evidence: 'Machine entries' }],
+      })
+      .expect(201);
+    const chain = created.body.whys.at(-1);
+    expect(chain).toMatchObject({ effect: 'OEE fell on IMM-1', causeId: null, concludedAt: null });
+    const causesBefore = created.body.causes.length;
+
+    await t
+      .api()
+      .put(url(`${base}/${chain.id}`))
+      .send({
+        steps: [
+          { answer: 'Downtime rose to 150 min a shift', evidence: 'Machine entries' },
+          { answer: 'The mould is cleaned every shift' },
+          { answer: 'Dryer dew point drifts, leaving moisture', evidence: 'Dryer log, 3 readings above −30 °C' },
+        ],
+      })
+      .expect(200);
+    const done = await t
+      .api()
+      .post(url(`${base}/${chain.id}/conclude`))
+      .send({ category: 'machine' })
+      .expect(201);
+    const concluded = done.body.whys.find((w: { id: string }) => w.id === chain.id);
+    expect(concluded.steps).toHaveLength(3);
+    expect(concluded.concludedAt).not.toBeNull();
+    const cause = done.body.causes.find((c: { id: string }) => c.id === concluded.causeId);
+    expect(done.body.causes).toHaveLength(causesBefore + 1);
+    // A conclusion is a suspicion with its evidence attached; only a person verifies it.
+    expect(cause).toMatchObject({
+      description: 'Dryer dew point drifts, leaving moisture',
+      category: 'machine',
+      status: 'suspected',
+      evidence: 'Dryer log, 3 readings above −30 °C',
+      verifiedBy: null,
+    });
+
+    await t
+      .api()
+      .put(url(`${base}/${chain.id}`))
+      .send({ effect: 'x' })
+      .expect(409);
+    await t
+      .api()
+      .post(url(`${base}/${chain.id}/conclude`))
+      .send({})
+      .expect(409);
+    await t
+      .api()
+      .delete(url(`${base}/${chain.id}`))
+      .expect(409);
+    const audit = await t.owner.auditLog.findFirst({ where: { action: 'oi.whys.concluded' } });
+    expect(audit).toMatchObject({ companyId: tenant.companyId, entityId: projectId });
+
+    // An empty chain cannot be concluded; an open one can be deleted.
+    const empty = await t.api().post(url(base)).send({ effect: 'Scrap on night shift' }).expect(201);
+    const emptyId = empty.body.whys.at(-1).id;
+    await t
+      .api()
+      .post(url(`${base}/${emptyId}/conclude`))
+      .send({})
+      .expect(400);
+    const after = await t
+      .api()
+      .delete(url(`${base}/${emptyId}`))
+      .expect(200);
+    expect(after.body.whys.map((w: { id: string }) => w.id)).not.toContain(emptyId);
+
+    const viewer = await signIn(t, 'viewer@plant.test');
+    await t.api(viewer).post(url(base)).send({ effect: 'x' }).expect(403);
+    const other = await createCompany(t, { name: 'Whys Other Plant' });
+    await t.api(other.adminToken).post(url(base)).send({ effect: 'x' }).expect(404);
+  });
 });

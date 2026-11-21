@@ -21,6 +21,8 @@ export const TENANT_MODELS = [
   'BusinessCustomer',
   'CustomerProduct',
   'Production',
+  'DefectType',
+  'ProductionDefect',
   'ProductProduction',
   'ProductProductionMaterial',
   'ProductProductionComponent',
@@ -50,6 +52,7 @@ export const TENANT_MODELS = [
   'OiProjectEvent',
   'OiSetting',
   'OiKpiTarget',
+  'OiWhyChain',
 ] as const satisfies ReadonlyArray<Prisma.ModelName>;
 
 /** Property names on the client, e.g. `stockIntake`. */

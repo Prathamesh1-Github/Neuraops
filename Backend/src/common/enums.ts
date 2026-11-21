@@ -3,6 +3,7 @@ import type {
   CreditNoteReason,
   CreditNoteStatus,
   CreditOfPayment,
+  DefectDisposition,
   FinancialStatus,
   Impact,
   InvoiceStatus,
@@ -264,4 +265,10 @@ export const Impacts = codec<Impact, { HIGH: 'High'; MEDIUM: 'Medium'; LOW: 'Low
   HIGH: 'High',
   MEDIUM: 'Medium',
   LOW: 'Low',
+});
+
+/** Whether the units on a defect line were scrapped or reworked (production_defects). */
+export const DefectDispositions = codec<DefectDisposition, { SCRAP: 'Scrap'; REWORK: 'Rework' }>({
+  SCRAP: 'Scrap',
+  REWORK: 'Rework',
 });

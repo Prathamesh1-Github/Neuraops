@@ -173,6 +173,27 @@ export interface Production extends Doc {
   performance: number;
   quality: number;
   oee: number;
+  /** Optional defect lines classifying some of the scrap / rework (Operations Intelligence phase 3). */
+  defects?: ProductionDefect[];
+}
+
+export interface DefectType extends Doc {
+  code: string;
+  name: string;
+  category?: string;
+  description?: string;
+  active: boolean;
+  usedOnLines?: number;
+}
+
+export type DefectDisposition = 'Scrap' | 'Rework';
+
+export interface ProductionDefect {
+  defectTypeId: string;
+  code: string;
+  name: string;
+  disposition: DefectDisposition;
+  quantity: number;
 }
 
 export interface ProductProduction extends Doc {

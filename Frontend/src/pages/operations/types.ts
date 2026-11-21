@@ -109,6 +109,16 @@ export interface Evaluation {
   label: string;
 }
 
+export interface WhyChain {
+  id: string;
+  effect: string;
+  steps: Array<{ answer: string; evidence: string | null }>;
+  causeId: string | null;
+  concludedAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
 export interface Project {
   id: string;
   number: string;
@@ -149,6 +159,7 @@ export interface Project {
   evaluation: Evaluation | null;
   actions: Array<{ id: string; title: string; description: string | null; phase: string | null; owner: Person | null; dueDate: string | null; status: string; completedAt: string | null; overdue: boolean }>;
   causes: Array<{ id: string; description: string; category: string | null; status: string; evidence: string | null; verifiedBy: string | null; verifiedAt: string | null }>;
+  whys: WhyChain[];
   members: Array<{ id: string; role: string; person: Person | null }>;
   events: Array<{ from: string | null; to: string; note: string | null; by: string | null; at: string }>;
   problems: Array<{ id: string; number: string; title: string; status: string }>;

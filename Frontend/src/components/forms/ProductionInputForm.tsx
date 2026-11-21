@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Factory, CalendarDays, ChevronDown, AlertTriangle } from 'lucide-react';
+import { Factory, CalendarDays, ChevronDown, AlertTriangle, Plus, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { num, pct, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useDraftForm, type Errors } from '@/hooks/useDraftForm';
 import { useFetch } from '@/hooks/useFetch';
 import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
 import { FormShell, FormSection } from '@/components/form/FormShell';
 import { Field, FieldGrid, NumberInput, Combobox, PlainSelect, DateField } from '@/components/form/fields';
 import { useSubmit } from '@/components/form/useSubmit';
 import { StatusBadge } from '@/components/common/ui';
-import { SHIFTS, type Machine, type Product, type Production } from '@/types';
+import { SHIFTS, type DefectDisposition, type DefectType, type Machine, type Product, type Production } from '@/types';
 
 type Entry = {
   ran: boolean;
@@ -25,7 +26,14 @@ type Entry = {
   totalUnitsProduced: number | null;
   scrapUnits: number | null;
   reworkUnits: number | null;
+  /** Optional classification of the scrap / rework (absent in drafts saved before it existed). */
+  defects?: DefectLine[];
 };
+
+type DefectLine = { defectTypeId: string; disposition: DefectDisposition; quantity: number | null };
+
+const lineSum = (lines: DefectLine[] | undefined, d: DefectDisposition) =>
+  (lines ?? []).filter((l) => l.disposition === d).reduce((s, l) => s + (l.quantity ?? 0), 0);
 
 type Values = { productionDate: string; shift: string; entries: Record<string, Entry> };
 
@@ -66,6 +74,7 @@ function blankEntry(m: Machine, shift: string, productId: string): Entry {
     totalUnitsProduced: null,
     scrapUnits: null,
     reworkUnits: 0,
+    defects: [],
   };
 }
 
@@ -90,6 +99,18 @@ const validate = (v: Values): Errors => {
     if ((x.totalDowntime ?? 0) + (x.changeoverTime ?? 0) > (x.plannedProductionTime ?? 0)) e[k('totalDowntime')] = 'Downtime + changeover exceed planned time';
     if ((x.scrapUnits ?? 0) > (x.totalUnitsProduced ?? 0)) e[k('scrapUnits')] = 'Scrap cannot exceed units produced';
     if ((x.reworkUnits ?? 0) > (x.totalUnitsProduced ?? 0) - (x.scrapUnits ?? 0)) e[k('reworkUnits')] = 'Rework cannot exceed good units';
+    // Defect lines only classify units already counted as scrap or rework (same rule as the server).
+    const seen = new Set<string>();
+    (x.defects ?? []).forEach((l, i) => {
+      if (!l.defectTypeId) e[k(`defects.${i}`)] = 'Choose a defect type';
+      else if (!((l.quantity ?? 0) > 0)) e[k(`defects.${i}`)] = 'Enter how many units';
+      else if (seen.has(`${l.defectTypeId}:${l.disposition}`)) e[k(`defects.${i}`)] = 'Listed twice';
+      seen.add(`${l.defectTypeId}:${l.disposition}`);
+    });
+    const scrapLines = lineSum(x.defects, 'Scrap');
+    const reworkLines = lineSum(x.defects, 'Rework');
+    if (scrapLines > (x.scrapUnits ?? 0)) e[k('defects')] = `Scrap defects add up to ${scrapLines}, more than the ${x.scrapUnits ?? 0} scrap units`;
+    else if (reworkLines > (x.reworkUnits ?? 0)) e[k('defects')] = `Rework defects add up to ${reworkLines}, more than the ${x.reworkUnits ?? 0} reworked units`;
   }
   return e;
 };
@@ -98,6 +119,8 @@ export function ProductionInputForm() {
   const navigate = useNavigate();
   const machines = useFetch<Machine[]>('/machine', (r) => r.machines);
   const products = useFetch<Product[]>('/product', (r) => r.products);
+  const defectTypes = useFetch<DefectType[]>('/defect-types', (r) => r.defectTypes);
+  const activeDefects = (defectTypes.data ?? []).filter((t) => t.active);
   const form = useDraftForm<Values>({ key: 'machine-production:daily', initial: { productionDate: today(), shift: 'Day', entries: {} }, validate });
   const v = form.values;
   const existing = useFetch<Production[]>(v.productionDate ? `/production?from=${v.productionDate}&to=${v.productionDate}` : null, (r) => r.productions);
@@ -137,6 +160,9 @@ export function ProductionInputForm() {
   const setEntry = (id: string, patch: Partial<Entry>) => {
     form.setValues((prev) => ({ ...prev, entries: { ...prev.entries, [id]: { ...prev.entries[id], ...patch } } }));
     const keys = Object.keys(patch).map((f) => `${id}.${f}`);
+    if ('defects' in patch || 'scrapUnits' in patch || 'reworkUnits' in patch) {
+      keys.push(`${id}.defects`, ...Object.keys(form.errors).filter((x) => x.startsWith(`${id}.defects.`)));
+    }
     if (keys.some((k) => form.errors[k])) form.setErrors({ ...form.errors, ...Object.fromEntries(keys.map((k) => [k, undefined])) });
   };
 
@@ -190,6 +216,7 @@ export function ProductionInputForm() {
             totalUnitsProduced: e.totalUnitsProduced,
             scrapUnits: e.scrapUnits,
             reworkUnits: e.reworkUnits ?? 0,
+            defects: (e.defects ?? []).map((l) => ({ defectTypeId: l.defectTypeId, disposition: l.disposition, quantity: l.quantity })),
           })),
       }).then((r) => r.data as { message: string }),
     success: (r) => ({ title: r.message, description: `Shift OEE ${pct(A * P * Q * 100)} — next, record what each product made.` }),
@@ -322,6 +349,16 @@ export function ProductionInputForm() {
                   </FieldGrid>
                 </div>
 
+                {activeDefects.length > 0 && ((e.scrapUnits ?? 0) + (e.reworkUnits ?? 0) > 0 || (e.defects ?? []).length > 0) && (
+                  <DefectLines
+                    entry={e}
+                    types={defectTypes.data ?? []}
+                    errors={form.errors}
+                    prefix={m.machineId}
+                    onChange={(defects) => setEntry(m.machineId, { defects })}
+                  />
+                )}
+
                 <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/40 p-3 text-center sm:grid-cols-5">
                   <Metric label="Run time" value={`${num(c.run)} min`} />
                   <Metric label="Availability" value={pct(c.availability)} sub="run ÷ planned" />
@@ -340,6 +377,55 @@ export function ProductionInputForm() {
         );
       })}
     </FormShell>
+  );
+}
+
+/** Optional defect lines: which defects the scrap and rework units had. The remainder stays "not classified". */
+function DefectLines({ entry, types, errors, prefix, onChange }: {
+  entry: Entry;
+  types: DefectType[];
+  errors: Record<string, string | undefined>;
+  prefix: string;
+  onChange: (lines: DefectLine[]) => void;
+}) {
+  const lines = entry.defects ?? [];
+  const set = (i: number, patch: Partial<DefectLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const scrap = entry.scrapUnits ?? 0;
+  const rework = entry.reworkUnits ?? 0;
+  const scrapLines = lineSum(lines, 'Scrap');
+  const reworkLines = lineSum(lines, 'Rework');
+  const options = (current: string) =>
+    types.filter((t) => t.active || t._id === current).map((t) => ({ value: t._id, label: `${t.code} · ${t.name}`, hint: t.category }));
+  const err = errors[`${prefix}.defects`];
+  return (
+    <div data-field-error={err ? 'true' : undefined}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium">Defects <span className="font-normal text-muted-foreground">— optional: what the scrap and rework were</span></div>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, { defectTypeId: '', disposition: scrapLines < scrap || !rework ? 'Scrap' : 'Rework', quantity: null }])}>
+          <Plus className="mr-1 h-3.5 w-3.5" />Add defect
+        </Button>
+      </div>
+      {lines.length > 0 && (
+        <div className="space-y-2">
+          {lines.map((l, i) => (
+            <div key={i}>
+              <div className="grid grid-cols-[1fr_120px_130px_auto] items-center gap-2">
+                <Combobox value={l.defectTypeId} onChange={(v) => set(i, { defectTypeId: v })} options={options(l.defectTypeId)} placeholder="Defect type" invalid={!!errors[`${prefix}.defects.${i}`]} />
+                <PlainSelect value={l.disposition} onChange={(v) => set(i, { disposition: v as DefectDisposition })} options={['Scrap', 'Rework']} />
+                <NumberInput value={l.quantity} onChange={(v) => set(i, { quantity: v })} suffix="units" integer aria-label="Units with this defect" />
+                <Button type="button" variant="ghost" size="icon" aria-label="Remove defect" onClick={() => onChange(lines.filter((_, j) => j !== i))}><X className="h-4 w-4" /></Button>
+              </div>
+              {errors[`${prefix}.defects.${i}`] && <div className="mt-0.5 text-[11px] text-destructive">{errors[`${prefix}.defects.${i}`]}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Scrap: {num(scrapLines)} of {num(scrap)} classified{scrap > scrapLines ? ` · ${num(scrap - scrapLines)} not classified` : ''}
+        {rework > 0 && <> · Rework: {num(reworkLines)} of {num(rework)} classified</>}
+      </p>
+      {err && <p className="mt-1 text-xs font-medium text-destructive">{err}</p>}
+    </div>
   );
 }
 

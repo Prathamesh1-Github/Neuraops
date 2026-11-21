@@ -1,9 +1,9 @@
-import { Shifts } from '../../common/enums';
+import { DefectDispositions, Shifts } from '../../common/enums';
 import { BadRequestError } from '../../common/errors/app-errors';
 import { compact, type JsonObject } from '../../common/serialization/json';
 import { addDays, startOfDay } from '../../common/utils/dates';
-import { RecordValidator } from '../../common/validation/record-validator';
-import type { Prisma, Product, Production } from '../../generated/prisma/client';
+import { RecordValidator, validateList } from '../../common/validation/record-validator';
+import type { DefectDisposition, Prisma, Product, Production } from '../../generated/prisma/client';
 import { productRef } from '../products/product.serializer';
 import { calculateProduction } from './oee';
 import type { ProductionDto } from './production.dto';
@@ -54,7 +54,71 @@ export function validateProduction(d: ProductionDto): Prisma.ProductionUnchecked
   return { ...input, ...calculateProduction(input) };
 }
 
-export function productionToDraft(p: Production): ProductionDto {
+export interface DefectTypeRef {
+  id: string;
+  code: string;
+  name: string;
+  active: boolean;
+}
+
+export interface DefectLineData {
+  defectTypeId: string;
+  disposition: DefectDisposition;
+  quantity: number;
+  position: number;
+}
+
+/** A saved defect line with its type, as loaded with an entry. */
+export type DefectLineRow = DefectLineData & { defectType: { code: string; name: string } };
+
+const round4 = (x: number) => Math.round(x * 10_000) / 10_000;
+
+/**
+ * Validate the optional defect lines of a machine entry. Lines only classify units the entry already
+ * counts: Σ scrap lines ≤ scrap units, Σ rework lines ≤ rework units. Units left over are "not
+ * classified", never assigned to a defect. A type already on the entry may stay even if it was later
+ * made inactive; new lines need an active type.
+ */
+export function validateDefects(
+  d: ProductionDto,
+  entry: { scrapUnits: number; reworkUnits?: number },
+  types: ReadonlyMap<string, DefectTypeRef>,
+  alreadyOnEntry: ReadonlySet<string> = new Set(),
+): DefectLineData[] {
+  const v = new RecordValidator(d);
+  const seen = new Set<string>();
+  const lines = validateList(v, 'defects', d.defects, (lv, item, i) => {
+    const defectTypeId = lv.requiredId('defectTypeId', 'Choose a defect type');
+    const disposition = lv.enumOrDefault('disposition', DefectDispositions, 'SCRAP');
+    const quantity = lv.requiredNumber('quantity', 'Quantity is required');
+    if (quantity <= 0 && typeof item.quantity === 'number') lv.invalidate('quantity', 'Must be more than 0');
+    const t = defectTypeId ? types.get(defectTypeId) : undefined;
+    if (defectTypeId && !t) lv.invalidate('defectTypeId', 'Defect type does not exist');
+    else if (t && !t.active && !alreadyOnEntry.has(t.id))
+      lv.invalidate('defectTypeId', `${t.code} is inactive; choose an active defect type`);
+    const key = `${defectTypeId}:${disposition}`;
+    if (defectTypeId && seen.has(key))
+      lv.invalidate(
+        'defectTypeId',
+        `${t?.code ?? 'This type'} is listed twice as ${DefectDispositions.toApi(disposition)}`,
+      );
+    seen.add(key);
+    return { defectTypeId, disposition, quantity, position: i };
+  });
+  const total = (disp: DefectDisposition) =>
+    round4(lines.filter((l) => l.disposition === disp).reduce((s, l) => s + l.quantity, 0));
+  const scrap = total('SCRAP');
+  const rework = total('REWORK');
+  if (scrap > entry.scrapUnits)
+    v.invalidate('defects', `Scrap defect lines add up to ${scrap}, more than the ${entry.scrapUnits} scrap units`);
+  const reworkUnits = entry.reworkUnits ?? 0;
+  if (rework > reworkUnits)
+    v.invalidate('defects', `Rework defect lines add up to ${rework}, more than the ${reworkUnits} reworked units`);
+  v.finish();
+  return lines;
+}
+
+export function productionToDraft(p: Production & { defects?: DefectLineData[] }): ProductionDto {
   return {
     machineId: p.machineId,
     productId: p.productId,
@@ -69,15 +133,41 @@ export function productionToDraft(p: Production): ProductionDto {
     totalUnitsProduced: p.totalUnitsProduced,
     scrapUnits: p.scrapUnits,
     reworkUnits: p.reworkUnits,
+    defects: p.defects
+      ?.slice()
+      .sort((a, b) => a.position - b.position)
+      .map((l) => ({
+        defectTypeId: l.defectTypeId,
+        disposition: DefectDispositions.toApi(l.disposition),
+        quantity: l.quantity,
+      })),
   };
 }
 
+/** Defect lines as the API returns them (type code and name included). */
+export function serializeDefects(lines: readonly DefectLineRow[]): JsonObject[] {
+  return lines
+    .slice()
+    .sort((a, b) => a.position - b.position)
+    .map((l) => ({
+      defectTypeId: l.defectTypeId,
+      code: l.defectType.code,
+      name: l.defectType.name,
+      disposition: DefectDispositions.toApi(l.disposition),
+      quantity: l.quantity,
+    }));
+}
+
 /** Entry JSON. With `product` given, productId is rendered populated ({ productName, productId }). */
-export function serializeProduction(p: Production & { product?: unknown }, product?: Product | null): JsonObject {
-  const { id, productId, shift, createdAt, updatedAt, product: _joined, ...rest } = p;
+export function serializeProduction(
+  p: Production & { product?: unknown; defects?: DefectLineRow[] },
+  product?: Product | null,
+): JsonObject {
+  const { id, productId, shift, createdAt, updatedAt, product: _joined, defects, ...rest } = p;
   return compact({
     _id: id,
     ...rest,
+    defects: defects ? serializeDefects(defects) : undefined,
     productId: product === undefined ? productId : productRef(product, ['productName', 'productId']),
     shift: Shifts.toApi(shift),
     createdAt,

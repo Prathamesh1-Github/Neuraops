@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
-import { Shifts } from '../../common/enums';
+import { DefectDispositions, Shifts } from '../../common/enums';
 import {
   DateField,
   EnumField,
@@ -9,6 +9,13 @@ import {
   NumberField,
   StringField,
 } from '../../common/validation/fields';
+
+/** Optional classification of some of the entry's scrap or rework units (owner decision OI-7). */
+export class ProductionDefectDto {
+  @IdField({ description: 'Defect type (GET /defect-types)' }) defectTypeId?: string | null;
+  @EnumField(DefectDispositions, { description: 'Scrap (default) or Rework' }) disposition?: string | null;
+  @NumberField({ description: 'Units with this defect' }) quantity?: number | null;
+}
 
 /** One machine's entry for a shift. Times in minutes; idealCycleTime in seconds per unit. */
 export class ProductionDto {
@@ -28,6 +35,12 @@ export class ProductionDto {
   @NumberField() totalUnitsProduced?: number | null;
   @NumberField() scrapUnits?: number | null;
   @NumberField() reworkUnits?: number | null;
+
+  @NestedArrayField(() => ProductionDefectDto, {
+    description:
+      'Optional defect lines. Σ Scrap lines ≤ scrapUnits, Σ Rework lines ≤ reworkUnits; the rest stays "not classified". On update, omit to keep the saved lines, send [] to clear them.',
+  })
+  defects?: ProductionDefectDto[] | null;
 }
 
 export class ProductionBatchDto {

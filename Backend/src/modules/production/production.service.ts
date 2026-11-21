@@ -11,11 +11,22 @@ import type { Machine, Prisma, Production } from '../../generated/prisma/client'
 import { AuditService } from '../audit/audit.service';
 import { aggregateOee, groupBy } from './oee';
 import type { ProductionDto, ProductionQueryDto } from './production.dto';
-import { dateRange, productionToDraft, serializeProduction, validateProduction, windowDays } from './production.rules';
+import {
+  dateRange,
+  productionToDraft,
+  serializeProduction,
+  validateDefects,
+  validateProduction,
+  windowDays,
+  type DefectLineData,
+  type DefectTypeRef,
+} from './production.rules';
 
 /** Insertion order — the order MongoDB returned unsorted queries in. */
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const MINUTES_PER_DAY = 1440;
+/** Defect lines with their type's code and name, for responses. */
+const WITH_DEFECTS = { defects: { include: { defectType: { select: { code: true, name: true } } } } } as const;
 
 @Injectable()
 export class ProductionService {
@@ -37,6 +48,28 @@ export class ProductionService {
     }
   }
 
+  /** Defect types referenced by the given drafts (unknown ids are simply absent from the map). */
+  private async defectTypes(drafts: ProductionDto[], db: Db): Promise<Map<string, DefectTypeRef>> {
+    const ids = [
+      ...new Set(
+        drafts.flatMap((d) =>
+          (d.defects ?? []).map((l) => l?.defectTypeId).filter((x): x is string => typeof x === 'string' && !!x),
+        ),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const rows = await db.defectType.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, code: true, name: true, active: true },
+    });
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+
+  private async writeDefects(tx: Tx, productionId: string, lines: DefectLineData[], replace: boolean): Promise<void> {
+    if (replace) await tx.productionDefect.deleteMany({ where: { productionId } });
+    if (lines.length) await tx.productionDefect.createMany({ data: lines.map((l) => ({ ...l, productionId })) });
+  }
+
   /** GET /production?from&to&machineId */
   async list(q: ProductionQueryDto): Promise<JsonObject> {
     const rows = await this.prisma.production.findMany({
@@ -44,7 +77,7 @@ export class ProductionService {
         machineId: q.machineId ? String(q.machineId).toUpperCase() : undefined,
         productionDate: dateRange(q.from, q.to),
       },
-      include: { product: true },
+      include: { product: true, ...WITH_DEFECTS },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
     return { productions: rows.map((r) => serializeProduction(r, r.product)) };
@@ -88,11 +121,15 @@ export class ProductionService {
   /** POST /production — one entry. */
   async create(body: ProductionDto): Promise<JsonObject> {
     await this.assertMachine(body.machineId);
-    const data = validateProduction(mergeDefined({}, body));
+    const draft = mergeDefined({}, body);
+    const data = validateProduction(draft);
     await this.assertProduct(data.productId);
     const row = await this.prisma.transaction(async (tx) => {
+      const lines = validateDefects(draft, data, await this.defectTypes([draft], tx));
       await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data);
-      return tx.production.create({ data });
+      const created = await tx.production.create({ data });
+      await this.writeDefects(tx, created.id, lines, false);
+      return tx.production.findUniqueOrThrow({ where: { id: created.id }, include: WITH_DEFECTS });
     });
     return { message: 'Production entry saved', productionData: serializeProduction(row) };
   }
@@ -103,11 +140,14 @@ export class ProductionService {
     if (!list.length) throw new BadRequestError('Enter data for at least one machine');
     const saved = await this.prisma.transaction(async (tx) => {
       // Validate every line first, so field errors are reported before any overlap check.
-      const valid: Array<{ m: Machine; data: Prisma.ProductionUncheckedCreateInput }> = [];
+      const valid: Array<{ m: Machine; data: Prisma.ProductionUncheckedCreateInput; lines: DefectLineData[] }> = [];
+      const types = await this.defectTypes(list, tx);
       for (const e of list) {
         const m = await this.assertMachine(e.machineId, tx);
         try {
-          valid.push({ m, data: validateProduction(mergeDefined({}, e)) });
+          const draft = mergeDefined({}, e);
+          const data = validateProduction(draft);
+          valid.push({ m, data, lines: validateDefects(draft, data, types) });
         } catch (err) {
           if (err instanceof ValidationFailedError) {
             throw new BadRequestError(`${m.machineName}: ${(err.getResponse() as { message: string }).message}`);
@@ -116,10 +156,12 @@ export class ProductionService {
         }
       }
       const rows: Production[] = [];
-      for (const { m, data } of valid) {
+      for (const { m, data, lines } of valid) {
         await this.assertProduct(data.productId, tx);
         await this.assertNoOverlap(tx, m, data); // also sees lines saved earlier in this batch
-        rows.push(await tx.production.create({ data }));
+        const row = await tx.production.create({ data });
+        await this.writeDefects(tx, row.id, lines, false);
+        rows.push(row);
       }
       return rows;
     });
@@ -130,14 +172,20 @@ export class ProductionService {
   }
 
   async update(id: string, body: ProductionDto): Promise<JsonObject> {
-    const existing = await this.prisma.production.findUnique({ where: { id } });
+    const existing = await this.prisma.production.findUnique({ where: { id }, include: { defects: true } });
     if (!existing) throw new NotFoundError('Production entry not found');
     if (body.machineId) await this.assertMachine(body.machineId);
-    const data = validateProduction(mergeDefined(productionToDraft(existing), body));
+    // Saved defect lines are part of the merged record, so lowering scrap below them is refused.
+    const draft = mergeDefined(productionToDraft(existing), body);
+    const data = validateProduction(draft);
     await this.assertProduct(data.productId);
     const row = await this.prisma.transaction(async (tx) => {
+      const onEntry = new Set(existing.defects.map((l) => l.defectTypeId));
+      const lines = validateDefects(draft, data, await this.defectTypes([draft], tx), onEntry);
       await this.assertNoOverlap(tx, await this.assertMachine(data.machineId, tx), data, id);
-      return tx.production.update({ where: { id }, data });
+      await tx.production.update({ where: { id }, data });
+      if (body.defects !== undefined) await this.writeDefects(tx, id, lines, true);
+      return tx.production.findUniqueOrThrow({ where: { id }, include: WITH_DEFECTS });
     });
     return { message: 'Production entry updated', productionData: serializeProduction(row) };
   }
@@ -208,6 +256,7 @@ export class ProductionService {
     const day = startOfDay(last.productionDate);
     const rows = await this.prisma.production.findMany({
       where: { productionDate: { gte: day, lt: addDays(day, 1) } },
+      include: WITH_DEFECTS,
       orderBy: NATURAL,
     });
     return { latestProductions: rows.map((r) => serializeProduction(r)) };

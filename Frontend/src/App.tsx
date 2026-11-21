@@ -27,6 +27,8 @@ import ParetoPage from '@/pages/operations/ParetoPage';
 import FrameworksPage from '@/pages/operations/FrameworksPage';
 import OperationsSettingsPage from '@/pages/operations/SettingsPage';
 import TargetsPage from '@/pages/operations/TargetsPage';
+import QualityPage from '@/pages/operations/QualityPage';
+import DefectTypesPage from '@/pages/DefectTypesPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -133,6 +135,7 @@ export default function App() {
               <Route path="operations/projects" element={P('operations.view', <ProjectsPage />)} />
               <Route path="operations/projects/:id" element={P('operations.view', <ProjectDetailPage />)} />
               <Route path="operations/pareto" element={P('operations.view', <ParetoPage />)} />
+              <Route path="operations/quality" element={P('operations.view', <QualityPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
               <Route path="operations/targets" element={P('operations.view', <TargetsPage />)} />
@@ -159,6 +162,7 @@ export default function App() {
               <Route path="production-entry" element={P('production.create', <ProductionInputForm />)} />
               <Route path="productproduction-entry" element={P('production.create', <ProductProductionInputForm />)} />
               <Route path="production" element={P('production.view', <ProductionPage />)} />
+              <Route path="defect-types" element={P('production.view', <DefectTypesPage />)} />
 
               {/* Inventory */}
               <Route path="inventory" element={P('inventory.view', <InventoryPage />)} />

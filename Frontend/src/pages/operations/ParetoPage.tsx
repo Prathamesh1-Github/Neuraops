@@ -31,7 +31,8 @@ const addDaysInput = (day: string, n: number) => {
   return toInputDate(d);
 };
 
-const DIM_LABEL: Record<string, string> = { machine: 'Machine', product: 'Product', shift: 'Shift', material: 'Material', customer: 'Customer', reason: 'Reason', loss: 'Loss type' };
+const DIM_LABEL: Record<string, string> = { machine: 'Machine', product: 'Product', shift: 'Shift', material: 'Material', customer: 'Customer', reason: 'Reason', loss: 'Loss type', defect: 'Defect type', category: 'Defect category' };
+const dimLabel = (d: string) => DIM_LABEL[d] ?? d;
 const PERIODS = { '30': 'Last 30 days', '90': 'Last 90 days', '180': 'Last 180 days', '365': 'Last 12 months' } as const;
 
 export default function ParetoPage() {
@@ -48,7 +49,7 @@ export default function ParetoPage() {
   const r = res.data;
 
   const chart = useMemo<ChartSection | null>(() => r ? {
-    kind: 'chart', id: 'pareto', title: `${r.measure.label} by ${DIM_LABEL[r.by].toLowerCase()}`, chart: 'pareto', x: 'label',
+    kind: 'chart', id: 'pareto', title: r.measure.label.toLowerCase().endsWith(`by ${dimLabel(r.by).toLowerCase()}`) ? r.measure.label : `${r.measure.label} by ${dimLabel(r.by).toLowerCase()}`, chart: 'pareto', x: 'label',
     series: [{ key: 'value', label: r.measure.label, unit: r.measure.unit as Unit }, { key: 'cumulative', label: 'Cumulative share', unit: '%' }],
     data: r.items.slice(0, 15).map((i) => ({ label: i.label.length > 22 ? `${i.label.slice(0, 21)}…` : i.label, value: i.value, cumulative: i.cumulativeShare })),
   } : null, [r]);
@@ -68,7 +69,7 @@ export default function ParetoPage() {
             </Select>
             <Select value={dim ?? ''} onValueChange={setBy}>
               <SelectTrigger className="h-9 w-[150px]" aria-label="By"><SelectValue placeholder="By" /></SelectTrigger>
-              <SelectContent>{m?.dims.map((d) => <SelectItem key={d} value={d}>By {DIM_LABEL[d].toLowerCase()}</SelectItem>)}</SelectContent>
+              <SelectContent>{m?.dims.map((d) => <SelectItem key={d} value={d}>By {dimLabel(d).toLowerCase()}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={days} onValueChange={(v) => setDays(v as keyof typeof PERIODS)}>
               <SelectTrigger className="h-9 w-[150px]" aria-label="Period"><SelectValue /></SelectTrigger>
@@ -87,7 +88,7 @@ export default function ParetoPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b text-left text-xs text-muted-foreground">
-                  <tr><th className="px-4 py-2 font-medium">#</th><th className="px-4 py-2 font-medium">{DIM_LABEL[r.by]}</th><th className="px-4 py-2 text-right font-medium">{r.measure.label}</th><th className="px-4 py-2 text-right font-medium">Share</th><th className="px-4 py-2 text-right font-medium">Cumulative</th><th className="px-4 py-2 font-medium">Class</th><th className="px-4 py-2 text-right font-medium">Previous period</th></tr>
+                  <tr><th className="px-4 py-2 font-medium">#</th><th className="px-4 py-2 font-medium">{dimLabel(r.by)}</th><th className="px-4 py-2 text-right font-medium">{r.measure.label}</th><th className="px-4 py-2 text-right font-medium">Share</th><th className="px-4 py-2 text-right font-medium">Cumulative</th><th className="px-4 py-2 font-medium">Class</th><th className="px-4 py-2 text-right font-medium">Previous period</th></tr>
                 </thead>
                 <tbody className="divide-y">
                   {r.items.map((i, n) => (

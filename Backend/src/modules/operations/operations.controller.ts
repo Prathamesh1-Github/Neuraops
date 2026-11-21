@@ -8,6 +8,8 @@ import { ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import {
   ActionDto,
   CauseDto,
+  CheckSheetQueryDto,
+  ConcludeWhyDto,
   CreateProjectDto,
   DecisionDto,
   DismissDto,
@@ -15,6 +17,7 @@ import {
   MemberDto,
   NoteDto,
   ParetoQueryDto,
+  PChartQueryDto,
   PriorityOverrideDto,
   ProblemQueryDto,
   SettingsDto,
@@ -22,6 +25,7 @@ import {
   TargetDto,
   UpdateProjectDto,
   VerifiedBenefitDto,
+  WhyChainDto,
 } from './operations.dto';
 import { OperationsService, type Caller } from './operations.service';
 import { ProjectsService } from './projects.service';
@@ -166,6 +170,28 @@ export class OperationsController {
     return this.ops.pareto(q, callerOf(s));
   }
 
+  // ── Quality ──
+
+  @Get('quality/check-sheet')
+  @RequirePermission('operations.view')
+  @ApiOp(
+    'Defect check sheet',
+    'Tally of defect-line quantities by defect type × day, machine, shift or product, with the units no line classifies. Needs production.view.',
+  )
+  checkSheet(@Session() s: AuthSession, @Query() q: CheckSheetQueryDto) {
+    return this.ops.checkSheet(q, callerOf(s));
+  }
+
+  @Get('quality/p-chart')
+  @RequirePermission('operations.view')
+  @ApiOp(
+    'Scrap p-chart',
+    'Scrap fraction per machine entry with varying 3σ control limits (p or Laney p′), Western Electric signals and, for one product, its defect tolerance as a separate specification line. Needs production.view.',
+  )
+  pChart(@Session() s: AuthSession, @Query() q: PChartQueryDto) {
+    return this.ops.pChart(q, callerOf(s));
+  }
+
   // ── Settings ──
 
   @Get('settings')
@@ -300,6 +326,53 @@ export class OperationsController {
     @Body() dto: CauseDto,
   ) {
     return this.projects.updateCause(id, causeId, dto, callerOf(s));
+  }
+
+  // ── 5 Whys ──
+
+  @Post('projects/:id/whys')
+  @RequirePermission('operations.manage')
+  @ApiOp('Start a 5 Whys chain', 'From an observed effect; steps can be added now or later.')
+  addWhyChain(@Session() s: AuthSession, @Param('id', ParseIdPipe) id: string, @Body() dto: WhyChainDto) {
+    return this.projects.addWhyChain(id, dto, callerOf(s));
+  }
+
+  @Put('projects/:id/whys/:chainId')
+  @RequirePermission('operations.manage')
+  @ApiOp('Edit a 5 Whys chain', 'Replaces the effect and/or the steps. Refused once the chain is concluded.')
+  updateWhyChain(
+    @Session() s: AuthSession,
+    @Param('id', ParseIdPipe) id: string,
+    @Param('chainId', ParseIdPipe) chainId: string,
+    @Body() dto: WhyChainDto,
+  ) {
+    return this.projects.updateWhyChain(id, chainId, dto, callerOf(s));
+  }
+
+  @Post('projects/:id/whys/:chainId/conclude')
+  @RequirePermission('operations.manage')
+  @ApiOp(
+    'Conclude a 5 Whys chain',
+    'Records the last answer as a suspected cause (verify it with evidence like any cause) and freezes the chain.',
+  )
+  concludeWhyChain(
+    @Session() s: AuthSession,
+    @Param('id', ParseIdPipe) id: string,
+    @Param('chainId', ParseIdPipe) chainId: string,
+    @Body() dto: ConcludeWhyDto,
+  ) {
+    return this.projects.concludeWhyChain(id, chainId, dto, callerOf(s));
+  }
+
+  @Delete('projects/:id/whys/:chainId')
+  @RequirePermission('operations.manage')
+  @ApiOp('Delete a 5 Whys chain that is not concluded')
+  deleteWhyChain(
+    @Session() s: AuthSession,
+    @Param('id', ParseIdPipe) id: string,
+    @Param('chainId', ParseIdPipe) chainId: string,
+  ) {
+    return this.projects.deleteWhyChain(id, chainId, callerOf(s));
   }
 
   @Post('projects/:id/members')

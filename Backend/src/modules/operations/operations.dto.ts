@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -13,6 +14,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { STAGES } from './lifecycle';
 
@@ -241,6 +243,45 @@ export class CauseDto {
   evidence?: string | null;
 }
 
+/** Most chains reach a root cause in about five steps; more than this is usually a new chain. */
+export const MAX_WHY_STEPS = 10;
+
+export class WhyStepDto {
+  @ApiPropertyOptional({ description: 'The answer to "why?" of the step before' })
+  @IsString()
+  @MaxLength(TEXT)
+  answer!: string;
+
+  @ApiPropertyOptional({ description: 'What shows this answer is true (record, measurement, observation)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT)
+  evidence?: string | null;
+}
+
+export class WhyChainDto {
+  @ApiPropertyOptional({ description: 'The observed effect the chain starts from' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT)
+  effect?: string;
+
+  @ApiPropertyOptional({ type: [WhyStepDto], description: 'Replaces the steps in order' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_WHY_STEPS)
+  @ValidateNested({ each: true })
+  @Type(() => WhyStepDto)
+  steps?: WhyStepDto[];
+}
+
+export class ConcludeWhyDto {
+  @ApiPropertyOptional({ enum: CAUSE_CATEGORIES, description: 'Fishbone category of the recorded cause' })
+  @IsOptional()
+  @IsIn(CAUSE_CATEGORIES)
+  category?: string | null;
+}
+
 export class MemberDto {
   @ApiPropertyOptional()
   @Matches(ID, { message: 'Invalid user id' })
@@ -266,6 +307,52 @@ export class ParetoQueryDto {
   @IsOptional()
   @IsString()
   compare?: string;
+}
+
+/** Shared filters of the quality views (machine entries). */
+class QualityFilterDto {
+  @ApiPropertyOptional({ description: 'From day (inclusive), e.g. 2026-11-01; default: 30 days before `to`' })
+  @IsOptional()
+  @IsString()
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'To day (inclusive); default today' })
+  @IsOptional()
+  @IsString()
+  to?: string;
+
+  @ApiPropertyOptional({ description: 'Machine code' }) @IsOptional() @IsString() @MaxLength(50) machine?: string;
+
+  @ApiPropertyOptional({ description: 'Product id' })
+  @IsOptional()
+  @Matches(ID, { message: 'Invalid product' })
+  product?: string;
+}
+
+export class CheckSheetQueryDto extends QualityFilterDto {
+  @ApiPropertyOptional({ description: 'Columns: day (default) | machine | shift | product' })
+  @IsOptional()
+  @IsString()
+  by?: string;
+
+  @ApiPropertyOptional({ description: 'scrap (default) | rework | all' })
+  @IsOptional()
+  @IsString()
+  disposition?: string;
+}
+
+export class PChartQueryDto extends QualityFilterDto {
+  @ApiPropertyOptional({ description: 'p (default) | laney' }) @IsOptional() @IsString() method?: string;
+
+  @ApiPropertyOptional({ description: 'Baseline start day; with baselineTo, limits come from this period only' })
+  @IsOptional()
+  @Matches(DAY, { message: 'Use a date like 2026-11-01' })
+  baselineFrom?: string;
+
+  @ApiPropertyOptional({ description: 'Baseline end day (inclusive)' })
+  @IsOptional()
+  @Matches(DAY, { message: 'Use a date like 2026-11-01' })
+  baselineTo?: string;
 }
 
 export class RuleSettingDto {

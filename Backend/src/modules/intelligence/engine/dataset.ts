@@ -90,6 +90,16 @@ export interface MachineEntry {
   good: number;
   capacity: number;
   performance: number;
+  /** Optional defect lines classifying some of `scrap` (disposition scrap) and `rework` (rework). */
+  defects: Array<{ typeId: string; disposition: 'scrap' | 'rework'; qty: number }>;
+}
+
+export interface DefectTypeRec {
+  id: string;
+  code: string;
+  name: string;
+  category: string | null;
+  active: boolean;
 }
 
 export interface ProductEntry {
@@ -168,6 +178,7 @@ export interface Dataset {
   materials: MaterialRec[];
   suppliers: Array<{ id: string; name: string; creditDays: number }>;
   customers: Array<{ id: string; name: string }>;
+  defectTypes: DefectTypeRec[];
   /** From the comparison start onward (also later than the period end, for stock rebuilding). */
   machineEntries: MachineEntry[];
   productEntries: ProductEntry[];

@@ -19,6 +19,7 @@ import { Field } from '@/components/form/fields';
 import { BasisNote, ReadinessBadge, SectionLabel } from './shared';
 import { fmtUnit, METHODOLOGY_LABELS, STAGE_ORDER } from './format';
 import type { Person, Project } from './types';
+import { WhyChains } from './WhyChains';
 
 const FISHBONE = ['man', 'machine', 'method', 'material', 'measurement', 'environment'] as const;
 const FISHBONE_LABEL: Record<string, string> = { man: 'People', machine: 'Machine', method: 'Method', material: 'Material', measurement: 'Measurement', environment: 'Environment' };
@@ -241,6 +242,7 @@ export default function ProjectDetailPage() {
               })}
             </div>
           </Panel>
+          <WhyChains project={p} manage={manage} base={base} onChange={setData} />
         </TabsContent>
 
         <TabsContent value="actions" className="mt-4">

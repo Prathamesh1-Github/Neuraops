@@ -1,18 +1,19 @@
 # Session handoff: Operations Intelligence
 
-Hand this file to a new session first. Written 2026-11-21 at the end of the session that built Operations Intelligence phases 1 and 2.
+Hand this file to a new session first. Written 2026-11-21 after Operations Intelligence phases 1 and 2; updated the same day after phase 3 steps 1–3 (defect capture, SPC, 5 Whys).
 
 ## Start here
 
 1. Read `CLAUDE.md`, then `Memory.md` (living project state; update it after every task, with evidence), then `docs/OPERATIONS_INTELLIGENCE_PLAN.md` (assessment, framework readiness, architecture, phases, owner decisions in §18a).
 2. Branch: **`feature/operations-intelligence`**, pushed to `origin`. It was cut from `pre-development` @ `98fe522`.
    - `28d83a0` Operations Intelligence phase 1
-   - the commit after it: phase 2 plus this file
+   - `549d110` phase 2 plus this file (pushed; CI green, incl. Docker image builds)
+   - phase 3 steps 1–3: uncommitted at the time of writing (check `git status`)
 3. Check that everything still passes before changing anything (run from `Backend/`):
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 156 unit tests
-   npm run test:e2e    # expect 200 e2e tests on neuraops_test (never the dev DB)
+   npm test            # expect 183 unit tests
+   npm run test:e2e    # expect 211 e2e tests on neuraops_test (never the dev DB)
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
    ```
 
@@ -83,6 +84,14 @@ Pages: dashboard, problems, problem detail, register, project detail, Pareto, fr
 - closing problems that later scans no longer find;
 - 5 improvement projects at different stages.
 
+### Phase 3 so far (steps 1–3)
+
+- **Defect capture (OI-7, optional):** `defect_types` master (`/defect-types`, read = `production.view`, change = `production.edit`) and `production_defects` lines on the **machine** entry (operators enter machine entries first; the product entry copies scrap from them). Σ scrap lines ≤ scrap units, Σ rework lines ≤ rework units; the remainder is shown as "Not classified", never spread over types. Update without `defects` keeps the lines; `[]` clears. Files: `production/defect-types*.ts`, `production.rules.ts` (`validateDefects`), form `ProductionInputForm.tsx`, page `DefectTypesPage.tsx`.
+- **Quality views** (`operations/quality.ts`, `operations/spc.ts`, page `operations/QualityPage.tsx`, route `/operations/quality`): defect check sheet; scrap p-chart per machine entry with varying limits, optional baseline, Western Electric 1–4, σz and Laney p′ (user's choice, never automatic). On the demo data σz ≈ 13, so a plain p-chart flags most entries; the page says so. Product defect tolerance is a separate specification line. No capability (no measured variables).
+- **Pareto:** `scrap-by-defect`, `rework-by-defect` (by defect or category). **Detection:** scrap-rise evidence lists the recorded defects and says the largest is not necessarily the cause.
+- **5 Whys** (`oi_why_chains`, `WhyChains.tsx` under the project's Causes tab): concluding records the last answer as a *suspected* cause and freezes the chain; verification stays the existing evidence-based cause flow. The fishbone panel already existed.
+- **Demo:** profile `defects:` blocks; Shivneri classifies from day −42 (IMM-01 black-specks episode −21…−15), Rajhans from −35. Uses its own random stream, so the rest of the story is unchanged.
+
 ### Docs updated
 
 `README.md`, `API_DOCUMENTATION.md`, `MANUFACTURING_INTELLIGENCE.md`, `docs/REMEDIATION_LOG.md` (R27), `Memory.md`.
@@ -105,6 +114,8 @@ Pages: dashboard, problems, problem detail, register, project detail, Pareto, fr
   - `neuraops-before-operations-intelligence-20261121-124417.dump`
   - `neuraops-before-oi-kpi-targets-20261121-133106.dump`
 - **`neuraops_demo_oi`:** a fully generated demo with Operations history. All accounts share one password, given to the owner in chat. It is not stored anywhere, so ask the owner. Whether to swap it in for `neuraops` is the owner's call.
+- **`neuraops_demo_p3`:** generated 2026-11-21 with phase 3 data (defects) and all 7 migrations. Company users and the Super Admin have passwords given to the owner in chat only. The click-through added three test 5 Whys chains (and suspected causes) to Shivneri project CI-0003.
+- The dev DB `neuraops` does **not** have `20261121200000_oi_defect_capture` or `20261121210000_oi_why_chains`. Both are additive; take a `pg_dump` first, as before.
 - **`neuraops_test`:** used only by the e2e suite.
 
 ## Gotchas learned this session
@@ -119,7 +130,8 @@ Pages: dashboard, problems, problem detail, register, project detail, Pareto, fr
 
 ## Not done or known gaps
 
-- The new pages have **never been opened in a browser**. Do a click-through first: Operations dashboard → problem → start a project → stages → targets.
+- Browser click-through done 2026-11-21 (headless Chrome via `playwright-core` from a scratch folder, not a repo dependency) on `neuraops_demo_p3`: no errors. There are still no automated frontend tests.
+- `Field` (`components/form/fields.tsx`) only links its label to the control when given `htmlFor`; many existing forms omit it (the new phase 3 dialogs pass it).
 - Detection runs on demand only; the API has no scheduler (phase 5).
 - Machine breakdown days have no machine entries in the demo data, so availability during breakdowns is invisible (A13 in Memory.md).
 - The old consumption-based check A11 (`stock-unreconciled` ignoring counts) is unrelated to this work and still open.
@@ -128,13 +140,15 @@ Pages: dashboard, problems, problem detail, register, project detail, Pareto, fr
 
 The plan doc §16 has the full phase table. Suggested order:
 
-1. **Defect capture (OI-7, optional fields).**
+Steps 1–3 below are **done** (see "Phase 3 so far"). Continue with step 4.
+
+1. ~~**Defect capture (OI-7, optional fields).**~~
    - Add a `defect_types` master and optional defect lines (code, qty) on the product/machine daily entry.
    - Use a migration with RLS. Run any change to stock or production history past `docs/BUSINESS_RULE_DECISIONS.md`. Adding optional lines doesn't change history.
    - Then add `scrap` by defect type to the Pareto explorer and a defect check sheet.
-2. **SPC.** A p-chart of scrap fraction per entry (attribute data that exists now): centre line, varying control limits, Western Electric rules. Keep control limits clearly separate from specification limits. Don't calculate capability.
-3. **RCA records.** 5 Whys chains and fishbone on projects (causes already have fishbone categories), linked to evidence.
-4. **FMEA register.** Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects.
+2. ~~**SPC.**~~ A p-chart of scrap fraction per entry (attribute data that exists now): centre line, varying control limits, Western Electric rules. Keep control limits clearly separate from specification limits. Don't calculate capability.
+3. ~~**RCA records.**~~ 5 Whys chains and fishbone on projects (causes already have fishbone categories), linked to evidence.
+4. **FMEA register.** Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects. Occurrence evidence can come from defect lines (rate of a defect type for the item's machine/product), shown next to the user's rating, never replacing it. The AIAG & VDA (2019) Action Priority table must be checked against the owner's copy of the handbook before it is relied on.
 5. **A3 and DMAIC one-pagers.** Printable views composed from the project record.
 6. **Poka-Yoke proposals.** Record proposals, test them and verify their effectiveness.
 

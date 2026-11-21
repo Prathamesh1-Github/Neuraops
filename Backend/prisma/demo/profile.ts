@@ -111,6 +111,21 @@ export interface MachineEvent {
   note: string;
 }
 
+/**
+ * Defect capture (Operations Intelligence phase 3, optional operator fields): from `startDay` the
+ * production manager has a defect list and operators classify the scrap on most machine entries.
+ */
+export interface DefectProfile {
+  startDay: number;
+  types: Array<{ code: string; name: string; category: string; description?: string }>;
+  /** Usual defect mix by product key: defect code → weight. */
+  mix: Record<string, Record<string, number>>;
+  /** Share of entries on which the operator records defect lines. */
+  coverage: number;
+  /** A defect that dominates on a machine for a while (e.g. a worn nozzle), as extra weight. */
+  episodes?: Array<{ machine: string; from: number; to: number; code: string; weight: number; note: string }>;
+}
+
 export interface Profile {
   key: string;
   company: Body & { name: string; email: string };
@@ -183,6 +198,8 @@ export interface Profile {
   };
   /** Operations Intelligence: detection routine, triage and improvement projects. */
   operations?: OperationsProfile;
+  /** Optional defect lines on machine entries. */
+  defects?: DefectProfile;
   /** Machine status at the end (today). */
   finalStatus: Record<string, 'RUNNING' | 'IDLE' | 'UNDER_MAINTENANCE' | 'BREAKDOWN'>;
   seed: number;
