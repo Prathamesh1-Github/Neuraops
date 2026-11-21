@@ -621,12 +621,14 @@ model Production {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company     Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine     Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product     Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
-  defects     ProductionDefect[]
-  downtimes   ProductionDowntime[]
-  changeovers ProductionChangeover[]
+  company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine      Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product      Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  defects      ProductionDefect[]
+  downtimes    ProductionDowntime[]
+  changeovers  ProductionChangeover[]
+  /// The product entry that moved stock for this run (owner decision D8: one record pair per run).
+  productEntry ProductProduction?
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
@@ -820,6 +822,9 @@ model ProductProduction {
   companyId              String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
   productId              String   @map("product_id") @db.Char(24)
   machineId              String?  @map("machine_code")
+  /// The machine entry of the same run (D8). Set by the unified run save, or by the history link tool for
+  /// exact one-to-one matches only. A DB trigger refuses a link whose two records disagree.
+  productionId           String?  @unique @map("production_id") @db.Char(24)
   productionDate         DateTime @default(now()) @map("production_date") @db.Timestamptz(3)
   shift                  Shift    @default(GENERAL)
   totalUnitsProduced     Float    @map("total_units_produced")
@@ -834,6 +839,7 @@ model ProductProduction {
 
   company    Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   product    Product                      @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  production Production?                  @relation(fields: [productionId], references: [id], onDelete: Restrict)
   materials  ProductProductionMaterial[]
   components ProductProductionComponent[]
 

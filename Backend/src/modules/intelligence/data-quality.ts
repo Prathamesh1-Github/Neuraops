@@ -3,6 +3,7 @@ import type { PermissionKey } from '../access/catalog';
 import { fifoLayers, materialMovements, productMovements, stockAt } from './calc/inventory';
 import type { Dataset } from './engine/dataset';
 import { groupBy, pctChange, sum } from './engine/stats';
+import { matchHistory, REASON_LABELS } from '../production/history-link';
 
 /**
  * Data quality checks over the data the reports use. Each check names the permission needed to see it,
@@ -29,6 +30,58 @@ type Check = Omit<DataQualityIssue, 'count' | 'checked' | 'samples'> & {
 const take = (xs: string[]) => xs.slice(0, 10);
 
 const CHECKS: Check[] = [
+  {
+    id: 'production-unlinked-runs',
+    title: 'Production runs that cannot be linked (D8)',
+    module: 'Production',
+    severity: 'medium',
+    description:
+      'Machine and product entries that are not linked to each other and do not match exactly one-to-one (same day, shift, product and machine, equal total, scrap and rework units). Exact matches waiting for the link tool are not counted.',
+    impact:
+      'Output, OEE and stock of these runs may tell different stories. They are never merged or recalculated automatically (owner decision D8).',
+    fix: 'Review them in Production › Run links and correct the entries where needed. Exact matches are linked by the link tool after a backup.',
+    requires: ['production.view'],
+    run: (ds, from) => {
+      const machines = ds.machineEntries
+        .filter((e) => e.date >= from)
+        .map((e) => ({
+          id: e.id,
+          day: dayKey(e.date),
+          shift: e.shift,
+          machine: e.machine,
+          productId: e.productId,
+          total: e.total,
+          scrap: e.scrap,
+          rework: e.rework,
+          linked: e.linked,
+        }));
+      const products = ds.productEntries
+        .filter((e) => e.date >= from)
+        .map((e) => ({
+          id: e.id,
+          day: dayKey(e.date),
+          shift: e.shift,
+          machine: e.machine,
+          productId: e.productId,
+          total: e.total,
+          scrap: e.scrap,
+          rework: e.rework,
+          productionId: e.productionId,
+        }));
+      const r = matchHistory(machines, products);
+      const names = new Map(ds.products.map((x) => [x.id, x.name]));
+      return {
+        count: r.unmatched.length,
+        checked: machines.length + products.length,
+        samples: take(
+          r.unmatched.map(
+            (u) =>
+              `${u.day} ${u.shift} ${u.machine ?? '—'} ${u.productId ? (names.get(u.productId) ?? u.productId) : '—'} (${u.side} entry): ${REASON_LABELS[u.reason]}`,
+          ),
+        ),
+      };
+    },
+  },
   {
     id: 'production-entry-mismatch',
     title: 'Machine and product entries disagree',

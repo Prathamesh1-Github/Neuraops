@@ -153,6 +153,7 @@ export class IntelligenceService {
           defects: { orderBy: { position: 'asc' } },
           downtimes: { orderBy: { position: 'asc' } },
           changeovers: { orderBy: { position: 'asc' } },
+          productEntry: { select: { id: true } },
         },
         orderBy: [{ productionDate: 'asc' }, { id: 'asc' }],
       }),
@@ -273,6 +274,7 @@ export class IntelligenceService {
           qty: l.quantity,
         })),
         stops: e.downtimes.map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
+        linked: !!e.productEntry,
         changeoverLines: e.changeovers.map((l) => ({
           fromProductId: l.fromProductId,
           toProductId: l.toProductId,
@@ -291,6 +293,7 @@ export class IntelligenceService {
         rework: e.reworkUnits,
         good: e.goodUnitsProduced,
         materialCost: e.materialCost,
+        productionId: e.productionId,
         materials: e.materials.map((m) => ({
           code: m.materialCode,
           estimated: m.estimatedQuantity,

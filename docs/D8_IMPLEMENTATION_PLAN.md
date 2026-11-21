@@ -1,6 +1,6 @@
 # D8 — Unified production recording and production orders: implementation plan
 
-**Status:** plan for approval (2026-11-21). **No production workflow has been changed.** Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
+**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slice 1 done; slices 2–6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
 
 ## 1. Existing behaviour (inspected in code, 2026-11-21)
 

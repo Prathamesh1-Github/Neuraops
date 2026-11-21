@@ -94,6 +94,8 @@ export interface MachineEntry {
   defects: Array<{ typeId: string; disposition: 'scrap' | 'rework'; qty: number }>;
   /** Optional downtime reason lines: minutes of `downtime` + `changeover` by reason (owner decision D9). */
   stops: Array<{ reasonId: string; minutes: number }>;
+  /** Linked to the product entry of the same run (D8). */
+  linked: boolean;
   /** Optional changeover detail (owner decision D11). */
   changeoverLines: Array<{ fromProductId: string; toProductId: string; internal: number; external: number }>;
 }
@@ -125,6 +127,8 @@ export interface ProductEntry {
   rework: number;
   good: number;
   materialCost: number;
+  /** Machine entry of the same run (D8), when linked. */
+  productionId: string | null;
   materials: Array<{ code: string; estimated: number | null; actual: number | null }>;
   components: Array<{ productId: string; qty: number }>;
 }

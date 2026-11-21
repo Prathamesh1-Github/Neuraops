@@ -37,6 +37,7 @@ import FiveSPage, { FiveSAuditForm, FiveSAuditPage } from '@/pages/operations/Fi
 import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
+import RunLinksPage from '@/pages/RunLinksPage';
 import MaintenancePage from '@/pages/maintenance/MaintenancePage';
 import MaintenanceJobPage from '@/pages/maintenance/MaintenanceJobPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
@@ -183,6 +184,7 @@ export default function App() {
               <Route path="production" element={P('production.view', <ProductionPage />)} />
               <Route path="defect-types" element={P('production.view', <DefectTypesPage />)} />
               <Route path="downtime-reasons" element={P('production.view', <DowntimeReasonsPage />)} />
+              <Route path="run-links" element={P('production.view', <RunLinksPage />)} />
               <Route path="maintenance" element={P('maintenance.view', <MaintenancePage />)} />
               <Route path="maintenance/:id" element={P('maintenance.view', <MaintenanceJobPage />)} />
 

@@ -44,6 +44,7 @@ export function machineEntry(p: Partial<MachineEntry> & { date: Date; machine: s
     defects: p.defects ?? [],
     stops: p.stops ?? [],
     changeoverLines: p.changeoverLines ?? [],
+    linked: p.linked ?? false,
   };
 }
 
@@ -59,6 +60,7 @@ export function productEntry(
     rework: 0,
     good: p.total - scrap,
     materialCost: 0,
+    productionId: null,
     materials: [],
     components: [],
     ...p,

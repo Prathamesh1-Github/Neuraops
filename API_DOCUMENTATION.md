@@ -256,6 +256,7 @@ Module: `production`.
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry |
 | DELETE | `/production/:id` | Delete a production entry |
+| GET | `/production/history-links` | D8: linked runs, exact matches not yet linked, and every unmatched machine/product entry with the reason (review only; linking is done by `npm run production:link-history` after a backup). For a linked run, `PUT /production/:id` refuses quantity, product, machine, shift and date changes |
 | GET / POST / PUT / DELETE | `/downtime-reasons[/:id]` | Downtime reasons (D9): the list creates the company's 7 standard reasons if missing. `code`, `name`, `planned`, `description`, `active`. Standard reasons keep code and name and cannot be deleted. Reading needs `production.view`; changes need `production.edit` |
 | GET / POST / PUT / DELETE | `/defect-types[/:id]` | Defect-type master (`code`, `name`, `category`, `description`, `active`). Reading needs `production.view`; changes need `production.edit`. Delete refused while a defect line uses the type |
 

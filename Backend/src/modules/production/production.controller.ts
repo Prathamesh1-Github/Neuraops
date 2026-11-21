@@ -4,13 +4,17 @@ import { ModuleAccess } from '../../common/auth/access.decorators';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { DaysQueryDto, ProductionBatchDto, ProductionDto, ProductionQueryDto } from './production.dto';
+import { ProductionHistoryService } from './production-history.service';
 import { ProductionService } from './production.service';
 
 @ApiTags('Machine production (OEE)')
 @ModuleAccess('production')
 @Controller('production')
 export class ProductionController {
-  constructor(private readonly production: ProductionService) {}
+  constructor(
+    private readonly production: ProductionService,
+    private readonly history: ProductionHistoryService,
+  ) {}
 
   @Get('summary')
   @ApiOp(
@@ -20,6 +24,15 @@ export class ProductionController {
   @ApiOkResponse({ description: '{ days, overall, trend, perMachine, latest, previous }' })
   summary(@Query() q: DaysQueryDto) {
     return this.production.summary(q.days);
+  }
+
+  @Get('history-links')
+  @ApiOp(
+    'Historical run links (D8)',
+    'How many product entries are linked to their machine entry, how many are exact matches not yet linked, and every unmatched entry with the reason. Review only: linking is done by the command-line tool after a backup.',
+  )
+  historyLinks() {
+    return this.history.review();
   }
 
   @Get('latest')

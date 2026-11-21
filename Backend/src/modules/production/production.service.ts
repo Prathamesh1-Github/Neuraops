@@ -255,9 +255,30 @@ export class ProductionService {
   async update(id: string, body: ProductionDto): Promise<JsonObject> {
     const existing = await this.prisma.production.findUnique({
       where: { id },
-      include: { defects: true, downtimes: true, changeovers: true },
+      include: { defects: true, downtimes: true, changeovers: true, productEntry: { select: { id: true } } },
     });
     if (!existing) throw new NotFoundError('Production entry not found');
+    // D8: a linked run's quantities and identity are shared with its stock record; only a correction changes them.
+    if (existing.productEntry) {
+      const changed: string[] = (
+        ['machineId', 'productId', 'shift', 'totalUnitsProduced', 'scrapUnits', 'reworkUnits'] as const
+      ).filter(
+        (k) =>
+          body[k] !== undefined &&
+          String(body[k]).toUpperCase() !== String(productionToDraft(existing)[k]).toUpperCase(),
+      );
+      if (
+        body.productionDate !== undefined &&
+        body.productionDate !== null &&
+        dayKey(new Date(body.productionDate)) !== dayKey(existing.productionDate)
+      )
+        changed.push('productionDate');
+      if (changed.length)
+        throw new BadRequestError(
+          `This run is linked to its stock record, so ${changed.join(', ')} can only be changed by an authorised correction.`,
+          Object.fromEntries(changed.map((k) => [k, 'Linked run: use a correction'])),
+        );
+    }
     if (body.machineId) await this.assertMachine(body.machineId);
     // Saved defect lines are part of the merged record, so lowering scrap below them is refused.
     const draft = mergeDefined(productionToDraft(existing), body);
@@ -285,8 +306,15 @@ export class ProductionService {
 
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
-      const entry = await tx.production.findUnique({ where: { id } });
+      const entry = await tx.production.findUnique({
+        where: { id },
+        include: { productEntry: { select: { id: true } } },
+      });
       if (!entry) throw new NotFoundError('Production entry not found');
+      if (entry.productEntry)
+        throw new BadRequestError(
+          'This machine entry is linked to the product entry that moved stock for the same run. Delete the product entry first (it reverses the stock), then this entry.',
+        );
       await tx.production.delete({ where: { id } });
       await this.audit?.record(
         {
