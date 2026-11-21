@@ -12,8 +12,8 @@ Hand this file to a new session first. Written 2026-11-21 after Operations Intel
 3. Check that everything still passes before changing anything (run from `Backend/`):
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 190 unit tests
-   npm run test:e2e    # expect 217 e2e tests on neuraops_test (never the dev DB)
+   npm test            # expect 195 unit tests
+   npm run test:e2e    # expect 222 e2e tests on neuraops_test (never the dev DB)
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
    ```
 
@@ -155,6 +155,12 @@ Steps 1–3 below are **done** (see "Phase 3 so far"). Continue with step 4.
 3. ~~**RCA records.**~~ 5 Whys chains and fishbone on projects (causes already have fishbone categories), linked to evidence.
 4. ~~**FMEA register.**~~ Done (see "Phase 3 steps 4–5"). Severity / occurrence / detection with a configurable method (RPN or Action Priority), never auto-rated. Link items to problems and projects. Occurrence evidence can come from defect lines (rate of a defect type for the item's machine/product), shown next to the user's rating, never replacing it. The AIAG & VDA (2019) Action Priority table must be checked against the owner's copy of the handbook before it is relied on.
 5. ~~**A3 and DMAIC one-pagers.**~~ Done. Printable views composed from the project record.
-6. **Poka-Yoke proposals.** Record proposals, test them and verify their effectiveness.
+6. ~~**Poka-Yoke proposals.**~~ Done (`operations/pokayoke*.ts`, pages `PokaYokePage.tsx`, `PokaYokeDetailPage.tsx`; approver-only verification with evidence, OI-10).
+
+## Next: phase 4
+
+Owner decisions D8–D13 are in `docs/BUSINESS_RULE_DECISIONS.md`. **Waiting for approval:** the D8 migration approach (`docs/D8_UNIFIED_PRODUCTION_PROPOSAL.md`, approach A recommended) and resetting `neuraops_test` before the mould master (`docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md`). **Can be built now:** downtime reasons (D9: 7 starter reasons per company + own reasons, Σ reason minutes ≤ downtime + changeover, unclassified remainder), changeover lines (D11: from/to product, total, internal, external minutes with activities, consistent totals), maintenance jobs (D10: Maintenance role records, Production Manager approves, operators request; approved completion sets last-maintenance date, next date only with a configured interval, no automatic release to running), 5S audits (D13: standard checklist and scoring, company items allowed).
+
+6. (kept for reference) **Poka-Yoke proposals.** Record proposals, test them and verify their effectiveness.
 
 Every phase is a vertical slice: DB → rules → API → frontend → permissions → audit → unit and e2e tests → demo environment → docs and Memory.md.

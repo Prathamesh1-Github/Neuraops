@@ -287,11 +287,12 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     key: 'poka-yoke',
     letter: 'T',
     name: 'Poka-Yoke — mistake proofing',
-    readiness: 'not-ready',
-    reason: 'No error records (loading, SKU, packing, setup errors); only credit-note reasons.',
-    usesData: ['Credit note reasons'],
-    missingData: ['Error / defect records by type'],
-    availableIn: [],
+    readiness: 'partial',
+    reason:
+      'Proposals are recorded, tried and verified by an approver with evidence; recorded defect rates before vs during the trial are shown as evidence. Errors other than defects (loading, SKU, packing, setup) are not recorded.',
+    usesData: ['Defect lines (optional)', 'FMEA items', 'Credit note reasons'],
+    missingData: ['Error records other than defects (loading, SKU, packing, setup)'],
+    availableIn: ['Operations › Poka-Yoke'],
     phase: 3,
   },
   {

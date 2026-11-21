@@ -438,6 +438,7 @@ model Product {
   customerProducts   CustomerProduct[]
   productions        Production[]
   fmeaItems          OiFmeaItem[]
+  pokaYokes          OiPokaYoke[]
   productProductions ProductProduction[]
   orders             Order[]
   invoiceItems       InvoiceItem[]
@@ -652,6 +653,7 @@ model DefectType {
   company   Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lines     ProductionDefect[]
   fmeaItems OiFmeaItem[]
+  pokaYokes OiPokaYoke[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -1372,6 +1374,7 @@ model OiProblem {
   company   Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   project   OiProject?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
   fmeaItems OiFmeaItem[]
+  pokaYokes OiPokaYoke[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1437,6 +1440,7 @@ model OiProject {
   events       OiProjectEvent[]
   whyChains    OiWhyChain[]
   fmeaItems    OiFmeaItem[]
+  pokaYokes    OiPokaYoke[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1620,6 +1624,7 @@ model OiFmeaItem {
   defectType DefectType?    @relation(fields: [defectTypeId], references: [id], onDelete: SetNull)
   product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
   ratings    OiFmeaRating[]
+  pokaYokes  OiPokaYoke[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1651,6 +1656,68 @@ model OiFmeaRating {
 
   @@index([companyId, itemId, createdAt])
   @@map("oi_fmea_ratings")
+}
+
+enum OiPokaYokeKind {
+  /// Makes the error impossible or stops the process before a defect is made (Shingo: control).
+  PREVENTION @map("prevention")
+  /// Signals the error or defect immediately so it is corrected (Shingo: warning).
+  DETECTION  @map("detection")
+}
+
+enum OiPokaYokeMethod {
+  CONTACT     @map("contact")
+  FIXED_VALUE @map("fixed_value")
+  MOTION_STEP @map("motion_step")
+}
+
+enum OiPokaYokeStatus {
+  PROPOSED @map("proposed")
+  TRIAL    @map("trial")
+  VERIFIED @map("verified")
+  REJECTED @map("rejected")
+}
+
+/// Mistake-proofing proposal: proposed, tried, then verified (only by an approver, with evidence, owner
+/// decision OI-10) or rejected. Recorded defect rates before and during the trial are evidence, not a verdict.
+model OiPokaYoke {
+  id                   String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number               String
+  title                String
+  description          String
+  kind                 OiPokaYokeKind
+  method               OiPokaYokeMethod
+  status               OiPokaYokeStatus @default(PROPOSED)
+  defectTypeId         String?          @map("defect_type_id") @db.Char(24)
+  fmeaItemId           String?          @map("fmea_item_id") @db.Char(24)
+  projectId            String?          @map("project_id") @db.Char(24)
+  problemId            String?          @map("problem_id") @db.Char(24)
+  machineCode          String?          @map("machine_code")
+  productId            String?          @map("product_id") @db.Char(24)
+  trialFrom            DateTime?        @map("trial_from") @db.Timestamptz(3)
+  trialTo              DateTime?        @map("trial_to") @db.Timestamptz(3)
+  testResult           String?          @map("test_result")
+  verificationEvidence String?          @map("verification_evidence")
+  verifiedBy           String?          @map("verified_by")
+  verifiedAt           DateTime?        @map("verified_at") @db.Timestamptz(3)
+  rejectionReason      String?          @map("rejection_reason")
+  createdById          String?          @map("created_by_id") @db.Char(24)
+  createdByEmail       String?          @map("created_by_email")
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  defectType DefectType? @relation(fields: [defectTypeId], references: [id], onDelete: SetNull)
+  fmeaItem   OiFmeaItem? @relation(fields: [fmeaItemId], references: [id], onDelete: Restrict)
+  project    OiProject?  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  problem    OiProblem?  @relation(fields: [problemId], references: [id], onDelete: Restrict)
+  product    Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@map("oi_poka_yokes")
 }
 
 /// Per-company overrides of detection-rule parameters and priority weights (defaults live in code).
@@ -1856,6 +1923,7 @@ model Company {
   oiSettings         OiSetting[]
   oiKpiTargets       OiKpiTarget[]
   oiFmeaItems        OiFmeaItem[]
+  oiPokaYokes        OiPokaYoke[]
 
   @@index([status])
   @@index([createdAt])

@@ -49,6 +49,7 @@ export const NAV: NavGroup[] = [
       { title: 'Pareto', path: '/operations/pareto', icon: BarChart3, permission: 'operations.view', description: 'Rank scrap, downtime, losses, variance and claims by where they happen', keywords: '80 20 abc ranking' },
       { title: 'Quality', path: '/operations/quality', icon: ClipboardCheck, permission: 'operations.view', description: 'Scrap p-chart with control limits and the defect check sheet', keywords: 'spc control chart p-chart western electric check sheet defects tally' },
       { title: 'FMEA', path: '/operations/fmea', icon: ShieldAlert, permission: 'operations.view', description: 'Failure modes, effects and causes rated by severity, occurrence and detection (traditional RPN)', keywords: 'fmea pfmea risk rpn severity occurrence detection failure mode' },
+      { title: 'Poka-Yoke', path: '/operations/poka-yoke', icon: ShieldCheck, permission: 'operations.view', description: 'Mistake-proofing proposals, trials and verification', keywords: 'poka yoke mistake proofing error proofing device' },
       { title: 'Framework readiness', path: '/operations/frameworks', icon: Compass, permission: 'operations.view', description: 'Which operational-excellence frameworks your data supports', keywords: 'tpm smed spc fmea vsm toc mrp kanban' },
     ],
   },

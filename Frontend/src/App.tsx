@@ -31,6 +31,8 @@ import QualityPage from '@/pages/operations/QualityPage';
 import FmeaPage from '@/pages/operations/FmeaPage';
 import FmeaDetailPage from '@/pages/operations/FmeaDetailPage';
 import OnePagerPage from '@/pages/operations/OnePagerPage';
+import PokaYokePage from '@/pages/operations/PokaYokePage';
+import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
@@ -142,6 +144,8 @@ export default function App() {
               <Route path="operations/quality" element={P('operations.view', <QualityPage />)} />
               <Route path="operations/fmea" element={P('operations.view', <FmeaPage />)} />
               <Route path="operations/fmea/:id" element={P('operations.view', <FmeaDetailPage />)} />
+              <Route path="operations/poka-yoke" element={P('operations.view', <PokaYokePage />)} />
+              <Route path="operations/poka-yoke/:id" element={P('operations.view', <PokaYokeDetailPage />)} />
               <Route path="operations/frameworks" element={P('operations.view', <FrameworksPage />)} />
               <Route path="operations/settings" element={P('operations.view', <OperationsSettingsPage />)} />
               <Route path="operations/targets" element={P('operations.view', <TargetsPage />)} />

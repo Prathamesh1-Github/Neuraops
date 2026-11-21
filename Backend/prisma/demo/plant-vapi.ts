@@ -1272,6 +1272,19 @@ export const vapi: Profile = {
         ],
       },
     ],
+    pokaYoke: [
+      {
+        title: 'Hinge flex check fixture at the press',
+        description:
+          'Go/no-go fixture flexes every 50th cap’s hinge three times before packing; a cracked hinge stops the batch.',
+        kind: 'detection',
+        method: 'contact',
+        defect: 'HINGE',
+        machine: 'IMM-23',
+        fmea: 0,
+        steps: [[-20, { do: 'propose' }]],
+      },
+    ],
     projects: [
       {
         title: 'Body mould cooling channel blockage on IMM-21',

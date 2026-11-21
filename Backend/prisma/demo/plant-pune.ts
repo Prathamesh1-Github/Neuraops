@@ -1368,6 +1368,37 @@ export const pune: Profile = {
         ],
       },
     ],
+    pokaYoke: [
+      {
+        title: 'Nozzle-tip temperature interlock on IMM-01',
+        description:
+          'Thermocouple on each hot-runner nozzle tip; the press stops injecting when a tip exceeds 290 °C, before resin degrades into black specks.',
+        kind: 'prevention',
+        method: 'fixed_value',
+        defect: 'BLKSPK',
+        machine: 'IMM-01',
+        fmea: 0,
+        steps: [
+          [-16, { do: 'propose' }],
+          [
+            -13,
+            {
+              do: 'trial',
+              from: -13,
+              result: 'Interlock tripped twice in the first week on tip 3; tip replaced each time.',
+            },
+          ],
+          [
+            -3,
+            {
+              do: 'verify',
+              evidence:
+                'Black specks fell after the interlock went in (see before/during comparison); interlock tested by heating tip 3 to 295 °C — press stopped within one cycle.',
+            },
+          ],
+        ],
+      },
+    ],
     projects: [
       {
         title: 'Compressor trips on the stretch blow moulder',

@@ -13,7 +13,12 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟥 approval | Merging the two entry screens |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided 2026-11-21: unified production record + production orders; **migration approach proposed, awaiting approval** ([proposal](D8_UNIFIED_PRODUCTION_PROPOSAL.md)) | Building the unified entry and production orders |
+| D9 | Downtime reasons | 🟩 decided 2026-11-21 | — |
+| D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 | — |
+| D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 | — |
+| D12 | Mould master; leftover empty tables | 🟩 decided 2026-11-21 (mould master in Phase 4; no table dropped without impact assessment + approval) | Dropping any table |
+| D13 | 5S audits | 🟩 decided 2026-11-21 | — |
 
 ---
 
@@ -99,3 +104,27 @@ Independent of the basis: machine cost should come from a machine-hour rate × c
 **Options:** (a) keep both, plus a data-quality check (today); (b) **one shift entry per machine and product** that records time *and* moves stock, so the machine entry becomes the stock transaction; (c) the product entry carries time and creates the machine entry.
 
 **Recommendation:** (b), because it removes double entry for operators and makes OEE and stock agree by construction. **Approval needed**: it changes how the plant records production, and historical pairs would be linked rather than merged.
+
+**Decision (owner, 2026-11-21):** adopt a **unified production record**: one run/shift record linked to machine, product, mould, shift and, where there is one, the production order. The same record drives machine performance (OEE), product output, production KPIs and stock. No duplicate machine and product entries. **Production orders** are the planning and execution layer and are linked to the actual production records. Traceability and historical data are preserved. **Before any existing workflow changes**, the current implementation is inspected and a migration approach proposed: see [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md) (awaiting approval of the approach; no workflow has changed yet).
+
+---
+
+## D9 — Downtime reasons 🟩
+
+**Decision (owner, 2026-11-21):** every company starts with seven standard reasons — Breakdown, Mould change, Material shortage, No operator, Power cut, Quality hold, Planned maintenance — and can add and manage its own. Reason lines on a machine entry are optional. Σ reason minutes ≤ downtime + changeover minutes of the entry; the rest stays **unclassified** (users are never forced to pick a reason). Existing downtime totals and OEE are unchanged.
+
+## D10 — Maintenance jobs 🟩
+
+**Decision (owner, 2026-11-21):** a **Maintenance** role records and manages maintenance jobs; **Production Managers** oversee and approve; **Operators** report machine problems and maintenance requests. When a job is completed **and approved**: the machine's last-maintenance date is set automatically; the next-maintenance date is set only when a maintenance interval is configured for the machine; history is kept; the machine is **not** declared operational automatically — that needs a recorded inspection/release.
+
+## D11 — Changeovers 🟩
+
+**Decision (owner, 2026-11-21):** changeover lines record from-product, to-product, total minutes, internal minutes (machine stopped) and external minutes (machine running), with activities. Times are validated so totals are consistent (see the implementation notes in the OI plan).
+
+## D12 — Mould master and leftover tables 🟩
+
+**Decision (owner, 2026-11-21):** the mould master (with machine/product relationships and mould history) is part of Phase 4. No existing empty or leftover table is dropped without an inspection of its dependencies, migration history and references, a documented impact assessment, a safe migration and approval.
+
+## D13 — 5S audits 🟩
+
+**Decision (owner, 2026-11-21):** a standard 5S checklist and scoring method is the default; companies may customise checklist items while the scoring structure stays consistent.

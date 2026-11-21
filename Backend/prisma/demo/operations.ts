@@ -19,6 +19,7 @@ import type { Stage } from '../../src/modules/operations/lifecycle';
 import { OperationsService, type Caller } from '../../src/modules/operations/operations.service';
 import { ProjectsService } from '../../src/modules/operations/projects.service';
 import { FmeaService } from '../../src/modules/operations/fmea.service';
+import { PokaYokeService } from '../../src/modules/operations/pokayoke.service';
 import { day } from './calendar';
 import { isPast, setClock } from './clock';
 import type { OnboardedCompany } from './platform';
@@ -79,6 +80,25 @@ export interface FmeaStory {
   steps: Array<[number, FmeaStep]>;
 }
 
+/** One step of a Poka-Yoke proposal (verification is an approver's act, with evidence: owner decision OI-10). */
+export type PokaStep =
+  | { do: 'propose'; by?: Who }
+  | { do: 'trial'; from: number; to?: number; result?: string; by?: Who }
+  | { do: 'verify'; evidence: string; by?: Who }
+  | { do: 'reject'; reason: string; by?: Who };
+
+export interface PokaStory {
+  title: string;
+  description: string;
+  kind: 'prevention' | 'detection';
+  method: 'contact' | 'fixed_value' | 'motion_step';
+  defect?: string;
+  machine?: string;
+  /** Index of the FMEA story this proposal addresses. */
+  fmea?: number;
+  steps: Array<[number, PokaStep]>;
+}
+
 export interface OperationsProfile {
   /** Weekday of the routine detection run (1 = Monday). */
   scanWeekday: number;
@@ -95,6 +115,8 @@ export interface OperationsProfile {
   projects: ProjectStory[];
   /** FMEA register entries the production team builds (runs at 09:15). */
   fmea?: FmeaStory[];
+  /** Poka-Yoke proposals (run at 09:16, after the FMEA work). */
+  pokaYoke?: PokaStory[];
 }
 
 export class OperationsPlayer {
@@ -102,6 +124,8 @@ export class OperationsPlayer {
   private readonly projects: ProjectsService;
   private readonly fmea: FmeaService;
   private readonly fmeaIds = new Map<number, string>();
+  private readonly poka: PokaYokeService;
+  private readonly pokaIds = new Map<number, string>();
   private readonly ids = new Map<string, string>();
   private readonly done = new Set<string>();
   private lastScan: Date | null = null;
@@ -117,6 +141,52 @@ export class OperationsPlayer {
     this.ops = new OperationsService(prisma, new IntelligenceService(prisma), audit);
     this.projects = new ProjectsService(prisma, this.ops, audit);
     this.fmea = new FmeaService(prisma, audit);
+    this.poka = new PokaYokeService(prisma, audit);
+  }
+
+  private async runPoka(i: number, story: PokaStory, step: PokaStep): Promise<void> {
+    const who = step.by ?? (step.do === 'verify' ? 'admin' : 'production');
+    const id = this.pokaIds.get(i);
+    if (step.do === 'propose') {
+      const defect = story.defect
+        ? await this.c.as(this.p.actors[who], () =>
+            this.prisma.defectType.findFirstOrThrow({ where: { code: story.defect } }),
+          )
+        : null;
+      const res = await this.as(who, (c) =>
+        this.poka.create(
+          {
+            title: story.title,
+            description: story.description,
+            kind: story.kind,
+            method: story.method,
+            defectTypeId: defect?.id,
+            machineCode: story.machine,
+            fmeaItemId: story.fmea === undefined ? undefined : this.fmeaIds.get(story.fmea),
+          },
+          c,
+        ),
+      );
+      this.pokaIds.set(i, res.id);
+      return;
+    }
+    if (!id) return;
+    const ymd = (d: number) => day(d).toISOString().slice(0, 10);
+    if (step.do === 'trial')
+      await this.as(who, (c) =>
+        this.poka.update(
+          id,
+          {
+            status: 'trial',
+            trialFrom: ymd(step.from),
+            trialTo: step.to === undefined ? undefined : ymd(step.to),
+            testResult: step.result,
+          },
+          c,
+        ),
+      );
+    else if (step.do === 'verify') await this.as(who, (c) => this.poka.verify(id, { evidence: step.evidence }, c));
+    else await this.as(who, (c) => this.poka.update(id, { status: 'rejected', rejectionReason: step.reason }, c));
   }
 
   private async runFmea(i: number, story: FmeaStory, step: FmeaStep): Promise<void> {
@@ -216,6 +286,15 @@ export class OperationsPlayer {
         if (sd > d || this.done.has(key)) continue;
         if (!this.at(d, 9, 15)) break;
         await this.runFmea(i, story, step);
+        this.done.add(key);
+      }
+    }
+    for (const [i, story] of (cfg.pokaYoke ?? []).entries()) {
+      for (const [j, [sd, step]] of story.steps.entries()) {
+        const key = `poka:${i}:${j}`;
+        if (sd > d || this.done.has(key)) continue;
+        if (!this.at(d, 9, 16)) break;
+        await this.runPoka(i, story, step);
         this.done.add(key);
       }
     }
