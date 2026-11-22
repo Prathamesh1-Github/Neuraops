@@ -329,7 +329,23 @@ export const windowDays = (raw: string | undefined, fallback: number): number =>
 /** Refusal for deleting either record of a unified run (D8). Shared by the machine and product entry deletes. */
 export function unifiedRunNotDeletable(): ConflictError {
   return new ConflictError(
-    'This production run was saved with the production run entry and cannot be deleted. Wrong figures are fixed with an authorised correction, which keeps the original record; the correction workflow is not available yet.',
+    'This production run was saved with the production run entry and cannot be deleted. Wrong figures are fixed with an authorised correction, which keeps the original record.',
     { id: 'Production run: use a correction' },
+  );
+}
+
+/** D8 slice 4: a record replaced by a correction is history; it never changes again. */
+export function supersededRecord(): ConflictError {
+  return new ConflictError(
+    'This record was replaced by a correction and is kept as history. Open the corrected record instead.',
+    { id: 'Corrected original: kept as history' },
+  );
+}
+
+/** D8 slice 4 (decision 1): once corrected, the original and the replacement pair are correction history. */
+export function correctedRunNotDeletable(): ConflictError {
+  return new ConflictError(
+    'This run has been corrected, so the original and the corrected records are kept as correction history and cannot be deleted. Wrong figures are fixed with another correction.',
+    { id: 'Corrected run: kept as history' },
   );
 }

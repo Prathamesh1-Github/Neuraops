@@ -8,6 +8,7 @@ import { ledgerFromRow, ledgerTotals, SALES_LEDGER_INCLUDE } from '../orders/ord
 import { purchaseLedgerTotals } from '../ledgers/purchase-ledger.rules';
 import { oldestOverdue, overdueAmount, RECEIVABLE_INCLUDE, receivableOf } from '../ledgers/receivables';
 import { aggregateOee, groupBy } from '../production/oee';
+import { ACTIVE } from '../production/active-records';
 
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 export const INVENTORY_DEFAULTS = { orderingCost: 2000, setupCost: 5000, holdingRate: 20, windowDays: 30 };
@@ -91,7 +92,7 @@ export class DashboardService {
       }),
       this.prisma.product.findMany({ orderBy: NATURAL }),
       this.prisma.productProduction.findMany({
-        where: { productionDate: { gte: since } },
+        where: { productionDate: { gte: since }, ...ACTIVE },
         include: { materials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
         orderBy: NATURAL,
       }),
@@ -193,7 +194,7 @@ export class DashboardService {
     const since14 = addDays(today, -13);
     const [productions, machines, inventory, openOrders, monthInvoices, sales, purchases, finances] = await Promise.all(
       [
-        this.prisma.production.findMany({ where: { productionDate: { gte: since14 } }, orderBy: NATURAL }),
+        this.prisma.production.findMany({ where: { productionDate: { gte: since14 }, ...ACTIVE }, orderBy: NATURAL }),
         this.prisma.machine.findMany({ orderBy: { machineId: 'asc' } }),
         this.inventory(q),
         this.prisma.order.findMany({

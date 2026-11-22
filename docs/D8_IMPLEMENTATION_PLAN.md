@@ -1,6 +1,6 @@
 # D8 — Unified production recording and production orders: implementation plan
 
-**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slices 1–3 done (slice 2: `POST /production/runs`, rollout mode, idempotency; slice 3: run entry screen, unified runs not deletable, audited time edits, stock preview, Super Admin mode screen); slices 4–6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
+**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slices 1–3 and 4a done (slice 2: `POST /production/runs`, rollout mode, idempotency; slice 3: run entry screen, unified runs not deletable, audited time edits, stock preview, Super Admin mode screen; 4a: authorised corrections API, shared active-record filter); 4b (correction screen), 5 and 6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
 
 ## 1. Existing behaviour (inspected in code, 2026-11-21)
 
@@ -124,6 +124,61 @@ Owner decisions for the slice (2026-11-22): **A** over-order warning and `produc
 | Idempotency in the UI | On Save the key (`crypto.randomUUID`, or `getRandomValues` without HTTPS) and the exact JSON body are written to `localStorage` (`neuraops:pending:<userId>:production-runs`) before sending; the form is locked; network error / timeout / 5xx / 401 / 429 = uncertain → banner with *Retry* that resends the stored body unchanged; 400/403/404/409/422 = definitive refusal → pending cleared, errors shown on the runs, the next save gets a new key. Sign-out clears only that user's pending submissions. |
 | Records page | Unified runs show a lock instead of the delete menu (machine and product tabs). |
 
-**Temporary limitation until slice 4:** a unified run cannot be deleted and its quantities, product, machine, shift, date and ideal cycle time cannot be changed, so a wrong quantity **cannot be fixed at all** until the authorised correction workflow (slice 4, Q1/Q2) exists. Only time-only fields can be edited (with a reason). Pilot companies should be told before they start.
+**Temporary limitation until slice 4 (resolved in the backend by 4a; the correction screen comes with 4b):** a unified run cannot be deleted and its quantities, product, machine, shift, date and ideal cycle time cannot be changed, so a wrong quantity **cannot be fixed at all** until the authorised correction workflow (slice 4, Q1/Q2) exists. Only time-only fields can be edited (with a reason). Pilot companies should be told before they start.
 
 **Tests:** e2e `production-run-entry.e2e-spec.ts` (9: marking, delete refused via API and DB, immutable column, audited time edit + refusals + operator 403, legacy edit and history-linked delete unchanged, preview = what the save does and writes nothing, shortage/overlap warned and refused independently, errors name the run, Super Admin history, tenant isolation and legacy refusal); unit `production-run.rules.spec.ts` (4). Browser walkthrough 44/44 on a throwaway demo DB (see `Memory.md` §13).
+
+## 10. Slice 4 — authorised corrections
+
+Owner decisions 1–7 and the mandatory requirements: see D8 *Slice 4 decisions* in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md). Built in two commits: **4a** (backend) then **4b** (frontend).
+
+### 10.1 Slice 4a scope (written before coding, 2026-11-22)
+
+**Migration `20261122170000_d8_corrections` (additive):**
+
+| Object | Purpose | Effect on existing rows |
+|---|---|---|
+| `productions.superseded_at`, `superseded_by_id`; same on `product_productions` (nullable; composite FK to the replacement, `RESTRICT`; check: both set or both null) | marks an original as replaced | none (all stay active) |
+| `production_corrections` (RLS, insert-only for the app, composite FKs `RESTRICT` to the original and replacement machine entry and stock record, each unique) | the correction record: reason, before/after, stock effect, original and replacement periods, previous-period confirmation, who | new, empty |
+| Trigger: an original can be marked superseded only when its correction row exists; a superseded row can never change again (not un-superseded, no edits) | correction history is frozen | none |
+| Trigger: defect, downtime, changeover, material and component lines of a superseded record cannot be inserted, changed or deleted | original detail preserved | none |
+
+No backfill, no quantity, stock or money change. `production.correct` is a new catalogue action on the existing Production module: the startup catalogue sync grants it to every existing Company Admin and Production Manager role (no data migration). Rollback while no correction exists: drop the table, triggers, indexes and columns. **Not applied to the dev DB** (four D8 migrations then pending there).
+
+**Shared filter** — `production/active-records.ts`: `ACTIVE` (`{ supersededAt: null }`) and `INCLUDING_CORRECTED` (explicit historical access). Applied to the 15 analytic reads (production list/summary/latest ×2/machineAverage, dashboard ×2, intelligence dataset ×2, finance ×2, FMEA, Poka-Yoke, product-entry list/usage) and the 6 write-path guards (machine-day overlap/minutes, run-save stock clash, the three preview checks, legacy product-entry clash) plus the history linker. Delete-guard counts (machines, products, changeovers) and lookups by id use `INCLUDING_CORRECTED`. A unit test scans the source and fails if any production or product-entry read names neither.
+
+**API:**
+- `POST /production/:id/corrections` (`production.correct`; `:id` = the machine entry of a linked pair): `{ reason, confirmPreviousPeriod?, productId?, machineId?, productionDate?, shift?, totalUnitsProduced?, scrapUnits?, reworkUnits?, idealCycleTime?, defects?, downtimes?, changeovers?, actualMaterialUsed? }`. Omitted fields keep the original's values; defect/stop/changeover lines are copied unless sent. Raw material: the actuals sent, else the original's actuals when product and total are unchanged, else the BOM estimate.
+- `POST /production/:id/corrections/preview` (`production.correct`): runs the same correction in a transaction that is always rolled back; returns before/after, changed fields, the net stock effect per item, periods, whether confirmation is needed, saved finance records to review, or the refusal.
+- `GET /production/:id/corrections` (`production.view`): the whole correction chain of a run (original ↔ replacements).
+- `GET /production?includeCorrected=true` and `GET /productproduction?includeCorrected=true`: superseded records included and marked.
+- Refusals: unlinked entry (409), already superseded (409, names the replacement), nothing changed (400), operator / missing permission (403), other company (404), net stock below zero (400), previous period without confirmation (409, names both periods), any existing validation/duplicate/overlap rule (400).
+- `PUT` and `DELETE` on a superseded record or a replacement: 409 (time edits go to the active replacement; corrected pairs are not deletable).
+
+**Transaction (one, all or nothing):** (1) lock the original machine entry and its stock record (`FOR UPDATE`), re-read, refuse if unlinked or superseded; (2) machine-day advisory locks of the original and the replacement, sorted; (3) product rows (both products and their components), then raw-material rows (both BOMs), sorted; (4) validate the replacement with the machine-entry rules and the stock-clash check (excluding the original); (5) give back the original's raw materials and components (`PRODUCTION_REVERSAL`); (6) post the replacement through `insertEntry` + `record()` (same recording source; `record()` checks every shortage against the restored levels); (7) take back the original's finished goods (`PRODUCTION_REVERSAL`), refused if that product would end below zero — so every item is checked on the net effect; (8) insert the correction row, mark both originals superseded; (9) audit `production.run_corrected`. Reversal movements are dated at the original's production date, the new ones at the replacement's, so the ledger's history by date shows the corrected run. Time edits and product-entry deletes now lock their row first, so every path that changes an existing run uses the same order.
+
+**Finance (decision 5):** live figures (reports, dashboard, `finance/suggest`, inventory value) follow the replacement date. Saved `finances` rows are never changed; the response lists the saved months whose figures need review: raw-material cost, production volume (original and replacement months) and opening/closing inventory value (from the earlier of the two months to the current month).
+
+**Tests:** unit (rules, source scan); e2e `production-corrections.e2e-spec.ts`: quantity and identity corrections, history-linked pair (keeps `machine_entry`, then undeletable), net stock (partly consumed output allowed, below zero refused, extra material needed), failed correction leaves nothing, previous period confirmation, finance records untouched and listed, permission/tenant/unlinked/superseded refusals, delete and edit refusals (API and DB), two concurrent corrections = one 201 + one 409, correction concurrent with a run save, preview = correction and writes nothing, and a reconciliation test: a corrected run and a run saved with the corrected figures give the same production, dashboard, report, OEE, finance, stock, quality and OI figures.
+
+### 10.2 Slice 4a as built (2026-11-22)
+
+Built as scoped in 10.1, with these differences found while building:
+- **No partial indexes.** Prisma's schema diff does not track them (they would show as drift); the existing `(company_id, production_date)` indexes serve the active readers.
+- **Child-line triggers** cover `production_defects`, `production_downtimes`, `production_changeovers`, `product_production_materials` and `product_production_components`; `production_corrections` also has a consistency trigger (each side is a machine entry with its own stock record; original ≠ replacement) and a reason check (1–500 characters).
+- **`ProductionCorrection` registered in `src/database/tenant-models.ts`.** Without it, reads outside a transaction ran without the tenant context and RLS returned nothing.
+- **`changedFields`** lists `materials` only when `actualMaterialUsed` was sent and differs; otherwise material follows the corrected product or quantity (BOM estimate). A correction that changes none of the eight correctable fields (or the material sent) is refused: defect, stop and changeover lines alone are edited on the run.
+- **Ledger label** of `PRODUCTION_REVERSAL` is now "Production reversed (entry deleted or corrected)"; the movement reason says `Corrected: <reason>`.
+- **Lock order everywhere:** the correction, `PUT /production/:id` (now locks the run's rows first and re-checks they are not superseded) and `DELETE /productproduction/:id` (locks its row first) take row locks before advisory and stock locks.
+
+| Part | Where |
+|---|---|
+| Migration | `20261122170000_d8_corrections` (verified on a scratch DB: applies cleanly, `prisma migrate diff` shows no drift; scratch DB dropped). **Not applied to the dev DB.** |
+| Shared filter | `production/active-records.ts` (`ACTIVE`, `INCLUDING_CORRECTED`, `activeUnless`); applied at 23 read sites (15 analytic, 6 guards, 2 linker); by-id lookups, history and the machine/product delete-guard counts use `INCLUDING_CORRECTED` |
+| Correction | `production/production-correction.service.ts` (transaction, preview by rollback, history), `production-correction.rules.ts` (changed fields, periods, finance review, stock effect), `production-correction.dto.ts` |
+| Guards | `production.service.ts` (`update` refuses superseded, `remove` refuses corrected originals and replacements), `product-production.service.ts` (`remove` likewise), `production.rules.ts` (`supersededRecord`, `correctedRunNotDeletable`) |
+| Permission | `production.correct` in `access/catalog.ts` (Company Admin; Production Manager via `all('production')`; not operators or custom roles) |
+
+**Tests:** unit `active-records.spec.ts` (5: source scan — every production/product-entry read names the filter; per-file counts of active reads; delete guards keep history) and `production-correction.rules.spec.ts` (4). E2E `production-corrections.e2e-spec.ts` (12) and `production-corrections-reconciliation.e2e-spec.ts` (6: two identical plants, one corrected and one saved directly; production lists/summary/latest/machine averages, product entries, material usage, stock levels and ledger reconciliation, dashboard, every implemented report, KPIs, data quality, finance suggestions for every touched month, OI overview/measures/check sheet/p-chart/SMED, every Pareto measure × dimension, FMEA and Poka-Yoke evidence all equal). Removing `ACTIVE` from one reader (intelligence dataset) makes the reconciliation suite and the source scan fail. Totals: unit 237/237, e2e 292/292.
+
+**Known limits (4a):** no correction screen yet (4b); renaming a machine code still fails for linked or corrected runs (slice 1 behaviour; the database refuses the cascaded change); saved finance records are listed for review, never recalculated.

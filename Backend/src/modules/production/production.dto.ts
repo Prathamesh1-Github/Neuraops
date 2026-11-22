@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import { DefectDispositions, Shifts } from '../../common/enums';
 import {
   DateField,
@@ -112,6 +112,11 @@ export class ProductionQueryDto extends DateRangeQueryDto {
   @IsOptional()
   @IsString()
   machineId?: string;
+
+  @ApiPropertyOptional({ description: 'true = also list records replaced by a correction (D8), marked supersededAt' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  includeCorrected?: string;
 }
 
 export class DaysQueryDto {

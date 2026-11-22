@@ -9,6 +9,7 @@ import { runDataQuality } from './data-quality';
 import { FILTER_KEYS, resolvePeriod, type Dataset, type Filters, type ReportContext } from './engine/dataset';
 import type { ReportResult } from './engine/types';
 import { canOpen, runReport } from './reports';
+import { ACTIVE } from '../production/active-records';
 
 export interface Caller {
   can: (permission: string) => boolean;
@@ -148,7 +149,7 @@ export class IntelligenceService {
       this.prisma.defectType.findMany({ orderBy: { code: 'asc' } }),
       this.prisma.downtimeReason.findMany({ orderBy: { code: 'asc' } }),
       this.prisma.production.findMany({
-        where: { productionDate: { gte: since } },
+        where: { productionDate: { gte: since }, ...ACTIVE },
         include: {
           defects: { orderBy: { position: 'asc' } },
           downtimes: { orderBy: { position: 'asc' } },
@@ -158,7 +159,7 @@ export class IntelligenceService {
         orderBy: [{ productionDate: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.productProduction.findMany({
-        where: { productionDate: { gte: since } },
+        where: { productionDate: { gte: since }, ...ACTIVE },
         include: { materials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
         orderBy: [{ productionDate: 'asc' }, { id: 'asc' }],
       }),

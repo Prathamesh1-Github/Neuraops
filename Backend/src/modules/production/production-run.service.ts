@@ -29,6 +29,7 @@ import {
   type PreviewMaterial,
   type PreviewProduct,
 } from './production-run.rules';
+import { ACTIVE } from './active-records';
 import { ProductionDto } from './production.dto';
 import { ProductionService, type PreparedEntry } from './production.service';
 
@@ -284,6 +285,7 @@ export class ProductionRunService {
         shift,
         productionDate: { gte: day, lt: addDays(day, 1) },
         OR: [{ machineId: p.m.machineId }, { machineId: null }],
+        ...ACTIVE,
       },
       select: { productionId: true },
     });
@@ -405,7 +407,13 @@ export class ProductionRunService {
 
       const [machineEntry, stockEntry] = await Promise.all([
         tx.production.findFirst({
-          where: { machineId: p.m.machineId, shift, productId: entries[i].productId!, productionDate: range },
+          where: {
+            machineId: p.m.machineId,
+            shift,
+            productId: entries[i].productId!,
+            productionDate: range,
+            ...ACTIVE,
+          },
           select: { id: true },
         }),
         tx.productProduction.findFirst({
@@ -414,6 +422,7 @@ export class ProductionRunService {
             shift,
             productionDate: range,
             OR: [{ machineId: p.m.machineId }, { machineId: null }],
+            ...ACTIVE,
           },
           select: { productionId: true },
         }),
@@ -434,7 +443,7 @@ export class ProductionRunService {
       const [machineId] = dayId.split('|');
       const day = startOfDay(slot.day);
       const saved = await tx.production.aggregate({
-        where: { machineId, productionDate: { gte: day, lt: addDays(day, 1) } },
+        where: { machineId, productionDate: { gte: day, lt: addDays(day, 1) }, ...ACTIVE },
         _sum: { plannedProductionTime: true },
       });
       const total = (saved._sum.plannedProductionTime ?? 0) + slot.minutes;

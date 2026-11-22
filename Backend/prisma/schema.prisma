@@ -620,17 +620,24 @@ model Production {
   oee                    Float                 @default(0)
   /// How the entry was saved (D8): the machine daily entry, or the unified run entry (never deleted; corrected).
   recordedVia            ProductionRecordedVia @default(MACHINE_ENTRY) @map("recorded_via")
+  /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
+  supersededAt           DateTime?             @map("superseded_at") @db.Timestamptz(3)
+  supersededById         String?               @map("superseded_by_id") @db.Char(24)
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine      Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product      Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
-  defects      ProductionDefect[]
-  downtimes    ProductionDowntime[]
-  changeovers  ProductionChangeover[]
+  company                  Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine                  Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product                  Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  defects                  ProductionDefect[]
+  downtimes                ProductionDowntime[]
+  changeovers              ProductionChangeover[]
   /// The product entry that moved stock for this run (owner decision D8: one record pair per run).
-  productEntry ProductProduction?
+  productEntry             ProductProduction?
+  supersededBy             Production?            @relation("ProductionSupersededBy", fields: [companyId, supersededById], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaced                 Production[]           @relation("ProductionSupersededBy")
+  correctionsAsOriginal    ProductionCorrection[] @relation("CorrectionOriginalProduction")
+  correctionsAsReplacement ProductionCorrection[] @relation("CorrectionReplacementProduction")
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
@@ -848,32 +855,71 @@ model ProductionRunSubmission {
   @@map("production_run_submissions")
 }
 
+/// D8 slice 4: an authorised correction of a linked run (owner decisions Q1/Q2). The original machine entry and
+/// stock record are kept and marked superseded; the replacement pair holds the corrected figures. Insert-only.
+model ProductionCorrection {
+  id                        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId                 String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  originalProductionId      String   @unique @map("original_production_id") @db.Char(24)
+  originalProductEntryId    String   @unique @map("original_product_entry_id") @db.Char(24)
+  replacementProductionId   String   @unique @map("replacement_production_id") @db.Char(24)
+  replacementProductEntryId String   @unique @map("replacement_product_entry_id") @db.Char(24)
+  reason                    String
+  changedFields             String[] @map("changed_fields")
+  before                    Json
+  after                     Json
+  stockEffect               Json     @map("stock_effect")
+  originalPeriod            String   @map("original_period")
+  replacementPeriod         String   @map("replacement_period")
+  previousPeriodConfirmed   Boolean  @default(false) @map("previous_period_confirmed")
+  correctedById             String?  @map("corrected_by_id") @db.Char(24)
+  correctedByEmail          String?  @map("corrected_by_email")
+  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company                 Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  originalProduction      Production        @relation("CorrectionOriginalProduction", fields: [companyId, originalProductionId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  originalProductEntry    ProductProduction @relation("CorrectionOriginalProductEntry", fields: [companyId, originalProductEntryId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacementProduction   Production        @relation("CorrectionReplacementProduction", fields: [companyId, replacementProductionId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacementProductEntry ProductProduction @relation("CorrectionReplacementProductEntry", fields: [companyId, replacementProductEntryId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([companyId, id])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("production_corrections")
+}
+
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
 model ProductProduction {
-  id                     String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId              String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId              String   @map("product_id") @db.Char(24)
-  machineId              String?  @map("machine_code")
+  id                     String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId              String    @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  productId              String    @map("product_id") @db.Char(24)
+  machineId              String?   @map("machine_code")
   /// The machine entry of the same run (D8). Set by the unified run save, or by the history link tool for
   /// exact one-to-one matches only. A DB trigger refuses a link whose two records disagree.
-  productionId           String?  @unique @map("production_id") @db.Char(24)
-  productionDate         DateTime @default(now()) @map("production_date") @db.Timestamptz(3)
-  shift                  Shift    @default(GENERAL)
-  totalUnitsProduced     Float    @map("total_units_produced")
-  scrapUnits             Float    @default(0) @map("scrap_units")
-  reworkUnits            Float    @default(0) @map("rework_units")
-  goodUnitsProduced      Float    @default(0) @map("good_units_produced")
-  goodUnitsWithoutRework Float    @default(0) @map("good_units_without_rework")
-  materialCost           Float    @default(0) @map("material_cost")
+  productionId           String?   @unique @map("production_id") @db.Char(24)
+  productionDate         DateTime  @default(now()) @map("production_date") @db.Timestamptz(3)
+  shift                  Shift     @default(GENERAL)
+  totalUnitsProduced     Float     @map("total_units_produced")
+  scrapUnits             Float     @default(0) @map("scrap_units")
+  reworkUnits            Float     @default(0) @map("rework_units")
+  goodUnitsProduced      Float     @default(0) @map("good_units_produced")
+  goodUnitsWithoutRework Float     @default(0) @map("good_units_without_rework")
+  materialCost           Float     @default(0) @map("material_cost")
   notes                  String?
-  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
+  supersededAt           DateTime? @map("superseded_at") @db.Timestamptz(3)
+  supersededById         String?   @map("superseded_by_id") @db.Char(24)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company    Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  product    Product                      @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
-  production Production?                  @relation(fields: [productionId], references: [id], onDelete: Restrict)
-  materials  ProductProductionMaterial[]
-  components ProductProductionComponent[]
+  company                  Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product                  Product                      @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  production               Production?                  @relation(fields: [productionId], references: [id], onDelete: Restrict)
+  materials                ProductProductionMaterial[]
+  components               ProductProductionComponent[]
+  supersededBy             ProductProduction?           @relation("ProductProductionSupersededBy", fields: [companyId, supersededById], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaced                 ProductProduction[]          @relation("ProductProductionSupersededBy")
+  correctionsAsOriginal    ProductionCorrection[]       @relation("CorrectionOriginalProductEntry")
+  correctionsAsReplacement ProductionCorrection[]       @relation("CorrectionReplacementProductEntry")
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
@@ -2158,34 +2204,35 @@ model Company {
   auditLogs      AuditLog[]
   emailMessages  EmailMessage[]
 
-  suppliers          Supplier[]
-  rawMaterials       RawMaterial[]
-  packagingMaterials PackagingMaterial[]
-  machines           Machine[]
-  manualJobs         ManualJob[]
-  products           Product[]
-  businessCustomers  BusinessCustomer[]
-  productions        Production[]
-  maintenanceJobs    MaintenanceJob[]
-  defectTypes        DefectType[]
-  downtimeReasons    DowntimeReason[]
-  productProductions ProductProduction[]
-  stockIntakes       StockIntake[]
-  purchaseLedgers    PurchaseLedger[]
-  orders             Order[]
-  salesLedgers       SalesLedger[]
-  invoices           Invoice[]
-  finances           Finance[]
-  stockMovements     StockMovement[]
-  oiProblems         OiProblem[]
-  oiProjects         OiProject[]
-  oiSettings         OiSetting[]
-  oiKpiTargets       OiKpiTarget[]
-  oiFmeaItems        OiFmeaItem[]
-  oiPokaYokes        OiPokaYoke[]
-  runSubmissions     ProductionRunSubmission[]
-  fiveSItems         FiveSItem[]
-  fiveSAudits        FiveSAudit[]
+  suppliers             Supplier[]
+  rawMaterials          RawMaterial[]
+  packagingMaterials    PackagingMaterial[]
+  machines              Machine[]
+  manualJobs            ManualJob[]
+  products              Product[]
+  businessCustomers     BusinessCustomer[]
+  productions           Production[]
+  maintenanceJobs       MaintenanceJob[]
+  defectTypes           DefectType[]
+  downtimeReasons       DowntimeReason[]
+  productProductions    ProductProduction[]
+  stockIntakes          StockIntake[]
+  purchaseLedgers       PurchaseLedger[]
+  orders                Order[]
+  salesLedgers          SalesLedger[]
+  invoices              Invoice[]
+  finances              Finance[]
+  stockMovements        StockMovement[]
+  oiProblems            OiProblem[]
+  oiProjects            OiProject[]
+  oiSettings            OiSetting[]
+  oiKpiTargets          OiKpiTarget[]
+  oiFmeaItems           OiFmeaItem[]
+  oiPokaYokes           OiPokaYoke[]
+  runSubmissions        ProductionRunSubmission[]
+  productionCorrections ProductionCorrection[]
+  fiveSItems            FiveSItem[]
+  fiveSAudits           FiveSAudit[]
 
   @@index([status])
   @@index([createdAt])

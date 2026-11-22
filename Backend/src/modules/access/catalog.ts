@@ -164,7 +164,18 @@ export const MODULES: readonly ModuleDefinition[] = [
     icon: 'Factory',
     core: false,
     dependsOn: ['machines', 'products', 'inventory'],
-    actions: [VIEW, CREATE, EDIT, DELETE],
+    actions: [
+      VIEW,
+      CREATE,
+      EDIT,
+      DELETE,
+      // D8 Q2: Company Admin and Production Manager (via all('production')); never operators.
+      {
+        action: 'correct',
+        name: 'Correct runs',
+        description: 'Correct the quantities, product, machine, date or shift of a saved run; the original is kept',
+      },
+    ],
   },
   {
     key: 'suppliers',

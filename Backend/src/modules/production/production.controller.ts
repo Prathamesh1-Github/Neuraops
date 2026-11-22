@@ -11,6 +11,8 @@ import {
   ProductionQueryDto,
   UpdateProductionDto,
 } from './production.dto';
+import { ProductionCorrectionDto } from './production-correction.dto';
+import { ProductionCorrectionService } from './production-correction.service';
 import { ProductionHistoryService } from './production-history.service';
 import { ProductionRunBatchDto, ProductionRunPreviewDto, ProductionRunService } from './production-run.service';
 import { ProductionService } from './production.service';
@@ -23,6 +25,7 @@ export class ProductionController {
     private readonly production: ProductionService,
     private readonly history: ProductionHistoryService,
     private readonly runs: ProductionRunService,
+    private readonly corrections: ProductionCorrectionService,
   ) {}
 
   @Get('summary')
@@ -102,7 +105,10 @@ export class ProductionController {
   }
 
   @Get()
-  @ApiOp('List production entries', 'Newest first. Product is populated (productName, productId).')
+  @ApiOp(
+    'List production entries',
+    'Newest first. Product is populated (productName, productId). Records replaced by a correction (D8) are left out unless includeCorrected=true; they carry supersededAt and supersededById.',
+  )
   @ApiOkResponse({ description: '{ productions }' })
   list(@Query() q: ProductionQueryDto) {
     return this.production.list(q);
@@ -118,6 +124,57 @@ export class ProductionController {
   @ApiValidationErrors()
   create(@Body() body: ProductionDto) {
     return this.production.create(body);
+  }
+
+  @Post(':id/corrections/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('production.correct')
+  @ApiOp(
+    'Preview a correction of a linked run (D8)',
+    'Runs the correction in a transaction that is always rolled back: changed fields, before/after, the net stock effect per item, the reporting periods (and whether confirmation is needed) and the saved finance records to review — or the refusal (canCorrect: false). Writes nothing.',
+  )
+  @ApiIdParam()
+  @ApiOkResponse({
+    description:
+      '{ canCorrect, changedFields, before, after, stockEffect, periods, financeReview } | { canCorrect: false, refusal }',
+  })
+  @ApiValidationErrors()
+  @ApiNotFound('Production entry')
+  previewCorrection(
+    @Session() s: AuthSession,
+    @Param('id', ObjectIdPipe) id: string,
+    @Body() body: ProductionCorrectionDto,
+  ) {
+    return this.corrections.preview(id, body, { userId: s.userId, email: s.email });
+  }
+
+  @Post(':id/corrections')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermission('production.correct')
+  @ApiOp(
+    'Correct a linked run (D8)',
+    '`:id` is the machine entry of a linked run (unified or history-linked). The original machine entry and stock record are kept and marked superseded; a new linked pair holds the corrected product, machine, date, shift, quantities or ideal cycle time; stock is reversed and re-posted in the same transaction and checked on the net effect; the correction is recorded and audited. `reason` is required; `confirmPreviousPeriod: true` is required when a previous reporting period is touched (409 PREVIOUS_PERIOD_CONFIRMATION_REQUIRED otherwise). 409 for an unlinked entry or one already corrected.',
+  )
+  @ApiIdParam()
+  @ApiCreatedResponse({
+    description: '{ message, correctionId, changedFields, before, after, stockEffect, periods, financeReview }',
+  })
+  @ApiValidationErrors()
+  @ApiNotFound('Production entry')
+  correct(@Session() s: AuthSession, @Param('id', ObjectIdPipe) id: string, @Body() body: ProductionCorrectionDto) {
+    return this.corrections.correct(id, body, { userId: s.userId, email: s.email });
+  }
+
+  @Get(':id/corrections')
+  @ApiOp(
+    'Correction history of a run (D8)',
+    'Every correction in the chain of this record (original → corrections → current record), with reason, changed fields, before/after, stock effect, periods, who and when.',
+  )
+  @ApiIdParam()
+  @ApiOkResponse({ description: '{ productionId, currentProductionId, recordedVia, corrected, corrections }' })
+  @ApiNotFound('Production entry')
+  correctionHistory(@Param('id', ObjectIdPipe) id: string) {
+    return this.corrections.history(id);
   }
 
   @Put(':id')

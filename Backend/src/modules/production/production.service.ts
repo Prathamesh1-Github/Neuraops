@@ -5,7 +5,7 @@ import { BadRequestError, NotFoundError, ValidationFailedError } from '../../com
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
 import { mergeDefined } from '../../common/serialization/json';
-import { advisoryLock } from '../../database/locks';
+import { advisoryLock, lockProductionRun } from '../../database/locks';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
 import type { Machine, Prisma, Production, ProductionRecordedVia } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -24,8 +24,11 @@ import {
   type DowntimeLineData,
   type DowntimeReasonRef,
   unifiedRunNotDeletable,
+  supersededRecord,
+  correctedRunNotDeletable,
 } from './production.rules';
 import { validateChangeovers, type ChangeoverLineData } from './changeovers';
+import { ACTIVE, activeUnless, INCLUDING_CORRECTED } from './active-records';
 
 /**
  * What a unified run's machine entry may change in place (owner decision D8 Q6, approved list for slice 3): operator,
@@ -178,6 +181,8 @@ export class ProductionService {
       where: {
         machineId: q.machineId ? String(q.machineId).toUpperCase() : undefined,
         productionDate: dateRange(q.from, q.to),
+        // D8 slice 4: corrected originals only on request ("Show corrected originals").
+        ...activeUnless(q.includeCorrected === 'true'),
       },
       include: { product: true, ...WITH_DEFECTS },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
@@ -202,6 +207,7 @@ export class ProductionService {
       where: {
         machineId: m.machineId,
         productionDate: { gte: day, lt: addDays(day, 1) },
+        ...ACTIVE,
         ...(selfId ? { id: { not: selfId } } : {}),
       },
       select: { shift: true, productId: true, plannedProductionTime: true },
@@ -235,7 +241,10 @@ export class ProductionService {
       await this.writeDefects(tx, created.id, lines, false);
       await this.writeDowntimes(tx, created.id, stops, false);
       await this.writeChangeovers(tx, created.id, changes, false);
-      return tx.production.findUniqueOrThrow({ where: { id: created.id }, include: WITH_DEFECTS });
+      return tx.production.findUniqueOrThrow({
+        where: { id: created.id, ...INCLUDING_CORRECTED },
+        include: WITH_DEFECTS,
+      });
     });
     return { message: 'Production entry saved', productionData: serializeProduction(row) };
   }
@@ -279,9 +288,11 @@ export class ProductionService {
     tx: Tx,
     { m, data, lines, stops, changes }: PreparedEntry,
     recordedVia: ProductionRecordedVia = 'MACHINE_ENTRY',
+    /** D8 slice 4: the machine entry this one replaces (a correction); left out of the overlap check. */
+    replacing?: string,
   ): Promise<Production> {
     await this.assertProduct(data.productId, tx);
-    await this.assertNoOverlap(tx, m, data); // also sees entries saved earlier in the same batch
+    await this.assertNoOverlap(tx, m, data, replacing); // also sees entries saved earlier in the same batch
     const row = await tx.production.create({ data: { ...data, recordedVia } });
     await this.writeDefects(tx, row.id, lines, false);
     await this.writeDowntimes(tx, row.id, stops, false);
@@ -308,10 +319,11 @@ export class ProductionService {
 
   async update(id: string, body: UpdateProductionDto): Promise<JsonObject> {
     const existing = await this.prisma.production.findUnique({
-      where: { id },
+      where: { id, ...INCLUDING_CORRECTED },
       include: { defects: true, downtimes: true, changeovers: true, productEntry: { select: { id: true } } },
     });
     if (!existing) throw new NotFoundError('Production entry not found');
+    if (existing.supersededAt) throw supersededRecord();
     // D8: a linked run's quantities and identity are shared with its stock record; only a correction changes them.
     if (existing.productEntry) {
       const changed: string[] = (
@@ -359,6 +371,14 @@ export class ProductionService {
     const data = validateProduction(draft);
     await this.assertProduct(data.productId);
     const row = await this.prisma.transaction(async (tx) => {
+      // Lock order shared with corrections (D8 slice 4): the run's rows first, then the machine-day lock below.
+      await lockProductionRun(tx, id);
+      const now = await tx.production.findUnique({
+        where: { id, ...INCLUDING_CORRECTED },
+        select: { supersededAt: true },
+      });
+      if (!now) throw new NotFoundError('Production entry not found');
+      if (now.supersededAt) throw supersededRecord();
       const onEntry = new Set(existing.defects.map((l) => l.defectTypeId));
       const lines = validateDefects(draft, data, await this.defectTypes([draft], tx), onEntry);
       const stops = validateDowntimes(
@@ -373,7 +393,10 @@ export class ProductionService {
       if (body.defects !== undefined) await this.writeDefects(tx, id, lines, true);
       if (body.downtimes !== undefined) await this.writeDowntimes(tx, id, stops, true);
       if (body.changeovers !== undefined) await this.writeChangeovers(tx, id, changes, true);
-      const saved = await tx.production.findUniqueOrThrow({ where: { id }, include: WITH_DEFECTS });
+      const saved = await tx.production.findUniqueOrThrow({
+        where: { id, ...INCLUDING_CORRECTED },
+        include: WITH_DEFECTS,
+      });
       if (unified) {
         const before = runEditableSnapshot(existing);
         const after = runEditableSnapshot(saved);
@@ -413,10 +436,18 @@ export class ProductionService {
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
       const entry = await tx.production.findUnique({
-        where: { id },
+        where: { id, ...INCLUDING_CORRECTED },
         include: { productEntry: { select: { id: true } } },
       });
       if (!entry) throw new NotFoundError('Production entry not found');
+      // D8 slice 4: a corrected original or a replacement is correction history.
+      if (
+        entry.supersededAt ||
+        (await tx.productionCorrection.count({
+          where: { OR: [{ originalProductionId: id }, { replacementProductionId: id }] },
+        }))
+      )
+        throw correctedRunNotDeletable();
       // D8: a unified run is never deleted; it is corrected, which keeps the original (Q1).
       if (entry.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
       if (entry.productEntry)
@@ -448,7 +479,7 @@ export class ProductionService {
     const days = windowDays(daysParam, 14);
     const from = addDays(startOfDay(), -(days - 1));
     const [entries, machines] = await Promise.all([
-      this.prisma.production.findMany({ where: { productionDate: { gte: from } }, orderBy: NATURAL }),
+      this.prisma.production.findMany({ where: { productionDate: { gte: from }, ...ACTIVE }, orderBy: NATURAL }),
       this.prisma.machine.findMany({ orderBy: NATURAL }),
     ]);
     const byDay = groupBy(entries, (e) => dayKey(e.productionDate));
@@ -480,11 +511,14 @@ export class ProductionService {
 
   /** GET /production/latest — every entry from the most recent production day. */
   async latest(): Promise<JsonObject> {
-    const last = await this.prisma.production.findFirst({ orderBy: [{ productionDate: 'desc' }, ...NATURAL] });
+    const last = await this.prisma.production.findFirst({
+      where: ACTIVE,
+      orderBy: [{ productionDate: 'desc' }, ...NATURAL],
+    });
     if (!last) return { latestProductions: [] };
     const day = startOfDay(last.productionDate);
     const rows = await this.prisma.production.findMany({
-      where: { productionDate: { gte: day, lt: addDays(day, 1) } },
+      where: { productionDate: { gte: day, lt: addDays(day, 1) }, ...ACTIVE },
       include: WITH_DEFECTS,
       orderBy: NATURAL,
     });
@@ -493,7 +527,7 @@ export class ProductionService {
 
   /** GET /production/machineaverage — aggregated metrics per machine (all time). */
   async machineAverage(): Promise<JsonObject[]> {
-    const entries = await this.prisma.production.findMany({ orderBy: NATURAL });
+    const entries = await this.prisma.production.findMany({ where: ACTIVE, orderBy: NATURAL });
     return [...groupBy(entries, (e) => e.machineId)].map(([machineId, list]) => ({ machineId, ...aggregateOee(list) }));
   }
 }

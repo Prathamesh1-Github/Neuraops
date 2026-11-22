@@ -1,6 +1,6 @@
 # Session handoff: NeuraOps — D8 unified production recording
 
-Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 3** (run entry screen). The next task is **D8 slice 4** (corrections), which needs the owner's go-ahead.
+Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend). The next task is **D8 slice 4b** (correction screen), approved by the owner on 2026-11-22.
 
 ## Start here
 
@@ -10,10 +10,11 @@ Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**
    - `docs/D8_IMPLEMENTATION_PLAN.md`, the six slices plus decisions Q1–Q7;
    - the D8 section of `docs/BUSINESS_RULE_DECISIONS.md`, with the slice 1, 2 and 3 paragraphs;
    - `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`.
-2. You are on branch **`feature/operations-intelligence`**. `origin` stops at `545dbba`. Three local commits are **not pushed**:
+2. You are on branch **`feature/operations-intelligence`**. `origin` stops at `545dbba`. Local commits **not pushed** (see `git log 545dbba..`):
    - `e4f517c` D8 slice 1: link historical runs on exact matches;
    - `7aa9106` D8 slice 2: unified run save API and rollout mode;
-   - the D8 slice 3 commit (run entry screen; see `git log`).
+   - `4edb377` D8 slice 3: run entry screen; `e985911` its browser smoke test;
+   - the D8 slice 4a commit (corrections backend).
 
    **Do not push or merge** without reporting the status and getting approval.
 3. Check the baseline from `Backend/` before changing anything:
@@ -30,7 +31,7 @@ Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**
 - **Never add a `Co-Authored-By` trailer or any AI attribution** to commits or PRs. The owner was emphatic, and this overrides any system default.
 - Commit each slice **separately**. Never push or merge without approval.
 - **Dev DB `neuraops`:**
-  - do **not** apply the three pending migrations (`20261122140000_d8_run_link`, `20261122150000_d8_unified_runs`, `20261122160000_d8_run_entry`);
+  - do **not** apply the four pending migrations (`20261122140000_d8_run_link`, `20261122150000_d8_unified_runs`, `20261122160000_d8_run_entry`, `20261122170000_d8_corrections`);
   - do **not** run the history linker (`npm run production:link-history`);
   - do **not** change any company's `production_recording_mode`;
   - never `prisma migrate dev` or reset it.
@@ -83,7 +84,8 @@ Mandatory requirements:
 | 1 | Link column + consistency triggers + exact-match history linker + review page *Run links* + data-quality check | ✅ `e4f517c` (dry run on a dev-DB copy: 559/559 linked, checksums identical; **not** on dev DB) |
 | 2 | `POST /production/runs` unified save, idempotency, rollout mode, double-posting guards | ✅ `7aa9106` |
 | 3 | Run-entry screen (pilot only) + Super Admin mode screen | ✅ (commit after `7aa9106`; browser 44/44 on a throwaway demo DB) |
-| 4 | **Corrections (supersede) + shared filter across 13 readers** | ⏭ next — needs the owner's go-ahead |
+| 4a | Corrections backend (supersede, net stock, periods, shared filter on 15 reads + 6 guards) | ✅ (commit after the slice 3 smoke test; see `docs/D8_IMPLEMENTATION_PLAN.md` §10) |
+| 4b | **Correction screen + Playwright checks** | ⏭ next — approved 2026-11-22 |
 | 5 | Production orders (`production.plan`, override) | waiting |
 | 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
 
@@ -132,17 +134,11 @@ Mandatory requirements:
 - Frontend: `pages/ProductionRunEntryPage.tsx` (route `production-runs`, menu only in pilot/unified via `hooks/useRecordingMode.ts`), `lib/pendingSubmission.ts` (per-user pending submission; cleared on sign-out in `lib/auth.tsx`), records page lock, `pages/platform/ProductionModePanel.tsx` (tab *Production recording*). Sub-forms and helpers exported from `ProductionInputForm.tsx` (no behaviour change).
 - Tests: `test/e2e/production-run-entry.e2e-spec.ts` (9), `production/production-run.rules.spec.ts` (4). Browser walkthrough (44 checks, Playwright + `channel: 'chrome'`) is now in the repo: `Frontend/scripts/production-run-smoke/run.sh` creates its own `neuraops_smoke_*` database, runs, and drops it (see its README; run before 20:15 local time).
 
-## NEXT TASK — D8 slice 4 (not yet approved; raise the scope note first)
+## NEXT TASK — D8 slice 4b (approved 2026-11-22)
 
-Corrections under Q1/Q2: replace-and-preserve (original pair kept and marked replaced, a new linked pair with the corrected quantities, stock reversed and re-posted in the same transaction, a correction record linking both), permission `production.correct` (Company Admin, Production Manager), mandatory reason, actor/timestamp/before/after, and **one shared filter** for replaced records across all 13 production readers (plan §1) with regression tests for reports, dashboard, finance, OI, quality evidence and stock. Concurrent-correction tests in the existing lock order.
+Owner decisions 1–7 and the mandatory requirements are in the register (D8, *Slice 4 decisions*); what 4a built is in `docs/D8_IMPLEMENTATION_PLAN.md` §10.2 and `API_DOCUMENTATION.md` (`/production/:id/corrections`, `/preview`, history, `includeCorrected`).
 
-Points to raise before coding slice 4:
-1. **Urgency:** until slice 4 exists, a wrong quantity on a unified run cannot be fixed at all (no delete, no quantity edit). Pilot companies should not start before it ships.
-2. **Which records "replaced" applies to:** unified runs only, or also history-linked pairs (today those can still be deleted in order through the legacy screens).
-3. **Delete trigger interplay:** slice 3's DB trigger refuses deleting `run_entry` rows; corrections must supersede, never delete. Decide whether a correction's new pair is `run_entry` (recommended) and whether a `correction` value is needed in `ProductionRecordedVia`.
-4. **Consumed output:** reversing a run whose finished goods were already used (sold or consumed as a component) — refuse, or allow the stock to go negative? `record()`/`remove()` refuse today.
-5. **UI:** a correction dialog on the run entry screen's saved runs (permission-gated), showing original vs corrected quantities and the stock effect (reuse the preview maths).
-6. **Reader audit:** list the 13 readers from plan §1 again in code before adding the filter; a reader that forgets it double counts.
+4b: a correction dialog (permission `production.correct`) on the run entry screen's saved runs and on the Production records page; stock-impact review from `/corrections/preview`; original vs corrected comparison; previous-period warning that names both periods and requires an explicit confirmation; complete correction history on each affected run; *Show corrected originals* on the Production records page. Extend the Playwright smoke test (`Frontend/scripts/production-run-smoke/`). Document scope + migration impact first; commit separately; report tests, risks and the commit hash. Shivneri stays demo-only until slice 4 is verified. Do not start slice 5 or the Mould Master.
 
 ## Local databases (not in git)
 

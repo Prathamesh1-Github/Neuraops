@@ -4,6 +4,7 @@ import { DefectTypesController } from './defect-types.controller';
 import { DefectTypesService } from './defect-types.service';
 import { DowntimeReasonsController } from './downtime-reasons.controller';
 import { DowntimeReasonsService } from './downtime-reasons.service';
+import { ProductionCorrectionService } from './production-correction.service';
 import { ProductionHistoryService } from './production-history.service';
 import { ProductionRunService } from './production-run.service';
 import { ProductionController } from './production.controller';
@@ -18,6 +19,7 @@ import { ProductionService } from './production.service';
     DowntimeReasonsService,
     ProductionHistoryService,
     ProductionRunService,
+    ProductionCorrectionService,
   ],
 })
 export class ProductionModule {}

@@ -7,6 +7,7 @@ import { lockMachine } from '../../database/locks';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { MachineDto } from './machine.dto';
 import { machineToDraft, serializeMachine, validateMachine } from './machine.rules';
+import { INCLUDING_CORRECTED } from '../production/active-records';
 
 @Injectable()
 export class MachinesService extends MasterCrudService<Machine, MachineDto> {
@@ -46,7 +47,8 @@ export class MachinesService extends MasterCrudService<Machine, MachineDto> {
 
   protected override async beforeDelete(m: Machine): Promise<void> {
     await MasterCrudService.blockIf(
-      this.prisma.production.count({ where: { machineId: m.machineId } }),
+      // Corrected originals still name the machine: they count (history is never orphaned).
+      this.prisma.production.count({ where: { machineId: m.machineId, ...INCLUDING_CORRECTED } }),
       `${m.machineName} has production records and cannot be deleted. Set its status to Idle instead.`,
     );
     await MasterCrudService.blockIf(

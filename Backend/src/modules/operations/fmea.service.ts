@@ -21,6 +21,7 @@ import {
   type FmeaStatus,
 } from './fmea';
 import { dateOf, requestCompanyId, toApiStatus, type Caller } from './operations.service';
+import { ACTIVE } from '../production/active-records';
 
 type Item = OiFmeaItem & {
   ratings: OiFmeaRating[];
@@ -183,6 +184,7 @@ export class FmeaService {
           productionDate: { gte: addDays(startOfDay(new Date()), -EVIDENCE_DAYS) },
           machineId: i.machineCode ?? undefined,
           productId: i.productId ?? undefined,
+          ...ACTIVE,
         },
         select: {
           totalUnitsProduced: true,

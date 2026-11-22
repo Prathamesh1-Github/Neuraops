@@ -5,6 +5,7 @@ import { dayKey } from '../../common/utils/dates';
 import { advisoryLock } from '../../database/locks';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ACTIVE } from './active-records';
 import { matchHistory, REASON_LABELS, type MachineRow, type ProductRow } from './history-link';
 
 /** Most unmatched rows returned for review in one response (counts always cover everything). */
@@ -23,7 +24,9 @@ export class ProductionHistoryService {
 
   private async rows(db: Db): Promise<{ machines: MachineRow[]; products: ProductRow[] }> {
     const [ms, ps] = await Promise.all([
+      // Only records in force are linked; a corrected original is already linked and kept as history.
       db.production.findMany({
+        where: ACTIVE,
         select: {
           id: true,
           productionDate: true,
@@ -37,6 +40,7 @@ export class ProductionHistoryService {
         },
       }),
       db.productProduction.findMany({
+        where: ACTIVE,
         select: {
           id: true,
           productionDate: true,

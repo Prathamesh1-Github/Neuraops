@@ -9,11 +9,17 @@ import { round2, round4 } from '../../common/utils/math';
 import { newObjectId } from '../../common/utils/object-id';
 import { isValidDate } from '../../common/validation/cast';
 import { RecordValidator } from '../../common/validation/record-validator';
-import { lockProducts, lockRawMaterialsByCode } from '../../database/locks';
+import { lockProductEntry, lockProducts, lockRawMaterialsByCode } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordMovements, type MovementInput } from '../inventory/stock-ledger';
-import { dateRange, unifiedRunNotDeletable, windowDays } from '../production/production.rules';
+import { ACTIVE, activeUnless, INCLUDING_CORRECTED } from '../production/active-records';
+import {
+  correctedRunNotDeletable,
+  dateRange,
+  unifiedRunNotDeletable,
+  windowDays,
+} from '../production/production.rules';
 import type { DateRangeQueryDto } from '../production/production.dto';
 import type { ProductProductionDto } from './product-production.dto';
 import {
@@ -217,7 +223,10 @@ export class ProductProductionService {
         reason: `${good} good of ${totalUnits} (${scrapUnits} scrap)`,
       },
     ]);
-    return tx.productProduction.findUniqueOrThrow({ where: { id }, include: PRODUCT_PRODUCTION_INCLUDE });
+    return tx.productProduction.findUniqueOrThrow({
+      where: { id, ...INCLUDING_CORRECTED },
+      include: PRODUCT_PRODUCTION_INCLUDE,
+    });
   }
 
   /**
@@ -234,6 +243,7 @@ export class ProductProductionService {
         shift,
         productionId: { not: null },
         productionDate: { gte: day, lt: addDays(day, 1) },
+        ...ACTIVE,
         ...(machineCode ? { OR: [{ machineId: machineCode }, { machineId: null }] } : {}),
       },
       select: { machineId: true },
@@ -245,10 +255,10 @@ export class ProductProductionService {
   }
 
   /** GET /productproduction?from&to&productId */
-  async list(q: DateRangeQueryDto & { productId?: string }): Promise<JsonObject> {
+  async list(q: DateRangeQueryDto & { productId?: string; includeCorrected?: string }): Promise<JsonObject> {
     const productId = q.productId ? assertObjectId(q.productId, 'productId') : undefined;
     const rows = await this.prisma.productProduction.findMany({
-      where: { productId, productionDate: dateRange(q.from, q.to) },
+      where: { productId, productionDate: dateRange(q.from, q.to), ...activeUnless(q.includeCorrected === 'true') },
       include: { ...PRODUCT_PRODUCTION_INCLUDE, product: true, production: { select: { recordedVia: true } } },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
@@ -352,7 +362,7 @@ export class ProductProductionService {
     const from = addDays(startOfDay(), -(days - 1));
     const [productions, raws] = await Promise.all([
       this.prisma.productProduction.findMany({
-        where: { productionDate: { gte: from } },
+        where: { productionDate: { gte: from }, ...ACTIVE },
         include: { materials: { orderBy: { position: 'asc' } } },
         orderBy: NATURAL,
       }),
@@ -391,11 +401,21 @@ export class ProductProductionService {
   /** DELETE /productproduction/:id — reverses the stock movements of that entry. */
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
+      // Lock order shared with corrections (D8 slice 4): the record's row first, then the stock rows.
+      await lockProductEntry(tx, id);
       const entry = await tx.productProduction.findUnique({
-        where: { id },
+        where: { id, ...INCLUDING_CORRECTED },
         include: { ...PRODUCT_PRODUCTION_INCLUDE, production: { select: { recordedVia: true } } },
       });
       if (!entry) throw new NotFoundError('Production entry not found');
+      // D8 slice 4: a corrected original or a replacement is correction history.
+      if (
+        entry.supersededAt ||
+        (await tx.productionCorrection.count({
+          where: { OR: [{ originalProductEntryId: id }, { replacementProductEntryId: id }] },
+        }))
+      )
+        throw correctedRunNotDeletable();
       // D8: the stock record of a unified run is never deleted; the run is corrected instead (Q1).
       if (entry.production?.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
       await lockProducts(tx, [entry.productId, ...entry.components.map((c) => c.componentProductId)].sort());

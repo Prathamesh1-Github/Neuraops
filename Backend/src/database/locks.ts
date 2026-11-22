@@ -31,6 +31,21 @@ export async function lockPackagingMaterials(tx: Tx, ids: readonly string[]): Pr
   await tx.$queryRaw`SELECT id FROM "packaging_materials" WHERE id = ANY(${[...ids]}::char(24)[]) ORDER BY id FOR UPDATE`;
 }
 
+/**
+ * D8: lock a run's machine entry and its linked stock record (by the machine entry's id), always in this order.
+ * Every path that changes or replaces an existing run takes these row locks first, then machine-day advisory locks,
+ * then product and raw-material rows (sorted), so corrections, time edits and saves cannot deadlock.
+ */
+export async function lockProductionRun(tx: Tx, productionId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "productions" WHERE id = ${productionId}::char(24) FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "product_productions" WHERE production_id = ${productionId}::char(24) FOR UPDATE`;
+}
+
+/** D8: lock one stock record (product daily entry) row before deleting or replacing it. */
+export async function lockProductEntry(tx: Tx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "product_productions" WHERE id = ${id}::char(24) FOR UPDATE`;
+}
+
 export async function lockOrder(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "orders" WHERE id = ${id}::char(24) FOR UPDATE`;
 }

@@ -66,7 +66,7 @@ export const MOVEMENT_LABEL: Record<StockMovementType, string> = {
   RECEIPT: 'Goods received',
   PRODUCTION_ISSUE: 'Issued to production',
   PRODUCTION_OUTPUT: 'Produced',
-  PRODUCTION_REVERSAL: 'Production entry deleted',
+  PRODUCTION_REVERSAL: 'Production reversed (entry deleted or corrected)',
   DELIVERY: 'Delivered',
   ADJUSTMENT: 'Adjustment',
 };

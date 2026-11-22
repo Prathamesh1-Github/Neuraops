@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import type { PokaQueryDto, PokaVerifyDto, PokaYokeDto } from './pokayoke.dto';
 import { effectiveness, moveProblem, POKA_STATUSES, verifyProblem, type PokaStatus } from './pokayoke';
 import { dateOf, requestCompanyId, toApiStatus, type Caller } from './operations.service';
+import { ACTIVE } from '../production/active-records';
 
 const INCLUDE = {
   defectType: { select: { id: true, code: true, name: true } },
@@ -113,6 +114,7 @@ export class PokaYokeService {
           productionDate: { gte: addDays(toExcl, -2 * days), lt: toExcl },
           machineId: p.machineCode ?? undefined,
           productId: p.productId ?? undefined,
+          ...ACTIVE,
         },
         select: {
           productionDate: true,

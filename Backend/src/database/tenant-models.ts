@@ -27,6 +27,7 @@ export const TENANT_MODELS = [
   'ProductionDowntime',
   'ProductionChangeover',
   'ProductionRunSubmission',
+  'ProductionCorrection',
   'MaintenanceJob',
   'ProductProduction',
   'ProductProductionMaterial',

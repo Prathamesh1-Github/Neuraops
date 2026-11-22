@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ModuleAccess, RequirePermission } from '../../common/auth/access.decorators';
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ApiIdParam, ApiNotFound, ApiOp, ApiValidationErrors } from '../../common/swagger';
 import { DateRangeQueryDto, DaysQueryDto } from '../production/production.dto';
@@ -13,6 +13,11 @@ class ProductProductionQueryDto extends DateRangeQueryDto {
   @IsOptional()
   @IsString()
   productId?: string;
+
+  @ApiPropertyOptional({ description: 'true = also list records replaced by a correction (D8), marked supersededAt' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  includeCorrected?: string;
 }
 
 const ESTIMATE_BODY = {

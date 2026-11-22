@@ -9,6 +9,7 @@ import { ProductCostService } from './product-cost.service';
 import type { ProductCostPreviewDto, ProductDto } from './product.dto';
 import { productToDraft, validateProduct } from './product.rules';
 import { PRODUCT_INCLUDE, serializeProduct, type ProductRow } from './product.serializer';
+import { INCLUDING_CORRECTED } from '../production/active-records';
 
 @Injectable()
 export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
@@ -119,7 +120,8 @@ export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
       `${p.productName} has orders and cannot be deleted.`,
     );
     await MasterCrudService.blockIf(
-      this.prisma.productProduction.count({ where: { productId: p.id } }),
+      // Corrected originals still name the product: they count (history is never orphaned).
+      this.prisma.productProduction.count({ where: { productId: p.id, ...INCLUDING_CORRECTED } }),
       `${p.productName} has production records and cannot be deleted.`,
     );
     await MasterCrudService.blockIf(

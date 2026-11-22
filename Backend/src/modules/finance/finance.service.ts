@@ -7,6 +7,7 @@ import { round2, sumBy } from '../../common/utils/math';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { FinanceDto } from './finance.dto';
 import { FINANCE_INCLUDE, financeToDraft, serializeFinance, validateFinance, type FinanceRow } from './finance.rules';
+import { ACTIVE } from '../production/active-records';
 
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
@@ -98,7 +99,7 @@ export class FinanceService {
     const [products, laterProduction, laterInvoices] = await Promise.all([
       this.prisma.product.findMany({ orderBy: NATURAL }),
       this.prisma.productProduction.findMany({
-        where: { productionDate: { gte: date } },
+        where: { productionDate: { gte: date }, ...ACTIVE },
         include: { components: { orderBy: { position: 'asc' } } },
         orderBy: NATURAL,
       }),
@@ -135,7 +136,7 @@ export class FinanceService {
         orderBy: NATURAL,
       }),
       this.prisma.productProduction.findMany({
-        where: { productionDate: inPeriod },
+        where: { productionDate: inPeriod, ...ACTIVE },
         include: { materials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
         orderBy: NATURAL,
       }),
