@@ -1,0 +1,17 @@
+{
+  "name": "neuraops-production-run-smoke",
+  "private": true,
+  "description": "Browser smoke test of the D8 production run entry screen on a throwaway database. See README.md.",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "smoke": "./run.sh",
+    "test": "node --test safety.test.cjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.48.2"
+  }
+}
