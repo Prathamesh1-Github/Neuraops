@@ -13,7 +13,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); slices 1–5 built (2026-11-25), slice 6 verification in progress; none applied to the dev DB | — |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); slices 1–5 built and verified end to end (2026-11-25; browser 82/82); rollout procedure rehearsed on a copy; `unified` mode and pilot exit criteria await the owner; none applied to the dev DB | — |
 | D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
@@ -133,6 +133,18 @@ Existing stock-movement and reporting behaviour is preserved; OEE and stock must
 **Slice 4 verification (2026-11-25):** every slice 4 requirement mapped to a passing test (plan §10.5); no defect found; two tests added (correction records append-only for the app role; every company table has forced RLS).
 
 **Slice 5 (2026-11-25) — production orders:** built on Q4, Q5, approach A condition 6 and slice 3 decision A (plan §11). Orders `PO-<year>-0001` with product, optional customer and sales order, ordered and planned quantity, priority, planned dates, notes and history. Lifecycle draft → planned → released → in progress (first run, recorded) → completed / partially completed (closed short with a reason); cancel only without runs; every step validated on the server and audited; orders are never deleted. Runs saved with the unified run entry can carry an order; the link is set at insert only (DB trigger), so **history is never assigned to an order**, and a correction's replacement inherits it. Progress comes from the order's active runs only. A run (or a correction) that takes the order's good units above the ordered quantity needs `production.override` (Company Admin, Production Manager; operators are refused even with a reason) and a reason; it is recorded (`production_order_overruns`), shown on the order and audited (`production.order_overrun`). The order row is locked inside the save, so concurrent saves cannot both pass the limit.
+
+**Slice 6 (2026-11-25) — final verification:**
+- the 82-check browser walkthrough covers the whole lifecycle;
+- the rollout procedure (`docs/D8_ROLLOUT_PROCEDURE.md`) was rehearsed on a copy of the dev DB: checksums identical, rollback tested.
+
+**Open owner decision (blocks `unified` mode only):** the criteria for leaving the pilot. Plan §6 proposes:
+- 0 unlinked or disagreeing runs since the pilot started;
+- the stock ledger reconciles;
+- 10 working days;
+- "no correction backlog".
+
+Also open: what the legacy screens do in `unified` mode (plan §3.5 proposes read-only for machine-made products). Until decided, the API refuses `unified`.
 
 **Implementation choices made within the approved decisions — owner to confirm:**
 1. **The limit counts good units against the ordered quantity.** Good units are what goes to stock: total − scrap, rework counted as good, as everywhere else. Planned quantity is the planner's total including expected scrap; it is shown but not enforced.

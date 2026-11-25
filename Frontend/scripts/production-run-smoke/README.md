@@ -1,13 +1,13 @@
-# Production run smoke test (D8 slices 3 and 4)
+# Production run smoke test (D8 slices 3–5)
 
 A scripted Playwright walkthrough of the production run entry screen, run in a real browser against a real
-backend and PostgreSQL. It makes **60 checks** across legacy and pilot companies: the Super Admin mode switch, a
+backend and PostgreSQL. It makes **82 checks** across legacy and pilot companies: the Super Admin mode switch, a
 multi-machine shift, a lost response and retry with the same key and body, shortage and duplicate warnings, a
 refusal after review, audited time edits, delete protection, tenant isolation, the operator on a tablet, and
 sign-out. Slice 4 adds authorised corrections: the server review before saving, the original/corrected
 comparison, the net stock effect (checked in the database), a stale review blocking the save, the *Corrected*
 badge, correction history and audit, a correction into the previous month that needs an explicit confirmation,
-the *Show corrected originals* toggle on the Production records page, and no *Correct* button for an operator. It is the browser check required by owner decision **G** in `docs/BUSINESS_RULE_DECISIONS.md`. It is
+the *Show corrected originals* toggle on the Production records page, and no *Correct* button for an operator. Slice 5 adds production orders: create, plan and release in the browser; a run against the order (the review shows the order's position; the first run starts it); over-production blocked for an operator, needing a reason from the Production Manager, then recorded and audited; a correction that the order counts once; report B7 and the dashboard agreeing with the order; complete, close short and cancel; no legacy entry linked to an order; production orders refused for the legacy company. It is the browser check required by owner decision **G** in `docs/BUSINESS_RULE_DECISIONS.md`. It is
 not a frontend test framework and is not part of `npm test`.
 
 ## Run it
@@ -18,7 +18,7 @@ From the repository root:
 Frontend/scripts/production-run-smoke/run.sh
 ```
 
-The exit code is 0 only if all 60 checks pass. A run takes about a minute on a laptop (demo environment,
+The exit code is 0 only if all 82 checks pass. A run takes about a minute on a laptop (demo environment,
 backend build, browser). **Run it before 20:15 local time** (see Troubleshooting).
 
 Options: `--keep-db` (keep the database afterwards), `--headed` (show the browser),
@@ -99,8 +99,8 @@ fails:
 | `setup.log` | Output of migrate, demo environment, backup, history linker and backend build (passwords redacted) |
 | `backend.log`, `frontend.log` | Server output |
 | `browser-console.log` | Browser console messages and page errors |
-| `results.json` | The 60 checks with pass/fail and details |
-| `screenshots/01-…png` … `18-…png` | One screenshot per step |
+| `results.json` | The 82 checks with pass/fail and details |
+| `screenshots/01-…png` … `23-…png` | One screenshot per step |
 | `failure/` | Only after a failure: a full-page screenshot and the HTML of the page at the failing check, or of every open page if the walkthrough threw |
 
 Delete old artifact folders by hand when you no longer need them.

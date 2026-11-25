@@ -1,4 +1,4 @@
-# NeuraOps — session state (2026-11-25)
+# NeuraOps — session state (2026-11-25, end of day)
 
 Read this first on any machine. Then read `CLAUDE.md` (hard rules), `SESSION_HANDOFF.md`, `Memory.md` (living project state) and `docs/D8_IMPLEMENTATION_PLAN.md` (§10 = slice 4).
 
@@ -29,9 +29,10 @@ The two can disagree, and nothing links them.
 | 3 test | Playwright browser smoke test, one command, own throwaway DB, 44 checks | ✅ `e985911` |
 | **4a** | **Authorised corrections, backend** | ✅ `09e0890` |
 | 4b | Correction screens + Playwright checks | ✅ 2026-11-25, finished on top of the WIP `f771b80` (see §5) |
-| 5 | Production orders (`production.plan`, over-order override) | waiting; do **not** start yet |
-| 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
-| after D8 | Mould Master, then GST invoice correctness | waiting; do **not** start yet |
+| 4 review | Verification of every slice 4 requirement | ✅ `a693465` (tests only; no defect) |
+| 5 | Production orders (`production.plan`, `production.override`) | ✅ `faa1234`, fix `15fef8c` |
+| 6 | Final verification + rollout procedure | ✅ pilot stage (slice 6 commit); `unified` mode needs the owner's decision |
+| after D8 | Mould Master, then GST invoice correctness | waiting for the owner's acceptance of D8 |
 
 ## 3. Slice 4: owner decisions (approved 2026-11-22)
 
@@ -89,10 +90,16 @@ Scope: `docs/D8_IMPLEMENTATION_PLAN.md` §10.3; as built: §10.4. No migration.
 - backend: unit 237/237, e2e 292/292, typecheck/lint/prettier clean;
 - frontend: `tsc -b`, eslint (0 errors, 23 warnings), build;
 - smoke-runner safety self-test 8/8;
-- browser smoke test **60/60 on four consecutive runs** (two on the final code);
+- browser smoke test **60/60 on four consecutive runs** (two on the final code); after slice 5 the walkthrough has **82 checks: 82/82 three times in a row**;
 - one ad-hoc browser check of the 409 path.
 
-**Next:** report to the owner and wait for the review of slice 4. **Do not start slice 5.** The finished 4b commit is local only; push only when the owner asks.
+**Next (end of 2026-11-25):** D8 slices 5 and 6 are done (see `SESSION_HANDOFF.md`, *NEXT STEP*). Waiting for the owner on four things:
+- the slice 5 implementation choices;
+- the pilot exit criteria and `unified` mode;
+- the dev-DB rollout (`docs/D8_ROLLOUT_PROCEDURE.md`);
+- pushing.
+
+Everything after `f771b80` is local only.
 
 **Running the smoke test on this Mac:** `psql` and `pg_dump` are not on the default PATH. Use:
 ```bash

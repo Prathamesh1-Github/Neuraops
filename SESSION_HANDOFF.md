@@ -1,6 +1,6 @@
 # Session handoff: NeuraOps — D8 unified production recording
 
-Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend) and 2026-11-25 after **D8 slice 4b** (correction screens). **Slice 4 is complete.** The next step is the **owner's review of slice 4**; do not start slice 5 until the owner says so. `session.md` at the repo root has the short version.
+Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend) and 2026-11-25 after **D8 slices 4b, 5 and 6** (correction screens, production orders, final verification). **D8 is built and verified to the pilot stage.** The next step is the **owner's review**; see *NEXT STEP*. `session.md` at the repo root has the short version.
 
 ## Start here
 
@@ -17,14 +17,21 @@ Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**
    - `09e0890` D8 slice 4a: corrections backend;
    - `f771b80` D8 slice 4b work in progress.
 
-   The finished slice 4b commit (2026-11-25) follows `f771b80` and is **local only** (`git log origin/feature/operations-intelligence..`). **Do not push or merge** without reporting the status and getting approval.
+   Local only (2026-11-25; `git log origin/feature/operations-intelligence..`):
+   - `cbfb19f` slice 4b;
+   - `a693465` slice 4 verification tests;
+   - `faa1234` slice 5 production orders;
+   - `15fef8c` fix: orders list and breadcrumb;
+   - the slice 6 commit (walkthrough 82 checks, rollout procedure, docs).
+
+   **Do not push or merge** without the owner's approval.
 3. Check the baseline from `Backend/` before changing anything:
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 237 unit tests (32 suites)
-   npm run test:e2e    # expect 292 e2e tests (23 suites) on neuraops_test — never the dev DB
+   npm test            # expect 247 unit tests (33 suites)
+   npm run test:e2e    # expect 305 e2e tests (24 suites) on neuraops_test — never the dev DB
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
-   # browser smoke test, before 20:15 local time; needs psql and pg_dump on PATH: expect 60/60
+   # browser smoke test, before 20:15 local time; needs psql and pg_dump on PATH: expect 82/82
    cd .. && Frontend/scripts/production-run-smoke/run.sh
    ```
 4. **CI is disabled on GitHub**, at the owner's request (`gh workflow disable CI`). Leave it disabled until the owner asks; `gh workflow enable CI` turns it back on. Verification is local only.
@@ -89,8 +96,8 @@ Mandatory requirements:
 | 3 | Run-entry screen (pilot only) + Super Admin mode screen | ✅ `4edb377` + `e985911` (browser smoke test) |
 | 4a | Corrections backend (supersede, net stock, periods, shared filter on 15 reads + 6 guards) | ✅ `09e0890` (see `docs/D8_IMPLEMENTATION_PLAN.md` §10.2) |
 | 4b | Correction screens + Playwright checks | ✅ 2026-11-25 (commit after `f771b80`; browser 60/60; see §10.4) |
-| 5 | Production orders (`production.plan`, override) | waiting |
-| 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
+| 5 | Production orders (`production.plan`, `production.override`) | ✅ `faa1234` + fix `15fef8c` (plan §11) |
+| 6 | Final verification + rollout procedure | ✅ pilot stage (plan §12, `docs/D8_ROLLOUT_PROCEDURE.md`). `unified` mode + pilot exit checks: owner decision |
 
 ### What slices 1–2 built (where to look)
 
@@ -142,9 +149,29 @@ Mandatory requirements:
 - **4a (backend):** migration `20261122170000_d8_corrections`; `POST /production/:id/corrections`, `/preview`, `GET …/corrections` (history), `includeCorrected`; permission `production.correct`; shared filter `production/active-records.ts`.
 - **4b (screens):** `Frontend/src/components/production/CorrectionDialog.tsx` (correction and history dialogs), used on the run entry screen's saved runs and the Production records page (*Show corrected originals*, badges, locks). List rows carry `productEntryId` / `correctedFromId`. The smoke test has 60 checks and links Shivneri's history in its throwaway DB.
 
-## NEXT STEP — owner review of slice 4
+### What slices 5–6 built (plan §11–12)
 
-Report to the owner: tests, risks, commit hashes. Then wait. **Do not start slice 5** (production orders), the Mould Master or the dev-DB rollout without the owner's approval. Shivneri stays demo-only until the owner accepts slice 4.
+- **Production orders:**
+  - migration `20261125100000_d8_production_orders`;
+  - `Backend/src/modules/production-orders/` (rules, `orderRunTotals`, service, controller);
+  - run save, preview and corrections carry the order with the over-order control;
+  - `Frontend/src/pages/production-orders/`; run entry order picker; dashboard card; report B7.
+- **Verification:**
+  - e2e `production-orders.e2e-spec.ts` (12); walkthrough 82 checks;
+  - rollout rehearsal on a dev-DB copy (`docs/D8_ROLLOUT_PROCEDURE.md`).
+
+## NEXT STEP — owner review of D8
+
+Report to the owner: tests, risks, commit hashes. Then wait for these approvals:
+1. **The slice 5 implementation choices 1–3** (register, D8):
+   - the limit counts good units against the ordered quantity;
+   - orders exist for pilot and unified companies only;
+   - a correction cannot move a run to another order.
+2. **The pilot exit criteria and the `unified` behaviour** (plan §6, §3.5). `unified` stays refused until decided.
+3. **The dev-DB rollout**, following `docs/D8_ROLLOUT_PROCEDURE.md`.
+4. **Pushing the branch.**
+
+Do not start the Mould Master before D8 is accepted. Shivneri stays demo-only until the rollout is approved.
 
 ## Local databases (not in git)
 

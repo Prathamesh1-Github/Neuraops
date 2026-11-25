@@ -345,3 +345,59 @@ Built as scoped in 11.1, with these differences found while building:
 - e2e `production-orders.e2e-spec.ts` (12): legacy 409; permissions; creation and validation (product, quantities, dates, sales order); every lifecycle step and the edit rules; runs only against released orders of the same product; the first run starts the order; over-production (operator 403 even with a reason, manager 409 without a reason, authorised save recorded and audited, a batch's crossing run); two concurrent saves cannot both pass the limit; corrections (inherit, count once, product fixed, over-order authorisation); complete, close short and cancel rules; DB triggers and append-only grants; tenant isolation; lists, dashboard and B7 agree.
 
 **Totals:** unit 247/247, e2e 305/305.
+
+## 12. Slice 6 — final D8 verification (2026-11-25)
+
+**Scope.** Verify the whole production lifecycle end to end and prepare the controlled rollout. No migration.
+
+**Browser walkthrough: 60 → 82 checks** (`Frontend/scripts/production-run-smoke/`; Shivneri pilot, Rajhans legacy, own throwaway DB):
+- legacy menu without orders;
+- create, plan and release an order in the UI (DB: released by the Production Manager);
+- a run against the order: the run entry offers it, the review shows 0 → 800 of 1,000, both records are linked and the order is in progress;
+- operator: sees the orders but cannot create one; an over-order run is blocked in the review (needs a manager); save disabled, no reason field, nothing saved;
+- Production Manager: the over-order run needs a reason, then the save is allowed; DB has the overrun (300 over, reason, who) and the audit row;
+- order page: 1,300 good of 1,000, 300 over, reason listed;
+- a correction of the order's run shows the order impact (1,300 → 1,200) and the corrected run counts once (page = DB);
+- report B7 and the dashboard agree;
+- complete, close short with a reason, cancel with a reason;
+- no legacy entry linked to an order;
+- production orders refused (409) for the legacy company.
+
+It found **two slice 5 defects**, fixed in a separate commit (`15fef8c`):
+1. the orders list crashed: an empty value in the status filter, which Radix Select refuses;
+2. the order breadcrumb was wrong.
+
+**Lifecycle coverage** (the owner's slice 6 list → evidence):
+
+| # | Step | Evidence |
+|---|---|---|
+| 1–2 | create, release | browser; e2e lifecycle |
+| 3 | record with the unified run entry | browser; e2e |
+| 4–7 | machine production and OEE; product production; material and component consumption; finished stock | browser (stock, OEE, materials from slice 3 checks + order page); e2e `production-runs`, `production-run-entry`, `production-orders` |
+| 8–9 | correct a run; orders and every report reflect it | browser; e2e `production-corrections-reconciliation` (every reader) + `production-orders` (counts once) |
+| 10 | authorised and unauthorised over-production | browser (operator, manager); e2e (403, 409, 201, batch) |
+| 11–12 | completion, cancellation, other transitions | browser; e2e lifecycle matrix + unit transition matrix |
+| 13 | tenant isolation | e2e (orders, runs, corrections, RLS sweep of every company table); browser (legacy 409, cross-company 404) |
+| 14 | concurrency and duplicate submissions | e2e (two concurrent saves vs the order limit; idempotent retries; concurrent corrections) ; browser (lost response, double click) |
+| 15 | dashboard, finance, quality, OI | e2e reconciliation (every reader after corrections) + B7/dashboard agreement (e2e and browser) |
+
+**Results (2026-11-25):**
+- browser 82/82 on three consecutive runs, the last two on the final code;
+- backend unit 247/247, e2e 305/305, typecheck, lint and prettier clean;
+- frontend `tsc -b`, eslint (0 errors, 23 warnings baseline), build;
+- smoke-runner safety self-test 8/8.
+
+**Rollout:** `docs/D8_ROLLOUT_PROCEDURE.md`. Rehearsed on a copy of the dev DB:
+- 5 migrations applied, no drift;
+- all checksums identical after migrating and after linking;
+- Shivneri 254 linked, Rajhans untouched, idempotent;
+- rollback by restore and by unlink both tested.
+
+**Dev DB untouched.**
+
+**Not built (owner decision needed):**
+- the pilot verification checks that unlock `unified` mode;
+- the `unified` behaviour itself (plan §3.5, §6);
+- the demo generator recording Shivneri through unified runs and orders.
+
+The plan marks the exit criteria (10 working days, "no correction backlog") as *proposed*, and moving a company to `unified` changes how its plant records production. `unified` stays refused by the API.

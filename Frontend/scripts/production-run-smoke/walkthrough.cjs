@@ -1,5 +1,5 @@
-// D8 browser walkthrough: the production run entry screen (slice 3) and authorised corrections (slice 4), end to
-// end, 60 checks.
+// D8 browser walkthrough: the production run entry screen (slice 3), authorised corrections (slice 4) and production
+// orders with over-production control (slice 5), end to end, 82 checks.
 //
 // Do not run this file directly. `run.cjs` (via `run.sh`) creates a throwaway database, loads the demo
 // environment into it, starts its own backend and frontend, and then calls runWalkthrough() with that
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const EXPECTED_CHECKS = 60;
+const EXPECTED_CHECKS = 82;
 
 /**
  * @param {object} o
@@ -104,6 +104,7 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
       const nav = await navText(page);
       check('legacy: menu has the daily entries', nav.includes('Machine daily entry') && nav.includes('Product daily entry'));
       check('legacy: menu has no production run entry', !nav.includes('Production run entry'));
+      check('legacy: menu has no production orders', !nav.includes('Production orders'));
       await shot(page, '01-legacy-rajhans-machine-entry');
       await page.goto(`${APP}/production-runs`);
       await page.waitForSelector('text=Not enabled for this company');
@@ -394,6 +395,174 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
     const steps = await page.locator('#correction-history [data-correction]').allInnerTexts();
     check('records: history lists both corrections in order', steps.length === 2 && steps[0].includes(reason1) && steps[1].includes(reason2), steps.map((s) => s.split('\n')[0]).join(' / '));
     await page.keyboard.press('Escape');
+
+    // 16. D8 slice 5: a production order through its lifecycle, in the browser (Production Manager).
+    const addDays = (d, n) => {
+      const x = new Date(`${d}T12:00:00`);
+      x.setDate(x.getDate() + n);
+      return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`;
+    };
+    check('orders: the pilot menu shows Production orders', (await navText(page)).includes('Production orders'));
+    await page.goto(`${APP}/production-orders`);
+    await page.click('#new-order');
+    await page.click('#po-product');
+    await page.keyboard.type(immProductCode);
+    await page.getByRole('option').first().click();
+    await page.fill('#po-quantity', '1000');
+    await page.fill('#po-planned', '1050');
+    await page.fill('#po-start', DAY);
+    await page.fill('#po-end', addDays(DAY, 3));
+    await page.click('#po-save');
+    await page.waitForURL(/\/production-orders\/[0-9a-f]{24}$/);
+    const orderA = page.url().split('/').pop();
+    const numberA = sql(`select number from production_orders where id='${orderA}'`);
+    await page.waitForSelector('#order-status');
+    check('order: created as a draft with a PO number', /^PO-\d{4}-\d{4}$/.test(numberA) && (await page.locator('#order-status').innerText()).includes('Draft'), numberA);
+    await page.click('#order-plan');
+    await page.waitForSelector('#order-release');
+    await page.click('#order-release');
+    await page.waitForSelector('#order-unrelease');
+    const histA = await page.locator('#order-history').innerText();
+    check('order: planned, then released; both steps in its history', (await page.locator('#order-status').innerText()).includes('Released') && histA.includes('Planned') && histA.includes('Released'));
+    const rowA = sql(`select status || '|' || quantity || '|' || planned_quantity || '|' || released_by_email from production_orders where id='${orderA}'`);
+    check('db: order released by the Production Manager (1,000 ordered, 1,050 planned)', rowA === 'released|1000|1050|sachin@shivneripolypack.example', rowA);
+    await shot(page, '19-order-released');
+
+    // 17. A run against the order on the run entry screen; the first run starts the order.
+    const runAgainst = async (pg, shift, total, number) => {
+      await pg.goto(`${APP}/production-runs`);
+      await pg.waitForSelector('text=Date & shift');
+      await pg.locator('section').first().getByRole('combobox').click();
+      await pg.getByRole('option', { name: new RegExp(`${shift} shift`) }).click();
+      await pg.click('button[aria-label="Add a run on Preform Injection Line 1"]');
+      const card = runCards(pg).nth(0);
+      const k = await card.getAttribute('data-run');
+      await fillRun(card, { 'Breakdown / stops': 10, 'Total produced': total, 'Scrap / rejects': 0 });
+      await pg.locator(`[id="${k}-order"]`).getByRole('combobox').click();
+      await pg.getByRole('option', { name: new RegExp(number) }).click();
+      await pg.click('#review-runs');
+      await pg.waitForSelector('#review-orders');
+      return k;
+    };
+    const saveRuns = async (pg) => {
+      const resp = pg.waitForResponse((r) => r.url().endsWith('/production/runs') && r.request().method() === 'POST');
+      await pg.click('#save-runs');
+      const status = (await resp).status();
+      await pg.waitForSelector('#save-result');
+      return status;
+    };
+    const orderRuns = (id) => sql(`select count(*) from productions where production_order_id='${id}' and superseded_at is null`);
+    await runAgainst(page, 'Day', 800, numberA);
+    const reviewA = page.locator(`#review-orders tr[data-order="${numberA}"]`);
+    const reviewAText = (await reviewA.innerText()).replace(/\s+/g, ' ');
+    check('run entry: the released order is offered; the review shows 0 → 800 of 1,000', (await reviewA.getAttribute('data-authorisation')) === 'not_needed' && /1,000 0 800/.test(reviewAText), reviewAText);
+    const savedA = await saveRuns(page);
+    const linkA = sql(`select (select count(*) from productions where production_order_id='${orderA}') || '|' || (select count(*) from product_productions where production_order_id='${orderA}') || '|' || (select status from production_orders where id='${orderA}')`);
+    check('db: the run is linked to the order on both records; the order is in progress', savedA === 201 && linkA === '1|1|in_progress', `${savedA} ${linkA}`);
+
+    // 18. Over-production. An operator (tablet) cannot authorise it.
+    {
+      const { ctx: oc, page: op } = await login(browser, 'ganesh@shivneripolypack.example', { viewport: { width: 820, height: 1180 } });
+      await op.goto(`${APP}/production-orders`);
+      await op.waitForSelector(`[data-order="${numberA}"]`);
+      check('operator: sees the production orders, cannot create one', (await op.locator('#new-order').count()) === 0);
+      const k = await runAgainst(op, 'Night', 500, numberA);
+      const auth = await op.locator(`#review-orders tr[data-order="${numberA}"]`).getAttribute('data-authorisation');
+      check(
+        'operator: an over-order run is blocked in the review — it needs a manager',
+        auth === 'not_allowed' && (await op.locator('[data-override="not-allowed"]').isVisible()) && (await op.locator('#review-panel').innerText()).includes("needs a Production Manager's authorisation"),
+        auth,
+      );
+      check('operator: save disabled, no reason field, nothing saved', (await op.locator('#save-runs').isDisabled()) && (await op.locator(`[id="${k}-override"]`).count()) === 0 && orderRuns(orderA) === '1');
+      await shot(op, '20-operator-over-order-blocked');
+      await oc.close();
+      activePage = page;
+    }
+    // The Production Manager authorises it with a reason.
+    const reasonO = 'Customer asked for 300 extra on the same delivery';
+    const kO = await runAgainst(page, 'Night', 500, numberA);
+    const authO = await page.locator(`#review-orders tr[data-order="${numberA}"]`).getAttribute('data-authorisation');
+    check('manager: an over-order run needs a reason before it can be saved', authO === 'reason_needed' && (await page.locator(`[id="${kO}-override"]`).isVisible()) && (await page.locator('#save-runs').isDisabled()), authO);
+    await page.fill(`[id="${kO}-override"]`, reasonO);
+    await page.click('#review-runs');
+    await page.waitForSelector(`#review-orders tr[data-order="${numberA}"][data-authorisation="given"]`);
+    check('manager: with the reason the review allows the save', await page.locator('#save-runs').isEnabled());
+    await shot(page, '21-manager-over-order-authorised');
+    const savedO = await saveRuns(page);
+    const overrun = sql(`select excess || '|' || good_before || '|' || good_after || '|' || reason || '|' || authorised_by_email from production_order_overruns where order_id='${orderA}'`);
+    const overrunAudit = sql(`select count(*) from audit_logs where action='production.order_overrun' and entity_id='${orderA}' and actor_email='sachin@shivneripolypack.example'`);
+    check('db: over-production recorded (300 over, the reason, the Production Manager) and audited', savedO === 201 && overrun === `300|800|1300|${reasonO}|sachin@shivneripolypack.example` && overrunAudit === '1', `${savedO} ${overrun} / ${overrunAudit}`);
+
+    // 19. The order page; then a correction of the order's first run counts once.
+    await page.goto(`${APP}/production-orders/${orderA}`);
+    await page.waitForSelector('#order-overruns');
+    const prog = page.locator('#order-progress');
+    const [goodA, overA] = [await prog.getAttribute('data-good'), await prog.getAttribute('data-over')];
+    check('order page: 1,300 good of 1,000 — 300 over; the authorised run is listed with its reason', goodA === '1300' && overA === '300' && (await page.locator('#order-overruns').innerText()).includes(reasonO) && (await page.locator('#order-overproduced').isVisible()), `${goodA}/${overA}`);
+    await shot(page, '22-order-overproduced');
+    await page.goto(`${APP}/production-runs`);
+    await page.waitForSelector('text=Date & shift');
+    await page.locator('section').first().getByRole('combobox').click();
+    await page.getByRole('option', { name: /Day shift/ }).click();
+    await page.waitForSelector('#saved-runs button[aria-label^="Correct IMM-01 "]');
+    await page.locator('#saved-runs button[aria-label^="Correct IMM-01 "]').click();
+    await page.waitForSelector('#correct-total');
+    await page.fill('#correct-total', '700');
+    await page.fill('#correct-reason', 'Order run recounted');
+    await page.click('#correct-review');
+    await page.waitForSelector('#correction-order');
+    const corrOrder = (await page.locator('#correction-order').innerText()).replace(/\s+/g, ' ');
+    check('correction: the order impact is shown (1,300 → 1,200), no authorisation needed', /1,300 → 1,200/.test(corrOrder) && (await page.locator('#correct-order-override').count()) === 0 && (await page.locator('#correct-save').isEnabled()), corrOrder);
+    await page.click('#correct-save');
+    await page.waitForSelector('#correct-save', { state: 'detached' });
+    const goodDb = sql(`select coalesce(sum(good_units_produced), 0) from product_productions where production_order_id='${orderA}' and superseded_at is null`);
+    await page.goto(`${APP}/production-orders/${orderA}`);
+    await page.waitForSelector('#order-runs');
+    const goodPage = await page.locator('#order-progress').getAttribute('data-good');
+    const runRows = await page.locator('#order-runs tbody tr').count();
+    check('order after the correction: 1,200 good — the corrected run counts once', goodDb === '1200' && goodPage === '1200' && runRows === 2, `db ${goodDb}, page ${goodPage}, ${runRows} runs`);
+    const auth = { headers: { authorization: `Bearer ${token}` } };
+    const b7 = await (await fetch(`${API}/intelligence/reports/production-order-progress`, auth)).json();
+    const b7Row = b7.sections.find((s) => s.id === 'orders')?.rows.find((r) => r.order === numberA);
+    const dashOrders = (await (await fetch(`${API}/dashboard/summary`, auth)).json()).productionOrders;
+    check('report B7 and the dashboard agree with the order', b7Row?.good === 1200 && b7Row?.overproduction === 200 && dashOrders?.overproduced >= 1, JSON.stringify({ good: b7Row?.good, over: b7Row?.overproduction, dash: dashOrders }));
+
+    // 20. Complete, close short, cancel.
+    await page.click('#order-complete');
+    await page.waitForSelector('#order-status >> text=Completed');
+    const openNow = (await (await fetch(`${API}/production-orders/open`, auth)).json()).items.map((i) => i.id);
+    check('order completed (good ≥ ordered) and no longer offered for runs', !openNow.includes(orderA) && sql(`select status from production_orders where id='${orderA}'`) === 'completed');
+    const call = async (method, path, body) =>
+      (await fetch(`${API}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
+    const orderB = await call('POST', '/production-orders', { productId: immProductId, quantity: 5000, plannedStartDate: DAY, plannedEndDate: DAY });
+    await call('POST', `/production-orders/${orderB.id}/plan`);
+    await call('POST', `/production-orders/${orderB.id}/release`);
+    const freeDayNow = sql(`select to_char(d, 'YYYY-MM-DD') from generate_series('${curPeriod}-01'::date, '${DAY}'::date - 1, interval '1 day') d where not exists (${onDay('productions')}) and not exists (${onDay('product_productions')}) order by d desc limit 1`);
+    const runB = await fetch(`${API}/production/runs`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        idempotencyKey: `smoke-order-b-${Date.now()}`,
+        entries: [{ machineId: 'IMM-01', productId: immProductId, productionDate: freeDayNow, shift: 'Day', operatorName: 'Ganesh', availableMachineTime: 720, plannedProductionTime: 660, totalDowntime: 20, changeoverTime: 0, idealCycleTime: 0.275, totalUnitsProduced: 1000, scrapUnits: 0, reworkUnits: 0, productionOrderId: orderB.id }],
+      }),
+    });
+    await page.goto(`${APP}/production-orders/${orderB.id}`);
+    await page.click('#order-close');
+    await page.fill('#order-reason', 'Mould sent for repair; remaining quantity moves to a new order');
+    await page.click('#order-action-confirm');
+    await page.waitForSelector('#order-status >> text=Partially completed');
+    check('order closed short with a reason (partially completed)', runB.status === 201 && sql(`select status || '|' || close_reason from production_orders where id='${orderB.id}'`) === 'partially_completed|Mould sent for repair; remaining quantity moves to a new order', `${runB.status} ${freeDayNow}`);
+    const orderC = await call('POST', '/production-orders', { productId: immProductId, quantity: 200 });
+    await page.goto(`${APP}/production-orders/${orderC.id}`);
+    await page.click('#order-cancel');
+    await page.fill('#order-reason', 'Customer withdrew the enquiry');
+    await page.click('#order-action-confirm');
+    await page.waitForSelector('#order-status >> text=Cancelled');
+    check('order cancelled with a reason; no further steps offered', (await page.locator('#order-plan, #order-release, #order-cancel').count()) === 0 && sql(`select status || '|' || cancel_reason from production_orders where id='${orderC.id}'`) === 'cancelled|Customer withdrew the enquiry');
+    await shot(page, '23-order-cancelled');
+    check('db: no legacy daily entry is linked to an order', sql(`select (select count(*) from productions where recorded_via='machine_entry' and production_order_id is not null) + (select count(*) from product_productions where production_id is null and production_order_id is not null)`) === '0');
+    const rajOrders = await fetch(`${API}/production-orders`, { headers: { authorization: `Bearer ${rajToken}` } });
+    check('legacy company: production orders refused (409)', rajOrders.status === 409, rajOrders.status);
     await ctx.close();
 
     // 15. Operator on a tablet: can record, cannot edit times or correct; sign-out clears only their own pending submission.
