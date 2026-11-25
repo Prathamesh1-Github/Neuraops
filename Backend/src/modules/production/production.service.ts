@@ -184,10 +184,22 @@ export class ProductionService {
         // D8 slice 4: corrected originals only on request ("Show corrected originals").
         ...activeUnless(q.includeCorrected === 'true'),
       },
-      include: { product: true, ...WITH_DEFECTS },
+      include: { product: true, ...WITH_DEFECTS, productEntry: { select: { id: true } } },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
-    return { productions: rows.map((r) => serializeProduction(r, r.product)) };
+    // D8 slice 4: which entries are linked (correctable) and which replaced an earlier record (correction history).
+    const replaced = await this.prisma.productionCorrection.findMany({
+      where: { replacementProductionId: { in: rows.map((r) => r.id) } },
+      select: { originalProductionId: true, replacementProductionId: true },
+    });
+    const from = new Map(replaced.map((c) => [c.replacementProductionId, c.originalProductionId]));
+    return {
+      productions: rows.map(({ productEntry, ...r }) => ({
+        ...serializeProduction(r, r.product),
+        ...(productEntry ? { productEntryId: productEntry.id } : {}),
+        ...(from.has(r.id) ? { correctedFromId: from.get(r.id) } : {}),
+      })),
+    };
   }
 
   /**

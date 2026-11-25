@@ -222,10 +222,12 @@ async function main() {
   ]) {
     if (!fs.existsSync(file)) fail(`Missing ${path.relative(REPO, file)}: ${hint}`);
   }
-  try {
-    execFileSync('psql', ['--version'], { stdio: 'ignore' });
-  } catch {
-    fail('psql is not on PATH');
+  for (const tool of ['psql', 'pg_dump']) {
+    try {
+      execFileSync(tool, ['--version'], { stdio: 'ignore' });
+    } catch {
+      fail(`${tool} is not on PATH`);
+    }
   }
   const exists = psqlAdmin(`select count(*) from pg_database where datname = '${dbName}'`);
   if (exists !== '0') fail(`Database ${dbName} already exists. The smoke test never reuses, resets or migrates an existing database.`);
@@ -252,6 +254,13 @@ async function main() {
   const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
   const todays = execFileSync('psql', [dbUrl, '-X', '-tAc', `select count(*) from productions p join companies c on c.id = p.company_id where c.name like 'Shivneri%' and (p.production_date at time zone 'Asia/Kolkata')::date = '${today}'`]).toString().trim();
   if (todays !== '0') fail(`The demo environment already holds ${todays} production entries for today (${today}); it records the Day shift at 20:15 local time. Run the smoke test before 20:15.`);
+  // D8 slice 1's history linker, for the pilot company only (the real tool, which needs a backup file first), so the
+  // walkthrough also has history-linked runs, as a pilot company would after the planned rollout.
+  const shivneri = execFileSync('psql', [dbUrl, '-X', '-tAc', "select id from companies where name like 'Shivneri%'"]).toString().trim();
+  const dump = path.join(artifactsDir, 'before-history-link.dump');
+  runStep('Back up the new database (the history linker requires it)', 'pg_dump', ['-Fc', '-f', dump, dbUrl], { env: childEnv({}) });
+  runStep('Link the pilot company\'s history (D8 slice 1 tool)', 'npm', ['run', 'production:link-history', '--', '--apply', '--backup', dump, '--company', shivneri], { cwd: BACKEND, env: dbEnv });
+  fs.rmSync(dump, { force: true }); // only needed by the linker; the database is dropped at the end anyway
 
   // 3. Servers.
   if (!args.has('--skip-backend-build')) runStep('Build the backend', 'npm', ['run', 'build'], { cwd: BACKEND, env: childEnv({}) });

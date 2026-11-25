@@ -179,6 +179,13 @@ export interface Production extends Doc {
   changeovers?: Array<{ fromProductId: string; fromProduct: string; toProductId: string; toProduct: string; totalMinutes: number; internalMinutes: number; externalMinutes: number; activities: Array<{ description: string; minutes: number; kind: 'internal' | 'external' }> }>;
   /** D8: how the entry was saved; `run_entry` runs are never deleted, only corrected. */
   recordedVia?: 'machine_entry' | 'run_entry';
+  /** D8 slice 4: the linked stock record (only linked runs can be corrected). */
+  productEntryId?: string;
+  /** D8 slice 4: set on a record replaced by a correction (shown only with "Show corrected originals"). */
+  supersededAt?: string;
+  supersededById?: string;
+  /** D8 slice 4: the record this one replaced through a correction. */
+  correctedFromId?: string;
 }
 
 export interface DefectType extends Doc {
@@ -237,6 +244,10 @@ export interface ProductProduction extends Doc {
   componentsConsumed: Record<string, number>;
   materialCost: number;
   notes?: string;
+  /** D8 slice 4: correction history (see Production). */
+  supersededAt?: string;
+  supersededById?: string;
+  correctedFromId?: string;
 }
 
 export interface Payment {

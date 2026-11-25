@@ -262,12 +262,19 @@ export class ProductProductionService {
       include: { ...PRODUCT_PRODUCTION_INCLUDE, product: true, production: { select: { recordedVia: true } } },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
+    // D8 slice 4: which entries replaced an earlier record through a correction (kept as correction history).
+    const replaced = await this.prisma.productionCorrection.findMany({
+      where: { replacementProductEntryId: { in: rows.map((r) => r.id) } },
+      select: { originalProductEntryId: true, replacementProductEntryId: true },
+    });
+    const from = new Map(replaced.map((c) => [c.replacementProductEntryId, c.originalProductEntryId]));
     // D8: say which entries belong to a unified run, so screens don't offer to delete them (the API refuses).
     return {
       productions: rows.map((r) => ({
         ...serializeProductProduction(r, r.product),
         ...(r.productionId ? { productionId: r.productionId } : {}),
         ...(r.production ? { recordedVia: r.production.recordedVia.toLowerCase() } : {}),
+        ...(from.has(r.id) ? { correctedFromId: from.get(r.id) } : {}),
       })),
     };
   }

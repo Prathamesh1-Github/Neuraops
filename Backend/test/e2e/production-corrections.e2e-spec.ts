@@ -203,6 +203,8 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
     // Lists hide the original unless asked; the replacement is listed.
     const list = (await t.api().get(url('/production')).expect(200)).body.productions as Array<{ _id: string }>;
     expect(list.map((r) => r._id)).toContain(ids.a1);
+    // The lists say which runs are linked (correctable) and which replaced an earlier record (4b screens).
+    expect(list.find((r) => r._id === ids.a1)).toMatchObject({ productEntryId: ids.a1Pe, correctedFromId: ids.a });
     expect(list.map((r) => r._id)).not.toContain(ids.a);
     const all = (await t.api().get(url('/production?includeCorrected=true')).expect(200)).body.productions as Array<{
       _id: string;
@@ -211,6 +213,7 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
     expect(all.find((r) => r._id === ids.a)).toMatchObject({ supersededById: ids.a1 });
     const pes = (await t.api().get(url('/productproduction')).expect(200)).body.productions as Array<{ _id: string }>;
     expect(pes.map((r) => r._id)).not.toContain(ids.aPe);
+    expect(pes.find((r) => r._id === ids.a1Pe)).toMatchObject({ correctedFromId: ids.aPe });
     const allPes = (await t.api().get(url('/productproduction?includeCorrected=true')).expect(200)).body
       .productions as Array<{ _id: string; supersededById?: string }>;
     expect(allPes.find((r) => r._id === ids.aPe)).toMatchObject({ supersededById: ids.a1Pe });

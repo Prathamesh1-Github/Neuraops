@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CalendarDays, CheckCircle2, ClipboardPen, Loader2, Lock, PackageCheck, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, ClipboardPen, FilePenLine, History, Loader2, Lock, PackageCheck, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -27,6 +27,7 @@ import {
   validate as validateMachineEntries,
   type Entry,
 } from '@/components/forms/ProductionInputForm';
+import { CorrectionDialog, CorrectionHistoryDialog } from '@/components/production/CorrectionDialog';
 import { SHIFTS, type DefectType, type DowntimeReason, type Machine, type Product, type Production } from '@/types';
 
 /**
@@ -443,7 +444,7 @@ function RunEntry({ userId, companyId }: { userId: string; companyId: string }) 
 
       {review && reviewCurrent && !locked && <ReviewPanel review={review} runs={v.runs} machines={machineList} />}
 
-      <SavedRuns date={v.productionDate} shift={v.shift} products={productById} defectTypes={defectTypes.data ?? []} downtimeReasons={downtimeReasons.data ?? []} refreshKey={result} />
+      <SavedRuns date={v.productionDate} shift={v.shift} products={productById} machines={machines.data ?? []} defectTypes={defectTypes.data ?? []} downtimeReasons={downtimeReasons.data ?? []} refreshKey={result} />
 
       <div className="sticky bottom-0 z-20 mt-6 rounded-t-lg border bg-background/95 shadow-sm backdrop-blur">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
@@ -672,11 +673,15 @@ function SavedResult({ result, products, onClose }: { result: SaveResult; produc
   );
 }
 
-/** Runs already saved with the run entry for this date and shift; times can be corrected with a reason (Q6). */
-function SavedRuns({ date, shift, products, defectTypes, downtimeReasons, refreshKey }: {
+/**
+ * Runs already saved with the run entry for this date and shift: times are edited with a reason (Q6); quantities,
+ * product, machine, date, shift and ideal cycle time with an authorised correction (D8 slice 4).
+ */
+function SavedRuns({ date, shift, products, machines, defectTypes, downtimeReasons, refreshKey }: {
   date: string;
   shift: string;
   products: Map<string, Product>;
+  machines: Machine[];
   defectTypes: DefectType[];
   downtimeReasons: DowntimeReason[];
   refreshKey: unknown;
@@ -684,11 +689,13 @@ function SavedRuns({ date, shift, products, defectTypes, downtimeReasons, refres
   const { can } = useAuth();
   const list = useFetch<Production[]>(date ? `/production?from=${date}&to=${date}` : null, (r) => r.productions, [refreshKey]);
   const [editing, setEditing] = useState<Production | null>(null);
+  const [correcting, setCorrecting] = useState<Production | null>(null);
+  const [historyOf, setHistoryOf] = useState<string | null>(null);
   const rows = (list.data ?? []).filter((p) => p.recordedVia === 'run_entry' && p.shift === shift);
   if (!rows.length) return null;
   const productName = (p: Production) => (typeof p.productId === 'object' && p.productId ? p.productId.productName : products.get(String(p.productId ?? ''))?.productName ?? '—');
   return (
-    <Panel title={`Saved runs · ${date} · ${shift} shift`} description="Saved runs can't be deleted. Times can be corrected with a reason; quantities need an authorised correction (not available yet)." className="mt-5" bodyClassName="p-0">
+    <Panel title={`Saved runs · ${date} · ${shift} shift`} description="Saved runs can't be deleted. Times are edited with a reason; quantities, product, machine, date and shift are fixed with an authorised correction, which keeps the original." className="mt-5" bodyClassName="p-0">
       <div className="overflow-x-auto">
         <table className="w-full text-sm" id="saved-runs">
           <thead className="border-b text-left text-xs text-muted-foreground">
@@ -697,7 +704,7 @@ function SavedRuns({ date, shift, products, defectTypes, downtimeReasons, refres
           <tbody className="divide-y">
             {rows.map((p) => (
               <tr key={p._id}>
-                <td className="px-4 py-2 font-medium">{p.machineId}{p.operatorName ? <div className="text-xs font-normal text-muted-foreground">{p.operatorName}</div> : null}</td>
+                <td className="px-4 py-2 font-medium">{p.machineId}{p.correctedFromId && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Corrected</span>}{p.operatorName ? <div className="text-xs font-normal text-muted-foreground">{p.operatorName}</div> : null}</td>
                 <td className="px-4 py-2">{productName(p)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{num(p.totalUnitsProduced)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{num(p.scrapUnits)} / {num(p.reworkUnits)}</td>
@@ -707,6 +714,8 @@ function SavedRuns({ date, shift, products, defectTypes, downtimeReasons, refres
                   <div className="flex items-center justify-end gap-1">
                     <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-label="Cannot be deleted" />
                     {can('production.edit') && <Button type="button" variant="outline" size="sm" onClick={() => setEditing(p)} aria-label={`Edit times of ${p.machineId} ${productName(p)}`}><Pencil className="mr-1 h-3.5 w-3.5" />Edit times</Button>}
+                    {can('production.correct') && p.productEntryId && <Button type="button" variant="outline" size="sm" onClick={() => setCorrecting(p)} aria-label={`Correct ${p.machineId} ${productName(p)}`}><FilePenLine className="mr-1 h-3.5 w-3.5" />Correct</Button>}
+                    {p.correctedFromId && <Button type="button" variant="ghost" size="sm" onClick={() => setHistoryOf(p._id)} aria-label={`Correction history of ${p.machineId} ${productName(p)}`}><History className="h-3.5 w-3.5" /></Button>}
                   </div>
                 </td>
               </tr>
@@ -717,6 +726,10 @@ function SavedRuns({ date, shift, products, defectTypes, downtimeReasons, refres
       {editing && (
         <EditTimesDialog run={editing} products={[...products.values()]} defectTypes={defectTypes} downtimeReasons={downtimeReasons} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />
       )}
+      {correcting && (
+        <CorrectionDialog run={correcting} machines={machines} products={[...products.values()]} defectTypes={defectTypes} onClose={() => setCorrecting(null)} onCorrected={() => { setCorrecting(null); list.reload(); }} />
+      )}
+      {historyOf && <CorrectionHistoryDialog productionId={historyOf} onClose={() => setHistoryOf(null)} />}
     </Panel>
   );
 }
@@ -805,7 +818,7 @@ function EditTimesDialog({ run, products, defectTypes, downtimeReasons, onClose,
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit run times · {run.machineId}</DialogTitle>
-          <DialogDescription>Operator, times and the defect, stop and changeover lines. Units, product and ideal cycle time need an authorised correction. The reason and the before/after values are kept in the audit log.</DialogDescription>
+          <DialogDescription>Operator, times and the defect, stop and changeover lines. Units, product, machine, date, shift and ideal cycle time are fixed with <em>Correct</em>, which keeps the original run. The reason and the before/after values are kept in the audit log.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <Field label="Operator" htmlFor="edit-operator">
