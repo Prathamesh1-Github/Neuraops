@@ -195,7 +195,7 @@ export default function ProductionPage() {
         </TabsContent>
       </Tabs>
       {correcting && (
-        <CorrectionDialog run={correcting} machines={machines.data ?? []} products={products.data ?? []} defectTypes={defectTypes.data ?? []} onClose={() => setCorrecting(null)} onCorrected={() => { setCorrecting(null); reloadAll(); }} />
+        <CorrectionDialog run={correcting} machines={machines.data ?? []} products={products.data ?? []} defectTypes={defectTypes.data ?? []} onClose={() => setCorrecting(null)} onCorrected={() => { setCorrecting(null); reloadAll(); }} onListStale={reloadAll} />
       )}
       {historyOf && <CorrectionHistoryDialog productionId={historyOf} onClose={() => setHistoryOf(null)} />}
     </div>

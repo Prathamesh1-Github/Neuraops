@@ -1,6 +1,6 @@
 # Session handoff: NeuraOps — D8 unified production recording
 
-Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend). The next task is **D8 slice 4b** (correction screen), approved by the owner on 2026-11-22.
+Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend) and 2026-11-25 after **D8 slice 4b** (correction screens). **Slice 4 is complete.** The next step is the **owner's review of slice 4**; do not start slice 5 until the owner says so. `session.md` at the repo root has the short version.
 
 ## Start here
 
@@ -10,19 +10,22 @@ Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**
    - `docs/D8_IMPLEMENTATION_PLAN.md`, the six slices plus decisions Q1–Q7;
    - the D8 section of `docs/BUSINESS_RULE_DECISIONS.md`, with the slice 1, 2 and 3 paragraphs;
    - `docs/OPERATIONS_INTELLIGENCE_PROGRESS.md`.
-2. You are on branch **`feature/operations-intelligence`**. `origin` stops at `545dbba`. Local commits **not pushed** (see `git log 545dbba..`):
+2. You are on branch **`feature/operations-intelligence`**. Pushed to `origin` on 2026-11-22 (feature branch only, nothing merged):
    - `e4f517c` D8 slice 1: link historical runs on exact matches;
    - `7aa9106` D8 slice 2: unified run save API and rollout mode;
    - `4edb377` D8 slice 3: run entry screen; `e985911` its browser smoke test;
-   - the D8 slice 4a commit (corrections backend).
+   - `09e0890` D8 slice 4a: corrections backend;
+   - `f771b80` D8 slice 4b work in progress.
 
-   **Do not push or merge** without reporting the status and getting approval.
+   The finished slice 4b commit (2026-11-25) follows `f771b80` and is **local only** (`git log origin/feature/operations-intelligence..`). **Do not push or merge** without reporting the status and getting approval.
 3. Check the baseline from `Backend/` before changing anything:
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 228 unit tests (30 suites)
-   npm run test:e2e    # expect 274 e2e tests (21 suites) on neuraops_test — never the dev DB
+   npm test            # expect 237 unit tests (32 suites)
+   npm run test:e2e    # expect 292 e2e tests (23 suites) on neuraops_test — never the dev DB
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
+   # browser smoke test, before 20:15 local time; needs psql and pg_dump on PATH: expect 60/60
+   cd .. && Frontend/scripts/production-run-smoke/run.sh
    ```
 4. **CI is disabled on GitHub**, at the owner's request (`gh workflow disable CI`). Leave it disabled until the owner asks; `gh workflow enable CI` turns it back on. Verification is local only.
 
@@ -83,9 +86,9 @@ Mandatory requirements:
 |---|---|---|
 | 1 | Link column + consistency triggers + exact-match history linker + review page *Run links* + data-quality check | ✅ `e4f517c` (dry run on a dev-DB copy: 559/559 linked, checksums identical; **not** on dev DB) |
 | 2 | `POST /production/runs` unified save, idempotency, rollout mode, double-posting guards | ✅ `7aa9106` |
-| 3 | Run-entry screen (pilot only) + Super Admin mode screen | ✅ (commit after `7aa9106`; browser 44/44 on a throwaway demo DB) |
-| 4a | Corrections backend (supersede, net stock, periods, shared filter on 15 reads + 6 guards) | ✅ (commit after the slice 3 smoke test; see `docs/D8_IMPLEMENTATION_PLAN.md` §10) |
-| 4b | **Correction screen + Playwright checks** | ⏭ next — approved 2026-11-22 |
+| 3 | Run-entry screen (pilot only) + Super Admin mode screen | ✅ `4edb377` + `e985911` (browser smoke test) |
+| 4a | Corrections backend (supersede, net stock, periods, shared filter on 15 reads + 6 guards) | ✅ `09e0890` (see `docs/D8_IMPLEMENTATION_PLAN.md` §10.2) |
+| 4b | Correction screens + Playwright checks | ✅ 2026-11-25 (commit after `f771b80`; browser 60/60; see §10.4) |
 | 5 | Production orders (`production.plan`, override) | waiting |
 | 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
 
@@ -134,11 +137,14 @@ Mandatory requirements:
 - Frontend: `pages/ProductionRunEntryPage.tsx` (route `production-runs`, menu only in pilot/unified via `hooks/useRecordingMode.ts`), `lib/pendingSubmission.ts` (per-user pending submission; cleared on sign-out in `lib/auth.tsx`), records page lock, `pages/platform/ProductionModePanel.tsx` (tab *Production recording*). Sub-forms and helpers exported from `ProductionInputForm.tsx` (no behaviour change).
 - Tests: `test/e2e/production-run-entry.e2e-spec.ts` (9), `production/production-run.rules.spec.ts` (4). Browser walkthrough (44 checks, Playwright + `channel: 'chrome'`) is now in the repo: `Frontend/scripts/production-run-smoke/run.sh` creates its own `neuraops_smoke_*` database, runs, and drops it (see its README; run before 20:15 local time).
 
-## NEXT TASK — D8 slice 4b (approved 2026-11-22)
+### What slice 4 built (details in `docs/D8_IMPLEMENTATION_PLAN.md` §10.2 and §10.4)
 
-Owner decisions 1–7 and the mandatory requirements are in the register (D8, *Slice 4 decisions*); what 4a built is in `docs/D8_IMPLEMENTATION_PLAN.md` §10.2 and `API_DOCUMENTATION.md` (`/production/:id/corrections`, `/preview`, history, `includeCorrected`).
+- **4a (backend):** migration `20261122170000_d8_corrections`; `POST /production/:id/corrections`, `/preview`, `GET …/corrections` (history), `includeCorrected`; permission `production.correct`; shared filter `production/active-records.ts`.
+- **4b (screens):** `Frontend/src/components/production/CorrectionDialog.tsx` (correction and history dialogs), used on the run entry screen's saved runs and the Production records page (*Show corrected originals*, badges, locks). List rows carry `productEntryId` / `correctedFromId`. The smoke test has 60 checks and links Shivneri's history in its throwaway DB.
 
-4b: a correction dialog (permission `production.correct`) on the run entry screen's saved runs and on the Production records page; stock-impact review from `/corrections/preview`; original vs corrected comparison; previous-period warning that names both periods and requires an explicit confirmation; complete correction history on each affected run; *Show corrected originals* on the Production records page. Extend the Playwright smoke test (`Frontend/scripts/production-run-smoke/`). Document scope + migration impact first; commit separately; report tests, risks and the commit hash. Shivneri stays demo-only until slice 4 is verified. Do not start slice 5 or the Mould Master.
+## NEXT STEP — owner review of slice 4
+
+Report to the owner: tests, risks, commit hashes. Then wait. **Do not start slice 5** (production orders), the Mould Master or the dev-DB rollout without the owner's approval. Shivneri stays demo-only until the owner accepts slice 4.
 
 ## Local databases (not in git)
 
@@ -166,7 +172,7 @@ Owner decisions 1–7 and the mandatory requirements are in the register (D8, *S
 - `Field` (`components/form/fields.tsx`) links its label only when given `htmlFor`. In browser tests, prefer id selectors (`getByLabel` can match checklist items).
 - Lint flags `no-unnecessary-type-assertion` on tx casts and `!`. CLI tools must not use `console`; use `process.stdout.write`.
 
-## Other open items (not part of slice 4)
+## Other open items (not part of D8)
 
 - TPM framework readiness in `operations/frameworks.ts` is stale ("not-ready"); update it.
 - No automated frontend tests exist. Browser checks are manual scripts.

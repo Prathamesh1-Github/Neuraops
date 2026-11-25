@@ -1,4 +1,4 @@
-# NeuraOps — session state (2026-11-22)
+# NeuraOps — session state (2026-11-25)
 
 Read this first on any machine. Then read `CLAUDE.md` (hard rules), `SESSION_HANDOFF.md`, `Memory.md` (living project state) and `docs/D8_IMPLEMENTATION_PLAN.md` (§10 = slice 4).
 
@@ -28,7 +28,7 @@ The two can disagree, and nothing links them.
 | 3 | Run entry screen (pilot only), Super Admin mode screen, unified runs not deletable, audited time edits, stock preview | ✅ `4edb377` |
 | 3 test | Playwright browser smoke test, one command, own throwaway DB, 44 checks | ✅ `e985911` |
 | **4a** | **Authorised corrections, backend** | ✅ `09e0890` |
-| **4b** | **Correction screens + Playwright checks** | 🟧 **in progress**; work so far committed as WIP (see §5) |
+| 4b | Correction screens + Playwright checks | ✅ 2026-11-25, finished on top of the WIP `f771b80` (see §5) |
 | 5 | Production orders (`production.plan`, over-order override) | waiting; do **not** start yet |
 | 6 | Demo pilot + verification checks (unlocks `unified` mode) | waiting |
 | after D8 | Mould Master, then GST invoice correctness | waiting; do **not** start yet |
@@ -74,33 +74,30 @@ The two can disagree, and nothing links them.
 - unit 237/237;
 - e2e 292/292, including `production-corrections.e2e-spec.ts` (12) and `production-corrections-reconciliation.e2e-spec.ts` (6). The latter compares two identical plants (one corrected, one saved directly) across every report, dashboard, OEE, finance, stock, quality and OI reader.
 
-## 5. Slice 4b: state of the WIP commit
+## 5. Slice 4b: done (2026-11-25)
 
-The scope is in `docs/D8_IMPLEMENTATION_PLAN.md` §10.3 (no migration).
+Scope: `docs/D8_IMPLEMENTATION_PLAN.md` §10.3; as built: §10.4. No migration.
 
-**Done:**
-- **Backend list enrichment.** `GET /production` rows carry `productEntryId` (linked, so correctable) and `correctedFromId`; `GET /productproduction` rows carry `correctedFromId`. E2E assertions are in `production-corrections.e2e-spec.ts`.
-- **`Frontend/src/components/production/CorrectionDialog.tsx`:**
-  - `CorrectionDialog`: fields, reason, *Review correction* (server preview), original vs corrected table, net stock impact, previous-period warning plus a confirm checkbox naming both periods, finance figures to review, *Save correction* only after a current review;
-  - `CorrectionHistoryDialog`;
-  - ids: `#correct-total`, `#correct-date`, `#correct-reason`, `#correct-review`, `#correct-save`, `#correct-confirm-period`, `#correction-review`, `#correction-compare`, `#correction-stock`, `#correction-period`, `#correction-history`.
-- **`ProductionRunEntryPage.tsx`:** saved runs show *Correct* (permission + linked only), a *Corrected* badge and *History*.
-- **`ProductionPage.tsx`:** `#show-corrected` toggle; badges (`data-badge="corrected-original"` / `"corrected"`); Correct and History buttons; `CorrectedLock` instead of delete for corrected runs.
-- **Smoke-test runner** (`Frontend/scripts/production-run-smoke/run.cjs`): after loading the demo data it takes a `pg_dump` of the throwaway DB and runs the real slice 1 linker for Shivneri only (`production:link-history --apply --backup … --company …`). It also checks that `pg_dump` is on PATH. **Not run end-to-end yet.**
+**Built:**
+- correction dialog and history dialog (`Frontend/src/components/production/CorrectionDialog.tsx`) on the run entry screen's saved runs and the Production records page;
+- *Show corrected originals* toggle, *Corrected* / *Corrected original* badges, corrected runs locked;
+- after a save refused with 409 (someone corrected the run first), the list behind the dialog reloads;
+- list rows carry `productEntryId` / `correctedFromId`;
+- smoke test: 44 → 60 checks. The runner links Shivneri's history with the real slice 1 tool in its throwaway DB, after a `pg_dump` (262 linked, 0 unmatched).
 
-**Still to do:**
-1. **`walkthrough.cjs`:** `EXPECTED_CHECKS` 44 → 60. Insert the new checks after `check('legacy company: preview refused (409)'…)`, before that section's `await ctx.close()`:
-   - **Correction from the run entry screen (9 checks):** *Save* disabled before review; comparison highlighted; stock impact −100; *Save* disabled after an edit until re-reviewed; DB shows a correction row, original superseded, `run_entry` replacement; stock exactly −100; *Corrected* badge; history shows the reason; audit row `production.run_corrected` by sachin.
-   - **Previous period (3 checks):** move the corrected run to a day in the previous month that is free for that machine (find the day with psql); the warning names both periods; *Save* blocked until confirmed; DB `previous_period_confirmed = true`.
-   - **Records page (3 checks):** no originals shown by default; the toggle shows at least 2; history lists 2 corrections in order.
-   - **Operator (1 check):** no *Correct* button.
-2. Update the smoke test README: 60 checks, the linker step, the `pg_dump` prerequisite.
-3. Run everything:
-   - Backend: typecheck, lint, format, unit, e2e;
-   - Frontend: `tsc -b`, eslint, build;
-   - `Frontend/scripts/production-run-smoke/run.sh` (**before 20:15 local time**) at least twice: expect 60/60.
-4. Update the docs: plan §10.4 "as built", `OPERATIONS_INTELLIGENCE_PROGRESS.md`, `API_DOCUMENTATION.md` (new list fields), `Memory.md`, `SESSION_HANDOFF.md`.
-5. Commit the finished 4b, **no AI attribution / Co-Authored-By trailer**. Report the tests, risks and the commit hash to the owner. Then wait for the owner before slice 5.
+**Verified:**
+- backend: unit 237/237, e2e 292/292, typecheck/lint/prettier clean;
+- frontend: `tsc -b`, eslint (0 errors, 23 warnings), build;
+- smoke-runner safety self-test 8/8;
+- browser smoke test **60/60 on four consecutive runs** (two on the final code);
+- one ad-hoc browser check of the 409 path.
+
+**Next:** report to the owner and wait for the review of slice 4. **Do not start slice 5.** The finished 4b commit is local only; push only when the owner asks.
+
+**Running the smoke test on this Mac:** `psql` and `pg_dump` are not on the default PATH. Use:
+```bash
+PATH=/opt/homebrew/opt/postgresql@18/bin:$PATH Frontend/scripts/production-run-smoke/run.sh
+```
 
 ## 6. Rules in force
 
@@ -122,6 +119,7 @@ The scope is in `docs/D8_IMPLEMENTATION_PLAN.md` §10.3 (no migration).
 
 - Renaming a machine code fails for linked or corrected runs: the DB refuses the cascaded change (slice 1 behaviour).
 - Saved month-end finance records are listed for review, never recalculated.
+- The 409 message after a lost correction race names the current record by id, not by machine/date.
 - The smoke test only reproduces before 20:15 local time: the demo data records today's Day shift at 20:15.
 
 ## 8. Setting up on a new machine

@@ -252,7 +252,7 @@ Module: `production`.
 | GET | `/production/latest` | Entries from the most recent production day |
 | GET | `/production/machineaverage` | All-time aggregated OEE per machine |
 | POST | `/production/batch` | Save a shift for several machines (one entry per machine, day, shift and product; at most 1,440 planned minutes per machine per day) |
-| GET | `/production` | List production entries. Each has `recordedVia`: `machine_entry` (machine daily entry) or `run_entry` (D8 production run entry). Records replaced by a correction (D8 slice 4) are left out unless `includeCorrected=true`; they carry `supersededAt` and `supersededById` (the replacement) |
+| GET | `/production` | List production entries. Each has `recordedVia`: `machine_entry` (machine daily entry) or `run_entry` (D8 production run entry). Records replaced by a correction (D8 slice 4) are left out unless `includeCorrected=true`; they carry `supersededAt` and `supersededById` (the replacement). A linked run's row also has `productEntryId` (its stock record; absent on unlinked entries, which cannot be corrected), and a replacement has `correctedFromId` (the record it replaced) |
 | POST | `/production` | Save one production entry |
 | PUT | `/production/:id` | Update a production entry. On a `run_entry` run (D8 Q6) only `operatorName`, `availableMachineTime`, `plannedProductionTime`, `totalDowntime`, `changeoverTime` and the `defects` / `downtimes` / `changeovers` lines change; `reason` is required (≤ 500), quantities, product, machine, shift, date and `idealCycleTime` are refused (400, "use a correction"), an edit that changes nothing is refused, and the change is audited (`production.run_times_edited`: reason, changed fields, before/after, availability and OEE before/after) in the same transaction. Machine daily entries: unchanged, `reason` ignored. A record replaced by a correction (D8 slice 4) → 409: it is history; edit the current record |
 | DELETE | `/production/:id` | Delete a production entry. A `run_entry` run is refused (409; also refused by a database trigger): it is corrected, never deleted. A corrected original or a replacement (any recording source) is refused too (409; the correction record's foreign keys also refuse it in the database) |
@@ -278,7 +278,7 @@ Module: `production` (`POST /productproduction/estimated` and `/actual` need `pr
 | POST | `/productproduction/estimated` | Estimate material needs for planned production |
 | POST | `/productproduction/actual` | Sum actual material usage over posted entries (legacy helper) |
 | POST | `/productproduction/batch` | Save a day of product production |
-| GET | `/productproduction` | List product production entries. Records replaced by a correction (D8 slice 4) are left out unless `includeCorrected=true` (then marked `supersededAt`, `supersededById`) |
+| GET | `/productproduction` | List product production entries. Records replaced by a correction (D8 slice 4) are left out unless `includeCorrected=true` (then marked `supersededAt`, `supersededById`). A replacement also has `correctedFromId` (the record it replaced) |
 | POST | `/productproduction` | Save one product production entry |
 | DELETE | `/productproduction/:id` | Delete an entry and reverse its stock movements. Refused (409) for the stock record of a `run_entry` run, and for a corrected original or a replacement (D8 slice 4). The list (`GET /productproduction`) adds `productionId` and `recordedVia` for linked entries |
 

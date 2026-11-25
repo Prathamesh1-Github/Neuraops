@@ -1,4 +1,5 @@
-// D8 slice 3 browser walkthrough: the production run entry screen, end to end, 44 checks.
+// D8 browser walkthrough: the production run entry screen (slice 3) and authorised corrections (slice 4), end to
+// end, 60 checks.
 //
 // Do not run this file directly. `run.cjs` (via `run.sh`) creates a throwaway database, loads the demo
 // environment into it, starts its own backend and frontend, and then calls runWalkthrough() with that
@@ -10,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const EXPECTED_CHECKS = 44;
+const EXPECTED_CHECKS = 60;
 
 /**
  * @param {object} o
@@ -297,14 +298,111 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
     check('another company gets 404 for the run', cross.status === 404, cross.status);
     const rajPreview = await fetch(`${API}/production/runs/preview`, { method: 'POST', headers: { authorization: `Bearer ${rajToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ entries: [] }) });
     check('legacy company: preview refused (409)', rajPreview.status === 409, rajPreview.status);
+
+    // 12. D8 slice 4: authorised correction from the run entry screen. The Day-shift run on IMM-01 counted 100
+    //     units too many: review first (server preview), then save; the original is kept as history.
+    const imm = sql(`select p.id || '|' || p.product_id || '|' || pr.product_id || '|' || p.total_units_produced from productions p join products pr on pr.id=p.product_id where p.company_id='${SHIVNERI}' and p.recorded_via='run_entry' and p.machine_code='IMM-01' and p.shift='Day' and p.superseded_at is null and (p.production_date at time zone 'Asia/Kolkata')::date='${DAY}'`).split('|');
+    const [immRunId, immProductId, immProductCode] = imm;
+    const immTotal = Number(imm[3]);
+    const productStock = () => Number(sql(`select current_stock from products where id='${immProductId}'`));
+    const stockBefore = productStock();
+    const reason1 = 'Counter read twice at shift end';
+    await page.goto(`${APP}/production-runs`);
+    await page.waitForSelector('text=Date & shift');
+    await page.locator('section').first().getByRole('combobox').click();
+    await page.getByRole('option', { name: /Day shift/ }).click();
+    await page.waitForSelector('#saved-runs');
+    await page.locator('#saved-runs button[aria-label^="Correct IMM-01 "]').click();
+    await page.waitForSelector('#correct-total');
+    await page.fill('#correct-total', String(immTotal - 100));
+    await page.fill('#correct-reason', reason1);
+    check('correction: Save disabled before a review', await page.locator('#correct-save').isDisabled());
+    await page.click('#correct-review');
+    await page.waitForSelector('#correction-review');
+    const changedRows = await page.locator('#correction-compare tr[data-changed="true"] td:first-child').allInnerTexts();
+    check('correction: comparison highlights the changed total', changedRows.includes('Total units') && changedRows.includes('Good units to stock'), changedRows.join(', '));
+    const stockCell = (await page.locator(`#correction-stock tr[data-code="${immProductCode}"] td`).nth(2).innerText()).trim();
+    check('correction: net stock impact −100 on the product', stockCell === '-100', stockCell);
+    await shot(page, '15-correction-reviewed');
+    // Changing anything after the review (here the reason) needs a new review before saving.
+    await page.fill('#correct-reason', `${reason1} (operator confirmed)`);
+    const staleBlocked = (await page.locator('#correct-save').isDisabled()) && (await page.locator('text=review it again before saving').isVisible());
+    await page.click('#correct-review');
+    await page.waitForSelector('#correct-save:not([disabled])');
+    check('correction: Save disabled after an edit until reviewed again', staleBlocked);
+    const corrected = page.waitForResponse((r) => r.url().endsWith(`/production/${immRunId}/corrections`) && r.request().method() === 'POST');
+    await page.click('#correct-save');
+    const correctedStatus = (await corrected).status();
+    await page.waitForSelector('#correct-save', { state: 'detached' });
+    const row1 = sql(`select count(*) || '|' || bool_and(o.superseded_at is not null and op.superseded_at is not null) || '|' || string_agg(r.recorded_via::text || ':' || r.total_units_produced, ',') from production_corrections c join productions o on o.id=c.original_production_id join product_productions op on op.id=c.original_product_entry_id join productions r on r.id=c.replacement_production_id where c.company_id='${SHIVNERI}'`);
+    check('db: one correction, original pair superseded, run_entry replacement', correctedStatus === 201 && row1 === `1|true|run_entry:${immTotal - 100}`, `${correctedStatus} ${row1}`);
+    check('db: product stock changed by exactly −100', productStock() - stockBefore === -100, `${stockBefore} → ${productStock()}`);
+    await page.waitForSelector('#saved-runs button[aria-label^="Correction history of IMM-01 "]');
+    const immRow = await page.locator('#saved-runs tr', { has: page.locator('button[aria-label^="Correct IMM-01 "]') }).innerText();
+    check('saved runs: the replacement carries the Corrected badge', immRow.includes('Corrected') && immRow.includes((immTotal - 100).toLocaleString('en-IN')), immRow.replace(/\s+/g, ' '));
+    await page.click('#saved-runs button[aria-label^="Correction history of IMM-01 "]');
+    await page.waitForSelector('#correction-history [data-correction]');
+    const history1 = await page.locator('#correction-history').innerText();
+    check('history shows the correction and its reason', history1.includes(`${reason1} (operator confirmed)`) && history1.includes('sachin@shivneripolypack.example'), history1.replace(/\s+/g, ' ').slice(0, 200));
+    await shot(page, '16-correction-history');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#correction-history', { state: 'detached' });
+    const corrAudit = sql(`select count(*) || '|' || string_agg(actor_email || '|' || entity_id || '|' || (metadata->>'reason'), ',') from audit_logs where action='production.run_corrected' and company_id='${SHIVNERI}'`);
+    check('audit: production.run_corrected by sachin with the reason', corrAudit === `1|sachin@shivneripolypack.example|${immRunId}|${reason1} (operator confirmed)`, corrAudit);
+
+    // 13. Correct the replacement again, moving it to a free day of the previous month: the warning names both
+    //     periods and the save waits for the explicit confirmation (slice 4 decision 5).
+    const p2 = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevPeriod = `${prev.getFullYear()}-${p2(prev.getMonth() + 1)}`;
+    const curPeriod = `${now.getFullYear()}-${p2(now.getMonth() + 1)}`;
+    const lastOfPrev = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+    const onDay = (table) => `select 1 from ${table} x where x.company_id='${SHIVNERI}' and x.machine_code='IMM-01' and (x.production_date at time zone 'Asia/Kolkata')::date=d::date`;
+    const freeDay = sql(`select to_char(d, 'YYYY-MM-DD') from generate_series('${prevPeriod}-01'::date, '${prevPeriod}-${p2(lastOfPrev)}'::date, interval '1 day') d where not exists (${onDay('productions')}) and not exists (${onDay('product_productions')}) order by d desc limit 1`);
+    const reason2 = 'Run belongs to the last shift of the previous month';
+    await page.click('#saved-runs button[aria-label^="Correct IMM-01 "]');
+    await page.waitForSelector('#correct-date');
+    await page.fill('#correct-date', freeDay);
+    await page.fill('#correct-reason', reason2);
+    await page.click('#correct-review');
+    await page.waitForSelector('#correction-review');
+    const periodText = (await page.locator('#correction-period').count()) ? await page.locator('#correction-period').innerText() : '';
+    check('previous period: warning names both periods', periodText.includes(`Original run: ${curPeriod}`) && periodText.includes(`Corrected run: ${prevPeriod}`) && periodText.includes(`I confirm the correction of ${prevPeriod}`), `${freeDay}: ${periodText.replace(/\s+/g, ' ')}`);
+    const blocked = await page.locator('#correct-save').isDisabled();
+    await page.check('#correct-confirm-period');
+    check('previous period: Save blocked until confirmed', blocked && (await page.locator('#correct-save').isEnabled()));
+    await shot(page, '17-correction-previous-period');
+    const moved = page.waitForResponse((r) => /\/production\/[0-9a-f]{24}\/corrections$/.test(r.url()) && r.request().method() === 'POST');
+    await page.click('#correct-save');
+    const movedStatus = (await moved).status();
+    await page.waitForSelector('#correct-save', { state: 'detached' });
+    const row2 = sql(`select previous_period_confirmed || '|' || original_period || '|' || replacement_period from production_corrections where company_id='${SHIVNERI}' and reason='${reason2}'`);
+    check('db: previous-period correction saved with the confirmation', movedStatus === 201 && row2 === `true|${curPeriod}|${prevPeriod}`, `${movedStatus} ${row2}`);
+
+    // 14. Production records: originals hidden by default, shown with the toggle; the history lists both corrections.
+    await page.goto(`${APP}/production`);
+    await page.waitForSelector('[aria-label="Production run: cannot be deleted"]');
+    check('records: corrected originals hidden by default', (await page.locator('[data-badge="corrected-original"]').count()) === 0);
+    await page.check('#show-corrected');
+    await page.waitForSelector('[data-badge="corrected-original"]');
+    const originals = await page.locator('[data-badge="corrected-original"]').count();
+    check('records: the toggle shows the corrected originals (≥ 2)', originals >= 2, originals);
+    await shot(page, '18-records-corrected-originals');
+    await page.locator('button[aria-label^="Correction history of IMM-01 run on "]').first().click();
+    await page.waitForSelector('#correction-history [data-correction]');
+    const steps = await page.locator('#correction-history [data-correction]').allInnerTexts();
+    check('records: history lists both corrections in order', steps.length === 2 && steps[0].includes(reason1) && steps[1].includes(reason2), steps.map((s) => s.split('\n')[0]).join(' / '));
+    await page.keyboard.press('Escape');
     await ctx.close();
 
-    // 12. Operator on a tablet: can record, cannot edit times; sign-out clears only their own pending submission.
+    // 15. Operator on a tablet: can record, cannot edit times or correct; sign-out clears only their own pending submission.
     {
       const { ctx: c2, page: op } = await login(browser, 'ganesh@shivneripolypack.example', { viewport: { width: 820, height: 1180 } });
       await op.goto(`${APP}/production-runs`);
       await op.waitForSelector('#saved-runs');
       check('operator: no Edit times button', (await op.locator('#saved-runs').getByRole('button', { name: /Edit times/ }).count()) === 0);
+      check('operator: no Correct button (production.correct)', (await op.locator('#saved-runs button[aria-label^="Correct "]').count()) === 0);
       await op.click('button[aria-label="Add a run on Preform Injection Line 2"]');
       await shot(op, '14-operator-tablet');
       const scroll = await op.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

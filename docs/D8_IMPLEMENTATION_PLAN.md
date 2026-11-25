@@ -197,3 +197,39 @@ Built as scoped in 10.1, with these differences found while building:
 - **Copy:** "not available yet" texts replaced.
 
 **Playwright smoke test:** the existing 44 checks stay; new checks: correction from the run entry screen (review, comparison, stock impact, save, database and stock match the review), the previous-period warning (both periods named, save blocked until confirmed), the records page toggle and history, operator sees no *Correct*, corrected runs not deletable in the UI. `EXPECTED_CHECKS` updated.
+
+### 10.4 Slice 4b as built (2026-11-25)
+
+Built as scoped in 10.3 (no migration, no new permission), with these differences:
+- **409 on save** (e.g. another user corrected the same run first): the dialog shows the server's message (it names the current record by id), clears the review so *Save* is disabled again, and reloads the list behind it (`onListStale`), where the other user's replacement now shows as *Corrected*. Verified once in a browser on a kept smoke DB (ad-hoc script; not one of the 60 checks).
+- **Ideal cycle time** is shown to 3 decimals in the comparison and the history (0.275 s was shown as 0.28 s, which looked like a change).
+- **Smoke-test runner** links Shivneri's history with the real slice 1 tool (`production:link-history --apply --backup … --company …`) after loading the demo data, taking the required `pg_dump` backup first (262 pairs linked, 0 unmatched). It checks that `psql` and `pg_dump` are on `PATH`.
+- **Corrected-run lock in the browser:** the walkthrough corrects a unified run, which shows the unified-run lock. `CorrectedLock` (corrected history-linked pairs) is covered by the API/DB delete refusals in `production-corrections.e2e-spec.ts`, not by a browser check.
+
+| Part | Where |
+|---|---|
+| Dialogs | `Frontend/src/components/production/CorrectionDialog.tsx` (`CorrectionDialog`, `CorrectionHistoryDialog`) |
+| Run entry screen | `ProductionRunEntryPage.tsx` saved runs: *Correct* (with `production.correct`, linked runs only), *Corrected* badge, *History* |
+| Records page | `ProductionPage.tsx`: `#show-corrected` toggle (both tabs), *Corrected original* / *Corrected* badges, *Correct* and *History*, `CorrectedLock` instead of delete for corrected history-linked pairs |
+| API enrichment | `GET /production` rows: `productEntryId` (linked runs), `correctedFromId` (replacements); `GET /productproduction` rows: `correctedFromId` |
+| Browser test | `Frontend/scripts/production-run-smoke/walkthrough.cjs`: 44 → **60** checks |
+
+**The 16 new browser checks:**
+- **run entry screen (9):** *Save* disabled before a review; changed rows highlighted; net stock −100; *Save* disabled after an edit until reviewed again; DB has one correction with the original pair superseded and a `run_entry` replacement; product stock moved by exactly −100; *Corrected* badge; history shows the reason and who corrected; audit `production.run_corrected` by the Production Manager with the reason;
+- **previous period (3):** moving the run to a free day of the previous month names both periods; *Save* is blocked until confirmed; DB `previous_period_confirmed = true`;
+- **records page (3):** originals hidden by default; the toggle shows them (2); the history lists both corrections in order;
+- **operator (1):** no *Correct* button.
+
+**Tests (2026-11-25):**
+- backend: unit 237/237, e2e 292/292, typecheck, lint and prettier clean;
+- frontend: `tsc -b`, eslint (0 errors, 23 warnings baseline), build;
+- smoke-runner safety self-test 8/8;
+- browser smoke test 60/60 on four consecutive runs, two of them on the final code (`run.sh`, each on its own throwaway DB, dropped afterwards).
+
+**Dev DB untouched:** no migration applied, linker not run, no company mode changed.
+
+**Known limits (4b):**
+- The 409 message names the current record by id, not by machine/date.
+- Renaming a machine code still fails for linked or corrected runs.
+- Saved finance records are listed for review, never recalculated.
+- The smoke test must run before 20:15 local time.

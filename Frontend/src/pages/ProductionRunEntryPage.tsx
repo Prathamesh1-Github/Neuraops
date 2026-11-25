@@ -727,7 +727,7 @@ function SavedRuns({ date, shift, products, machines, defectTypes, downtimeReaso
         <EditTimesDialog run={editing} products={[...products.values()]} defectTypes={defectTypes} downtimeReasons={downtimeReasons} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />
       )}
       {correcting && (
-        <CorrectionDialog run={correcting} machines={machines} products={[...products.values()]} defectTypes={defectTypes} onClose={() => setCorrecting(null)} onCorrected={() => { setCorrecting(null); list.reload(); }} />
+        <CorrectionDialog run={correcting} machines={machines} products={[...products.values()]} defectTypes={defectTypes} onClose={() => setCorrecting(null)} onCorrected={() => { setCorrecting(null); list.reload(); }} onListStale={() => list.reload()} />
       )}
       {historyOf && <CorrectionHistoryDialog productionId={historyOf} onClose={() => setHistoryOf(null)} />}
     </Panel>

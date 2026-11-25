@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Production run smoke test (D8 slice 3): see README.md in this folder.
+# Production run smoke test (D8 slices 3 and 4): see README.md in this folder.
 # Usage from the repository root:  Frontend/scripts/production-run-smoke/run.sh [--keep-db] [--headed] [--skip-backend-build]
 set -euo pipefail
 cd "$(dirname "$0")"

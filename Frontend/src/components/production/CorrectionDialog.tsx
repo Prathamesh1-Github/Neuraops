@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { AlertTriangle, CheckCircle2, History, Loader2, ScrollText } from 'lucide-react';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { date as fmtDate, num, pct, toInputDate } from '@/lib/format';
@@ -76,13 +77,15 @@ function withTimeOf(day: string, original: string): string {
   return new Date(y, m - 1, d, o.getHours(), o.getMinutes()).toISOString();
 }
 
-export function CorrectionDialog({ run, machines, products, defectTypes, onClose, onCorrected }: {
+export function CorrectionDialog({ run, machines, products, defectTypes, onClose, onCorrected, onListStale }: {
   run: Production;
   machines: Machine[];
   products: Product[];
   defectTypes: DefectType[];
   onClose: () => void;
   onCorrected: () => void;
+  /** A save refused with 409 (e.g. someone else corrected this run first): the list behind the dialog is out of date. */
+  onListStale?: () => void;
 }) {
   const { toast } = useToast();
   const original = useMemo(
@@ -167,6 +170,7 @@ export function CorrectionDialog({ run, machines, products, defectTypes, onClose
       setErrors(mapFields(fieldErrors(err)));
       setMessage(errorMessage(err));
       setReview(null);
+      if (isAxiosError(err) && err.response?.status === 409) onListStale?.();
     } finally {
       setBusy(null);
     }
@@ -260,7 +264,7 @@ function ReviewPanel({ data, confirmed, onConfirm }: { data: Preview; confirmed:
     ['Scrap', num(b.scrapUnits), num(a.scrapUnits), changed.has('scrapUnits')],
     ['Rework', num(b.reworkUnits), num(a.reworkUnits), changed.has('reworkUnits')],
     ['Good units to stock', num(b.goodUnitsProduced), num(a.goodUnitsProduced), b.goodUnitsProduced !== a.goodUnitsProduced],
-    ['Ideal cycle time', `${num(b.idealCycleTime, 2)} s`, `${num(a.idealCycleTime, 2)} s`, changed.has('idealCycleTime')],
+    ['Ideal cycle time', `${num(b.idealCycleTime, 3)} s`, `${num(a.idealCycleTime, 3)} s`, changed.has('idealCycleTime')],
     ['OEE', pct(b.oee), pct(a.oee), b.oee !== a.oee],
     ['Material cost', `₹${num(b.materialCost, 2)}`, `₹${num(a.materialCost, 2)}`, b.materialCost !== a.materialCost],
   ];
@@ -352,7 +356,7 @@ interface HistoryResponse {
 }
 
 const shown = (k: string, s: Partial<RunSnapshot>) =>
-  k === 'productId' ? `${s.productName ?? ''} (${s.productCode ?? ''})` : k === 'idealCycleTime' ? `${num(s.idealCycleTime, 2)} s` : String((s as Record<string, unknown>)[k] ?? '—');
+  k === 'productId' ? `${s.productName ?? ''} (${s.productCode ?? ''})` : k === 'idealCycleTime' ? `${num(s.idealCycleTime, 3)} s` : String((s as Record<string, unknown>)[k] ?? '—');
 
 /** Every correction in the chain of this run: when, who, why, and what changed. */
 export function CorrectionHistoryDialog({ productionId, onClose }: { productionId: string; onClose: () => void }) {
