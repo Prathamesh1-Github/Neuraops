@@ -307,6 +307,22 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
         data: { supersededAt: new Date(), supersededById: ids.a2 },
       }),
     ).rejects.toThrow(/only by its correction/);
+
+    // Correction records are append-only for the application role (slice 4 verification, 2026-11-25).
+    const [record] = await t.owner.productionCorrection.findMany({ where: { companyId: tenant.companyId }, take: 1 });
+    const asApp = (sql: string) =>
+      t.owner.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('SET LOCAL ROLE neuraops_app');
+        await tx.$executeRawUnsafe(`SELECT set_config('app.company_id', $1, true)`, tenant.companyId);
+        return tx.$executeRawUnsafe(sql, record.id);
+      });
+    await expect(asApp(`UPDATE production_corrections SET reason = 'changed' WHERE id = $1`)).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(asApp(`DELETE FROM production_corrections WHERE id = $1`)).rejects.toThrow(/permission denied/);
+    expect((await t.owner.productionCorrection.findUniqueOrThrow({ where: { id: record.id } })).reason).toBe(
+      record.reason,
+    );
   });
 
   it('corrects the identity — product, machine, date and shift — moving stock between products', async () => {

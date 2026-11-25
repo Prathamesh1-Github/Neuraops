@@ -410,6 +410,32 @@ describe('Tenant isolation (e2e)', () => {
       expect(b.laborCost).toBe(222);
     });
 
+    it('every company table except the platform tables has forced row-level security and a tenant policy', async () => {
+      // Platform tables: company-related, but read and written by platform code (no company context).
+      const platform = [
+        'audit_logs',
+        'company_memberships',
+        'company_modules',
+        'email_messages',
+        'invitations',
+        'module_entitlement_events',
+        'module_requests',
+        'roles',
+      ];
+      const rows = await t.owner.$queryRaw<Array<{ name: string; rls: boolean; forced: boolean; policies: bigint }>>`
+        SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+               (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r'
+           AND EXISTS (SELECT 1 FROM information_schema.columns k
+                        WHERE k.table_schema = 'public' AND k.table_name = c.relname AND k.column_name = 'company_id')`;
+      const unprotected = rows
+        .filter((r) => !platform.includes(r.name) && !(r.rls && r.forced && Number(r.policies) > 0))
+        .map((r) => r.name);
+      expect(rows.length).toBeGreaterThan(40);
+      expect(unprotected).toEqual([]);
+    });
+
     it('the API role cannot bypass row-level security', async () => {
       const [role] = await t.prisma.$queryRaw<Array<{ name: string; bypass: boolean }>>`
         SELECT current_user::text AS name, (rolsuper OR rolbypassrls) AS bypass FROM pg_roles WHERE rolname = current_user`;

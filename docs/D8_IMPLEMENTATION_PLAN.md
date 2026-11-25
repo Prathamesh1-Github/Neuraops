@@ -233,3 +233,19 @@ Built as scoped in 10.3 (no migration, no new permission), with these difference
 - Renaming a machine code still fails for linked or corrected runs.
 - Saved finance records are listed for review, never recalculated.
 - The smoke test must run before 20:15 local time.
+
+### 10.5 Slice 4 verification review (2026-11-25)
+
+Verification only: each owner requirement checked against the code and a passing test. **No defect found.** Two missing tests were added (test-only commit).
+
+| # | Requirement | Evidence |
+|---|---|---|
+| 1–2 | The 15 analytic reads and 6 write-path guards exclude superseded records | `active-records.spec.ts`: a source scan fails on any `production`/`productProduction` read naming neither filter, plus per-file counts of `ACTIVE`. **Also checked by hand** (the scan only sees Prisma calls): no raw SQL reads either table (only the row locks in `database/locks.ts`); no relation `include` of `productions`/`productProductions` from machines or products; the child tables (defects, stop lines, changeovers, materials, components) are read only through their parent entry, except one delete-guard count that should include history. `production-corrections-reconciliation.e2e-spec.ts` compares every reader across two identical plants. |
+| 3 | Product, machine, date and shift corrections | e2e *corrects the identity — product, machine, date and shift* |
+| 4 | Net stock when finished goods were already consumed | e2e *checks stock on the net effect* (preforms consumed into bottles; 500 back with 1,000 in stock is accepted; below zero is refused; nothing written) |
+| 5 | Extra material consumption validated | same test: a larger output needing more resin than in stock → 400, nothing written |
+| 6 | Previous-month finance identified, never changed | e2e *asks for confirmation when a previous period is touched … saved finance is untouched* |
+| 7 | Corrections and pairs cannot be deleted or altered | e2e *keeps corrected records* (API 409; DB triggers freeze originals and lines; FKs block deletes). **Added:** the application role cannot UPDATE or DELETE `production_corrections` (permission denied). |
+| 8 | Concurrent corrections and saves | e2e *two simultaneous corrections … one 201, one 409* and *a correction concurrent with a run save* |
+| 9 | Tenant isolation | e2e *enforces production.correct, tenant isolation and the reason* (another company → 404). **Added** to `tenancy-isolation.e2e-spec.ts`: every table with `company_id`, except the 8 listed platform tables, has forced RLS and a tenant policy. This also guards the slice 5 tables. |
+| 10 | 60-check browser smoke test reproducible | 60/60 on four consecutive runs on 2026-11-25 (each on its own throwaway DB) |
