@@ -26,7 +26,7 @@ const FILTERS: Array<{ value: string; label: string }> = [
   { value: 'draft,planned', label: 'Draft and planned' },
   { value: 'completed,partially_completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
-  { value: '', label: 'All orders' },
+  { value: 'all', label: 'All orders' },
 ];
 
 /** Production orders (D8 slice 5): what to make, by when, and how far each order is. Pilot and unified companies. */
@@ -37,7 +37,7 @@ export default function ProductionOrdersPage() {
   const [status, setStatus] = useState(FILTERS[0].value);
   const [overdue, setOverdue] = useState(false);
   const [creating, setCreating] = useState(false);
-  const list = useFetch<ListResponse>(`/production-orders?pageSize=200${status ? `&status=${status}` : ''}${overdue ? '&overdue=true' : ''}`);
+  const list = useFetch<ListResponse>(`/production-orders?pageSize=200${status !== 'all' ? `&status=${status}` : ''}${overdue ? '&overdue=true' : ''}`);
 
   if (list.error && /not enabled/.test(list.error))
     return (
