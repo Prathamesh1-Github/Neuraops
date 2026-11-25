@@ -53,7 +53,7 @@ describe('Reports & Intelligence (e2e)', () => {
       implemented: false,
       availability: 'input',
     });
-    expect(res.body.summary.implemented).toBe(24);
+    expect(res.body.summary.implemented).toBe(25); // + B7 production order progress (D8 slice 5)
   });
 
   it('runs a report on the company’s data with KPIs, findings and methodology', async () => {

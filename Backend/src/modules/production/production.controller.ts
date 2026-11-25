@@ -17,6 +17,13 @@ import { ProductionHistoryService } from './production-history.service';
 import { ProductionRunBatchDto, ProductionRunPreviewDto, ProductionRunService } from './production-run.service';
 import { ProductionService } from './production.service';
 
+/** The signed-in user, with a permission check (D8 slice 5: production.override). */
+const callerOf = (s: AuthSession) => ({
+  userId: s.userId,
+  email: s.email,
+  can: (p: string) => !!s.company?.permissions.has(p),
+});
+
 @ApiTags('Machine production (OEE)')
 @ModuleAccess('production')
 @Controller('production')
@@ -53,7 +60,7 @@ export class ProductionController {
   )
   @ApiValidationErrors()
   createRuns(@Session() s: AuthSession, @Body() body: ProductionRunBatchDto) {
-    return this.runs.create(body, { userId: s.userId, email: s.email });
+    return this.runs.create(body, callerOf(s));
   }
 
   @Post('runs/preview')
@@ -65,8 +72,8 @@ export class ProductionController {
   )
   @ApiOkResponse({ description: '{ runs, materials, products, shortages, problems, warnings, canSave, note }' })
   @ApiValidationErrors()
-  previewRuns(@Body() body: ProductionRunPreviewDto) {
-    return this.runs.preview(body);
+  previewRuns(@Session() s: AuthSession, @Body() body: ProductionRunPreviewDto) {
+    return this.runs.preview(body, callerOf(s));
   }
 
   @Get('history-links')
@@ -145,7 +152,7 @@ export class ProductionController {
     @Param('id', ObjectIdPipe) id: string,
     @Body() body: ProductionCorrectionDto,
   ) {
-    return this.corrections.preview(id, body, { userId: s.userId, email: s.email });
+    return this.corrections.preview(id, body, callerOf(s));
   }
 
   @Post(':id/corrections')
@@ -162,7 +169,7 @@ export class ProductionController {
   @ApiValidationErrors()
   @ApiNotFound('Production entry')
   correct(@Session() s: AuthSession, @Param('id', ObjectIdPipe) id: string, @Body() body: ProductionCorrectionDto) {
-    return this.corrections.correct(id, body, { userId: s.userId, email: s.email });
+    return this.corrections.correct(id, body, callerOf(s));
   }
 
   @Get(':id/corrections')

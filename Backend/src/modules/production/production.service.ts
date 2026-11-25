@@ -184,7 +184,12 @@ export class ProductionService {
         // D8 slice 4: corrected originals only on request ("Show corrected originals").
         ...activeUnless(q.includeCorrected === 'true'),
       },
-      include: { product: true, ...WITH_DEFECTS, productEntry: { select: { id: true } } },
+      include: {
+        product: true,
+        ...WITH_DEFECTS,
+        productEntry: { select: { id: true } },
+        productionOrder: { select: { number: true } },
+      },
       orderBy: [{ productionDate: 'desc' }, { createdAt: 'desc' }],
     });
     // D8 slice 4: which entries are linked (correctable) and which replaced an earlier record (correction history).
@@ -194,9 +199,10 @@ export class ProductionService {
     });
     const from = new Map(replaced.map((c) => [c.replacementProductionId, c.originalProductionId]));
     return {
-      productions: rows.map(({ productEntry, ...r }) => ({
+      productions: rows.map(({ productEntry, productionOrder, ...r }) => ({
         ...serializeProduction(r, r.product),
         ...(productEntry ? { productEntryId: productEntry.id } : {}),
+        ...(productionOrder ? { productionOrderNumber: productionOrder.number } : {}),
         ...(from.has(r.id) ? { correctedFromId: from.get(r.id) } : {}),
       })),
     };
@@ -302,10 +308,14 @@ export class ProductionService {
     recordedVia: ProductionRecordedVia = 'MACHINE_ENTRY',
     /** D8 slice 4: the machine entry this one replaces (a correction); left out of the overlap check. */
     replacing?: string,
+    /** D8 slice 5: the production order of the run (set at insert only). */
+    productionOrderId?: string | null,
   ): Promise<Production> {
     await this.assertProduct(data.productId, tx);
     await this.assertNoOverlap(tx, m, data, replacing); // also sees entries saved earlier in the same batch
-    const row = await tx.production.create({ data: { ...data, recordedVia } });
+    const row = await tx.production.create({
+      data: { ...data, recordedVia, productionOrderId: productionOrderId ?? null },
+    });
     await this.writeDefects(tx, row.id, lines, false);
     await this.writeDowntimes(tx, row.id, stops, false);
     await this.writeChangeovers(tx, row.id, changes, false);

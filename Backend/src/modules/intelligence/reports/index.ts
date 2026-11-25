@@ -14,6 +14,7 @@ import {
   productionEfficiency,
   productionLosses,
   shiftPerformance,
+  productionOrderProgress,
 } from './production';
 import { capacityAnalysis, costLeakage, inventoryOptimisation, materialRequirements } from './planning';
 import { qualityPerformance } from './quality';
@@ -155,6 +156,7 @@ function executiveOverview(ds: Dataset, b: ReportBuilder): void {
 export const BUILDERS: Record<string, ReportFn> = {
   'executive-overview': executiveOverview,
   'production-achievement': productionAchievement,
+  'production-order-progress': productionOrderProgress,
   'production-efficiency': productionEfficiency,
   'production-losses': productionLosses,
   'machine-performance': machinePerformance,

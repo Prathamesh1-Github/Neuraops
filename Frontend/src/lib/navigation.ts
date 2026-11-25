@@ -77,6 +77,7 @@ export const NAV: NavGroup[] = [
     title: 'Production',
     items: [
       { title: 'Production run entry', path: '/production-runs', permission: 'production.create', runEntryOnly: true, icon: ClipboardPen, description: 'One entry per run: machine time, OEE, materials and finished stock together (pilot)', keywords: 'run shift unified entry oee stock d8' },
+      { title: 'Production orders', path: '/production-orders', permission: 'production.view', runEntryOnly: true, icon: ClipboardList, description: 'What to make, by when, and how far each order is (pilot)', keywords: 'order plan schedule work order po release d8' },
       { title: 'Machine daily entry', path: '/production-entry', permission: 'production.create', icon: Factory, description: 'Shift times, output and scrap per machine — OEE calculated', keywords: 'oee shift daily entry' },
       { title: 'Product daily entry', path: '/productproduction-entry', permission: 'production.create', icon: Layers, description: 'Units made per product — consumes materials, adds stock', keywords: 'production output bom' },
       { title: 'Production records', path: '/production', permission: 'production.view', icon: Activity, description: 'History, OEE trend and machine comparison', keywords: 'analytics history report' },

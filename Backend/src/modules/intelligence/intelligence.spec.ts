@@ -226,6 +226,28 @@ describe('procurement, sales and profitability', () => {
   });
 });
 
+describe('production order progress (B7, D8 slice 5)', () => {
+  it('counts open, overdue and over-produced orders; completion over open orders; OEE from the shared sums', () => {
+    const r = run('production-order-progress');
+    expect(kpiOf(r, 'porder.open')?.value).toBe(2);
+    expect(kpiOf(r, 'porder.overdue')?.value).toBe(1);
+    expect(kpiOf(r, 'porder.overproduced')?.value).toBe(1);
+    // (min(29,700, 25,000) + 0) ÷ (25,000 + 10,000) × 100
+    expect(kpiOf(r, 'porder.completion')?.value).toBe(71.43);
+    const table = r.sections.find((x) => x.kind === 'table' && x.id === 'orders') as {
+      rows: Array<Record<string, unknown>>;
+    };
+    const po1 = table.rows.find((x) => x.order === 'PO-2026-0001')!;
+    const expected = machineRatios(sumMachine(fixture().machineEntries.filter((e) => e.orderId === 'PO1'))).oee;
+    expect(po1).toMatchObject({ good: 29_700, overproduction: 4_700, periodRuns: 1, oee: expected });
+    expect(table.rows.find((x) => x.order === 'PO-2026-0002')).toMatchObject({
+      periodRuns: 0,
+      oee: null,
+      remaining: 10_000,
+    });
+  });
+});
+
 describe('catalogue and KPI registry', () => {
   it('has a builder for exactly the implemented reports', () => {
     expect(Object.keys(BUILDERS).sort()).toEqual(

@@ -6,6 +6,7 @@ const ALERT_PERMISSION: Record<string, string> = {
   delivery: 'sales.view',
   payment: 'ledgers.view',
   maintenance: 'machines.view',
+  production_order: 'production.view',
 };
 
 /**
@@ -46,6 +47,7 @@ export function filterDashboard(summary: JsonObject, permissions: ReadonlySet<st
               : { receivable: null, payable: null }),
           }
         : null,
+    productionOrders: can('production.view') ? (summary.productionOrders ?? null) : null,
     machines: can('machines.view') ? summary.machines : [],
     alerts: ((summary.alerts as Array<{ type: string }> | undefined) ?? []).filter((a) => {
       const p = ALERT_PERMISSION[a.type];

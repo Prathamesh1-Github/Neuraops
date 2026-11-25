@@ -68,6 +68,8 @@ export function serializeProductProduction(p: ProductProductionRow, product?: Pr
     // D8 slice 4: set only on a record replaced by a correction (kept as history).
     supersededAt: p.supersededAt ?? undefined,
     supersededById: p.supersededById ?? undefined,
+    // D8 slice 5: the production order of the run, if any.
+    productionOrderId: p.productionOrderId ?? undefined,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   });

@@ -10,6 +10,8 @@ import { FILTER_KEYS, resolvePeriod, type Dataset, type Filters, type ReportCont
 import type { ReportResult } from './engine/types';
 import { canOpen, runReport } from './reports';
 import { ACTIVE } from '../production/active-records';
+import { orderRunTotals } from '../production-orders/order-runs';
+import { orderProgress } from '../production-orders/production-order.rules';
 
 export interface Caller {
   can: (permission: string) => boolean;
@@ -182,9 +184,30 @@ export class IntelligenceService {
       }),
       this.prisma.finance.findMany({ orderBy: { period: 'asc' } }),
     ]);
+    // D8 slice 5: production orders with their all-time progress (the orders pages' rule).
+    const productionOrders = await this.prisma.productionOrder.findMany({ orderBy: { number: 'asc' } });
+    const orderTotals = await orderRunTotals(
+      this.prisma,
+      productionOrders.map((o) => o.id),
+    );
 
     return {
       today,
+      productionOrders: productionOrders.map((o) => ({
+        id: o.id,
+        number: o.number,
+        productId: o.productId,
+        customerId: o.customerId,
+        status: o.status.toLowerCase(),
+        priority: o.priority.toLowerCase(),
+        quantity: o.quantity,
+        plannedQuantity: o.plannedQuantity,
+        plannedStart: o.plannedStartDate,
+        plannedEnd: o.plannedEndDate,
+        createdAt: o.createdAt,
+        closedAt: o.closedAt,
+        progress: orderProgress(o, orderTotals.get(o.id)!),
+      })),
       machines: machines.map((m) => ({
         code: m.machineId,
         name: m.machineName,
@@ -276,6 +299,7 @@ export class IntelligenceService {
         })),
         stops: e.downtimes.map((l) => ({ reasonId: l.reasonId, minutes: l.minutes })),
         linked: !!e.productEntry,
+        orderId: e.productionOrderId,
         changeoverLines: e.changeovers.map((l) => ({
           fromProductId: l.fromProductId,
           toProductId: l.toProductId,
@@ -295,6 +319,7 @@ export class IntelligenceService {
         good: e.goodUnitsProduced,
         materialCost: e.materialCost,
         productionId: e.productionId,
+        orderId: e.productionOrderId,
         materials: e.materials.map((m) => ({
           code: m.materialCode,
           estimated: m.estimatedQuantity,

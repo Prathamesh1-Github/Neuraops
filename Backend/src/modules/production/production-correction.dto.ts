@@ -27,6 +27,15 @@ export class ProductionCorrectionDto {
   @IsBoolean()
   confirmPreviousPeriod?: boolean;
 
+  @StringField(
+    { trim: true },
+    {
+      description:
+        "D8 slice 5: reason for taking the run's production order above its quantity (needs production.override)",
+    },
+  )
+  orderOverrideReason?: string | null;
+
   @IdField({ description: 'Corrected product' }) productId?: string | null;
   @StringField({ trim: true, upper: true }, { description: 'Corrected machine code' }) machineId?: string | null;
   @DateField({ description: 'Corrected production date' }) productionDate?: Date | null;

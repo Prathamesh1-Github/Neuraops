@@ -4,7 +4,16 @@ import { Prisma } from '../generated/prisma/client';
 import type { Tx } from './prisma.service';
 
 export type NumberedDocument =
-  'order' | 'invoice' | 'grn' | 'problem' | 'project' | 'fmea' | 'pokayoke' | 'maintenance' | 'fives';
+  | 'order'
+  | 'invoice'
+  | 'grn'
+  | 'problem'
+  | 'project'
+  | 'fmea'
+  | 'pokayoke'
+  | 'maintenance'
+  | 'fives'
+  | 'productionOrder';
 
 /** Where each numbered document keeps its number (fixed identifiers, never user input). */
 const NUMBER_COLUMNS = {
@@ -17,6 +26,7 @@ const NUMBER_COLUMNS = {
   pokayoke: Prisma.sql`SELECT number AS n FROM oi_poka_yokes`,
   maintenance: Prisma.sql`SELECT number AS n FROM maintenance_jobs`,
   fives: Prisma.sql`SELECT number AS n FROM five_s_audits`,
+  productionOrder: Prisma.sql`SELECT number AS n FROM production_orders`,
 } as const satisfies Record<NumberedDocument, Prisma.Sql>;
 
 /**

@@ -50,7 +50,7 @@ export class ProductProductionService {
     tx: Tx,
     input: ProductProductionDto,
     /** D8: the machine entry of the same run (unified save). Unset for the legacy product entry. */
-    opts: { productionId?: string } = {},
+    opts: { productionId?: string; productionOrderId?: string | null } = {},
   ): Promise<ProductProductionRow> {
     const productId = assertObjectId(input.productId ?? '', '_id');
     const bom = await tx.product.findUnique({
@@ -161,6 +161,7 @@ export class ProductProductionService {
         goodUnitsWithoutRework: Math.max(good - reworkUnits, 0),
         materialCost: round2(materialCost),
         productionId: opts.productionId ?? null,
+        productionOrderId: opts.productionOrderId ?? null,
         notes: input.notes ?? null,
         materials: {
           create: Object.keys(estimated).map((code, position) => ({

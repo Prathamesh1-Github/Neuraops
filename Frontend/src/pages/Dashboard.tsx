@@ -27,6 +27,8 @@ interface Summary {
   cost: null | { period: string | null; costPerUnit: number | null; previousCostPerUnit: number | null; change: number | null; weightedProductCost: number };
   sales: null | { openOrders: number; delayedOrders: number; openOrderValue: number; monthRevenue: number; receivable: number; payable: number };
   machines: { machineId: string; machineName: string; machineType: string; status: string; oee: number; availability: number; utilization: number; entries: number; nextMaintenance: string | null; maintenanceDueInDays: number | null }[];
+  /** D8 slice 5: production orders (pilot and unified companies only; null otherwise). */
+  productionOrders?: null | { open: number; planned: number; overdue: number; overproduced: number; goodToMake: number };
   alerts: { type: string; severity: 'high' | 'medium' | 'low'; title: string; detail: string; link: string }[];
 }
 
@@ -164,7 +166,7 @@ export default function Dashboard() {
         </TabsList>
 
         <TabsContent value="production" className="space-y-4">
-          <ProductionTab s={f} machines={production.data?.perMachine ?? []} overall={production.data?.overall} />
+          <ProductionTab s={f} machines={production.data?.perMachine ?? []} overall={production.data?.overall} orders={summary.data?.productionOrders ?? null} />
         </TabsContent>
         <TabsContent value="inventory" className="space-y-4">
           <InventoryTab s={f} rows={[...(inventory.data?.materials ?? []), ...(inventory.data?.products ?? [])]} loading={inventory.loading} />
@@ -186,7 +188,7 @@ export default function Dashboard() {
 
 /* ------------------------------------------------------------------ */
 
-function ProductionTab({ s, machines, overall }: { s: Filled; machines: MachineAgg[]; overall?: OeeAggregate }) {
+function ProductionTab({ s, machines, overall, orders }: { s: Filled; machines: MachineAgg[]; overall?: OeeAggregate; orders: Summary['productionOrders'] | null }) {
   const [metric, setMetric] = useState<'defectRate' | 'reworkRate' | 'firstPassYield' | 'capacityUtilization'>('firstPassYield');
   const [eff, setEff] = useState<'oee' | 'availability' | 'performance' | 'utilization'>('oee');
   const trend = s.production.trend;
@@ -196,6 +198,17 @@ function ProductionTab({ s, machines, overall }: { s: Filled; machines: MachineA
 
   return (
     <>
+      {orders && (
+        <Panel title="Production orders" description="Released and in-progress orders take runs on the production run entry." actions={<Button asChild size="sm" variant="outline"><Link to="/production-orders">Open orders</Link></Button>} className="mb-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5" id="dashboard-orders">
+            <Stat label="Taking runs" value={num(orders.open)} />
+            <Stat label="Planned" value={num(orders.planned)} />
+            <Stat label="Good units still to make" value={num(orders.goodToMake)} />
+            <Stat label="Overdue" value={num(orders.overdue)} />
+            <Stat label="Over-produced" value={num(orders.overproduced)} />
+          </div>
+        </Panel>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="OEE by day" description="Last 14 days · all machines · calculated from summed times and units" className="lg:col-span-2">
           {trend.length === 0 ? <EmptyState title="No production yet" action={<Button asChild size="sm"><Link to="/production-entry">Record a shift</Link></Button>} /> : (

@@ -45,7 +45,7 @@ export default function ProductionPage() {
   const o = summary.data?.overall;
 
   const machineCols: Column<Production>[] = [
-    { key: 'date', header: 'Date', value: (p) => p.productionDate, cell: (p) => (<div><div className="flex flex-wrap items-center gap-1.5">{date(p.productionDate)}<CorrectionBadge record={p} /></div><div className="text-xs text-muted-foreground">{p.shift} shift{p.operatorName ? ` · ${p.operatorName}` : ''}</div></div>) },
+    { key: 'date', header: 'Date', value: (p) => p.productionDate, cell: (p) => (<div><div className="flex flex-wrap items-center gap-1.5">{date(p.productionDate)}<CorrectionBadge record={p} /></div><div className="text-xs text-muted-foreground">{p.shift} shift{p.operatorName ? ` · ${p.operatorName}` : ''}{p.productionOrderNumber && p.productionOrderId ? <> · <Link to={`/production-orders/${p.productionOrderId}`} className="text-primary hover:underline" data-order-link={p.productionOrderNumber}>{p.productionOrderNumber}</Link></> : null}</div></div>) },
     { key: 'machine', header: 'Machine', value: (p) => p.machineId, cell: (p) => (<div><div className="font-medium">{p.machineId}</div><div className="text-xs text-muted-foreground">{typeof p.productId === 'object' && p.productId ? p.productId.productName : ''}</div></div>) },
     { key: 'run', header: 'Run / planned', align: 'right', value: (p) => p.actualMachineRunTime, cell: (p) => `${num(p.actualMachineRunTime)} / ${num(p.plannedProductionTime)} min`, hideOnMobile: true },
     { key: 'units', header: 'Units', align: 'right', value: (p) => p.totalUnitsProduced, cell: (p) => num(p.totalUnitsProduced) },

@@ -447,6 +447,7 @@ model Product {
   productProductions ProductProduction[]
   orders             Order[]
   invoiceItems       InvoiceItem[]
+  productionOrders   ProductionOrder[]
 
   @@unique([companyId, productId], map: "products_product_id_key")
   @@unique([companyId, productSKU], map: "products_product_sku_key")
@@ -556,11 +557,12 @@ model BusinessCustomer {
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company         Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  productsOrdered CustomerProduct[]
-  orders          Order[]
-  salesLedgers    SalesLedger[]
-  invoices        Invoice[]
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  productsOrdered  CustomerProduct[]
+  orders           Order[]
+  salesLedgers     SalesLedger[]
+  invoices         Invoice[]
+  productionOrders ProductionOrder[]
 
   @@unique([companyId, phoneNumber], map: "business_customers_phone_number_key")
   @@unique([companyId, email], map: "business_customers_email_key")
@@ -623,26 +625,31 @@ model Production {
   /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
   supersededAt           DateTime?             @map("superseded_at") @db.Timestamptz(3)
   supersededById         String?               @map("superseded_by_id") @db.Char(24)
+  /// D8 slice 5: the production order this run was saved against (set at insert only; never on history).
+  productionOrderId      String?               @map("production_order_id") @db.Char(24)
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  company                  Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine                  Machine                @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
-  product                  Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  company                  Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  productionOrder          ProductionOrder?         @relation(fields: [companyId, productionOrderId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  overruns                 ProductionOrderOverrun[] @relation("OverrunProduction")
+  machine                  Machine                  @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
+  product                  Product?                 @relation(fields: [productId], references: [id], onDelete: SetNull)
   defects                  ProductionDefect[]
   downtimes                ProductionDowntime[]
   changeovers              ProductionChangeover[]
   /// The product entry that moved stock for this run (owner decision D8: one record pair per run).
   productEntry             ProductProduction?
-  supersededBy             Production?            @relation("ProductionSupersededBy", fields: [companyId, supersededById], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
-  replaced                 Production[]           @relation("ProductionSupersededBy")
-  correctionsAsOriginal    ProductionCorrection[] @relation("CorrectionOriginalProduction")
-  correctionsAsReplacement ProductionCorrection[] @relation("CorrectionReplacementProduction")
+  supersededBy             Production?              @relation("ProductionSupersededBy", fields: [companyId, supersededById], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaced                 Production[]             @relation("ProductionSupersededBy")
+  correctionsAsOriginal    ProductionCorrection[]   @relation("CorrectionOriginalProduction")
+  correctionsAsReplacement ProductionCorrection[]   @relation("CorrectionReplacementProduction")
 
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
   @@index([companyId, machineId, productionDate(sort: Desc)])
   @@index([productId])
+  @@index([companyId, productionOrderId])
   @@map("productions")
 }
 
@@ -887,6 +894,124 @@ model ProductionCorrection {
   @@map("production_corrections")
 }
 
+enum ProductionOrderStatus {
+  DRAFT               @map("draft")
+  PLANNED             @map("planned")
+  RELEASED            @map("released")
+  IN_PROGRESS         @map("in_progress")
+  COMPLETED           @map("completed")
+  /// Closed before the ordered quantity was made (reason required).
+  PARTIALLY_COMPLETED @map("partially_completed")
+  CANCELLED           @map("cancelled")
+}
+
+enum ProductionOrderPriority {
+  LOW    @map("low")
+  NORMAL @map("normal")
+  HIGH   @map("high")
+  URGENT @map("urgent")
+}
+
+/// D8 slice 5: a production order, the planning and execution layer that unified runs are saved against.
+/// Cancelled or closed, never deleted. Progress is always derived from the active linked runs.
+model ProductionOrder {
+  id                String                  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId         String                  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  number            String
+  productId         String                  @map("product_id") @db.Char(24)
+  customerId        String?                 @map("customer_id") @db.Char(24)
+  salesOrderId      String?                 @map("sales_order_id") @db.Char(24)
+  customerReference String?                 @map("customer_reference")
+  /// Good units the order needs (the over-order limit).
+  quantity          Float
+  /// Units the planner schedules to run, including expected scrap (≥ quantity).
+  plannedQuantity   Float                   @map("planned_quantity")
+  priority          ProductionOrderPriority @default(NORMAL)
+  status            ProductionOrderStatus   @default(DRAFT)
+  plannedStartDate  DateTime?               @map("planned_start_date") @db.Timestamptz(3)
+  plannedEndDate    DateTime?               @map("planned_end_date") @db.Timestamptz(3)
+  notes             String?
+  createdById       String?                 @map("created_by_id") @db.Char(24)
+  createdByEmail    String?                 @map("created_by_email")
+  releasedAt        DateTime?               @map("released_at") @db.Timestamptz(3)
+  releasedByEmail   String?                 @map("released_by_email")
+  startedAt         DateTime?               @map("started_at") @db.Timestamptz(3)
+  closedAt          DateTime?               @map("closed_at") @db.Timestamptz(3)
+  closedByEmail     String?                 @map("closed_by_email")
+  closeReason       String?                 @map("close_reason")
+  cancelledAt       DateTime?               @map("cancelled_at") @db.Timestamptz(3)
+  cancelledByEmail  String?                 @map("cancelled_by_email")
+  cancelReason      String?                 @map("cancel_reason")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company        Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product        Product                  @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  customer       BusinessCustomer?        @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict)
+  salesOrder     Order?                   @relation(fields: [companyId, salesOrderId], references: [companyId, id], onDelete: Restrict)
+  productions    Production[]
+  productEntries ProductProduction[]
+  events         ProductionOrderEvent[]
+  overruns       ProductionOrderOverrun[]
+
+  @@unique([companyId, number])
+  @@unique([companyId, id])
+  @@index([companyId, status])
+  @@index([companyId, productId])
+  @@index([companyId, plannedEndDate])
+  @@map("production_orders")
+}
+
+/// D8 slice 5: the visible history of a production order (append-only).
+model ProductionOrderEvent {
+  id         String                 @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId  String                 @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  orderId    String                 @map("order_id") @db.Char(24)
+  action     String
+  fromStatus ProductionOrderStatus? @map("from_status")
+  toStatus   ProductionOrderStatus? @map("to_status")
+  note       String?
+  changes    Json?
+  byId       String?                @map("by_id") @db.Char(24)
+  byEmail    String?                @map("by_email")
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  order   ProductionOrder @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@index([companyId, orderId, createdAt])
+  @@map("production_order_events")
+}
+
+/// D8 slice 5 (approach A condition 6, Q4): an authorised run above the order quantity (append-only).
+model ProductionOrderOverrun {
+  id                String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId         String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  orderId           String   @map("order_id") @db.Char(24)
+  productionId      String   @map("production_id") @db.Char(24)
+  productEntryId    String   @map("product_entry_id") @db.Char(24)
+  orderedQuantity   Float    @map("ordered_quantity")
+  goodBefore        Float    @map("good_before")
+  goodAfter         Float    @map("good_after")
+  excess            Float
+  reason            String
+  /// run_save or correction
+  source            String
+  authorisedById    String?  @map("authorised_by_id") @db.Char(24)
+  authorisedByEmail String?  @map("authorised_by_email")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  order        ProductionOrder   @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
+  production   Production        @relation("OverrunProduction", fields: [companyId, productionId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  productEntry ProductProduction @relation("OverrunProductEntry", fields: [companyId, productEntryId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([companyId, id])
+  @@index([companyId, orderId, createdAt])
+  @@map("production_order_overruns")
+}
+
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
 model ProductProduction {
   id                     String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
@@ -908,10 +1033,14 @@ model ProductProduction {
   /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
   supersededAt           DateTime? @map("superseded_at") @db.Timestamptz(3)
   supersededById         String?   @map("superseded_by_id") @db.Char(24)
+  /// D8 slice 5: the production order of the run (always the same as its machine entry's; set at insert only).
+  productionOrderId      String?   @map("production_order_id") @db.Char(24)
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   company                  Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  productionOrder          ProductionOrder?             @relation(fields: [companyId, productionOrderId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
+  overruns                 ProductionOrderOverrun[]     @relation("OverrunProductEntry")
   product                  Product                      @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
   production               Production?                  @relation(fields: [productionId], references: [id], onDelete: Restrict)
   materials                ProductProductionMaterial[]
@@ -924,6 +1053,7 @@ model ProductProduction {
   @@unique([companyId, id])
   @@index([companyId, productionDate(sort: Desc)])
   @@index([companyId, productId])
+  @@index([companyId, productionOrderId])
   @@map("product_productions")
 }
 
@@ -1106,6 +1236,7 @@ model Order {
   creditNotes       OrderCreditNote[] @relation("OrderCreditNotes")
   adjustedByCredits OrderCreditNote[] @relation("CreditNoteAdjustmentOrder")
   invoices          Invoice[]
+  productionOrders  ProductionOrder[]
 
   @@unique([companyId, orderNumber], map: "orders_order_number_key")
   @@unique([companyId, id])
@@ -2204,35 +2335,38 @@ model Company {
   auditLogs      AuditLog[]
   emailMessages  EmailMessage[]
 
-  suppliers             Supplier[]
-  rawMaterials          RawMaterial[]
-  packagingMaterials    PackagingMaterial[]
-  machines              Machine[]
-  manualJobs            ManualJob[]
-  products              Product[]
-  businessCustomers     BusinessCustomer[]
-  productions           Production[]
-  maintenanceJobs       MaintenanceJob[]
-  defectTypes           DefectType[]
-  downtimeReasons       DowntimeReason[]
-  productProductions    ProductProduction[]
-  stockIntakes          StockIntake[]
-  purchaseLedgers       PurchaseLedger[]
-  orders                Order[]
-  salesLedgers          SalesLedger[]
-  invoices              Invoice[]
-  finances              Finance[]
-  stockMovements        StockMovement[]
-  oiProblems            OiProblem[]
-  oiProjects            OiProject[]
-  oiSettings            OiSetting[]
-  oiKpiTargets          OiKpiTarget[]
-  oiFmeaItems           OiFmeaItem[]
-  oiPokaYokes           OiPokaYoke[]
-  runSubmissions        ProductionRunSubmission[]
-  productionCorrections ProductionCorrection[]
-  fiveSItems            FiveSItem[]
-  fiveSAudits           FiveSAudit[]
+  suppliers               Supplier[]
+  rawMaterials            RawMaterial[]
+  packagingMaterials      PackagingMaterial[]
+  machines                Machine[]
+  manualJobs              ManualJob[]
+  products                Product[]
+  businessCustomers       BusinessCustomer[]
+  productions             Production[]
+  maintenanceJobs         MaintenanceJob[]
+  defectTypes             DefectType[]
+  downtimeReasons         DowntimeReason[]
+  productProductions      ProductProduction[]
+  stockIntakes            StockIntake[]
+  purchaseLedgers         PurchaseLedger[]
+  orders                  Order[]
+  salesLedgers            SalesLedger[]
+  invoices                Invoice[]
+  finances                Finance[]
+  stockMovements          StockMovement[]
+  oiProblems              OiProblem[]
+  oiProjects              OiProject[]
+  oiSettings              OiSetting[]
+  oiKpiTargets            OiKpiTarget[]
+  oiFmeaItems             OiFmeaItem[]
+  oiPokaYokes             OiPokaYoke[]
+  runSubmissions          ProductionRunSubmission[]
+  productionCorrections   ProductionCorrection[]
+  productionOrders        ProductionOrder[]
+  productionOrderEvents   ProductionOrderEvent[]
+  productionOrderOverruns ProductionOrderOverrun[]
+  fiveSItems              FiveSItem[]
+  fiveSAudits             FiveSAudit[]
 
   @@index([status])
   @@index([createdAt])

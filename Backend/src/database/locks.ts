@@ -46,6 +46,16 @@ export async function lockProductEntry(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "product_productions" WHERE id = ${id}::char(24) FOR UPDATE`;
 }
 
+/**
+ * D8 slice 5: lock production order rows (sorted). Taken after the machine-day advisory locks and before product
+ * rows by the run save and corrections, and alone by order edits and status changes, so the over-order check
+ * and quantity edits see each other's results.
+ */
+export async function lockProductionOrders(tx: Tx, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  await tx.$queryRaw`SELECT id FROM "production_orders" WHERE id = ANY(${[...new Set(ids)].sort()}::char(24)[]) ORDER BY id FOR UPDATE`;
+}
+
 export async function lockOrder(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "orders" WHERE id = ${id}::char(24) FOR UPDATE`;
 }

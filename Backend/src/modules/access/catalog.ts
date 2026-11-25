@@ -175,6 +175,18 @@ export const MODULES: readonly ModuleDefinition[] = [
         name: 'Correct runs',
         description: 'Correct the quantities, product, machine, date or shift of a saved run; the original is kept',
       },
+      // D8 Q5: production orders on the production module (no new module). Company Admin, Production Manager.
+      {
+        action: 'plan',
+        name: 'Plan orders',
+        description: 'Create, edit, release, complete, close and cancel production orders',
+      },
+      // D8 Q4: authorise a run above the order quantity, with a reason. Company Admin, Production Manager.
+      {
+        action: 'override',
+        name: 'Authorise over-production',
+        description: 'Save a run that takes an order above its quantity, with a reason; recorded and audited',
+      },
     ],
   },
   {

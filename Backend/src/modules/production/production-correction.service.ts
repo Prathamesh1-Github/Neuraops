@@ -5,19 +5,28 @@ import {
   AppException,
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   type ApiErrorBody,
 } from '../../common/errors/app-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
 import { round4 } from '../../common/utils/math';
-import { advisoryLock, lockProductionRun, lockProducts, lockRawMaterialsByCode } from '../../database/locks';
+import {
+  advisoryLock,
+  lockProductionOrders,
+  lockProductionRun,
+  lockProducts,
+  lockRawMaterialsByCode,
+} from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { Prisma, Production, ProductionCorrection, ProductProduction } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { recordMovements, type MovementInput } from '../inventory/stock-ledger';
 import { ProductProductionService } from '../product-production/product-production.service';
 import { estimateUsage } from '../product-production/product-production.rules';
+import { orderRunTotals } from '../production-orders/order-runs';
+import { overrunOf, type Overrun } from '../production-orders/production-order.rules';
 import { ACTIVE, INCLUDING_CORRECTED } from './active-records';
 import type { ProductionCorrectionDto } from './production-correction.dto';
 import {
@@ -36,6 +45,8 @@ import { ProductionService } from './production.service';
 export interface CorrectionCaller {
   userId: string;
   email: string;
+  /** Permission check of the signed-in user (production.override for an over-order correction). */
+  can: (permission: string) => boolean;
 }
 
 const STOCK_TOLERANCE = 1e-9;
@@ -90,6 +101,7 @@ function snapshot(m: Production, pp: PairRow, product: { productId: string; prod
  *   1. the original's rows (machine entry, then stock record) — a second correction of the same run waits here,
  *      then sees it superseded and gets 409;
  *   2. machine-day advisory locks of the original and the corrected run, sorted;
+ *   2b. the run's production order row, if any (D8 slice 5);
  *   3. product rows (both products and their components), then raw-material rows (both BOMs), sorted.
  *
  * Stock is checked on the net effect (decision 4): the original's materials and components are given back, the
@@ -192,6 +204,13 @@ export class ProductionCorrectionService {
     const [prepared] = await this.machineEntries.prepareEntries(tx, [draft]);
     const productId = draft.productId!;
     const machineId = prepared.m.machineId;
+    // D8 slice 5: a run saved against an order keeps it; the order makes one product.
+    const orderId = original.productionOrderId;
+    if (orderId && productId !== originalPair.productId)
+      throw new BadRequestError(
+        'This run was saved against a production order for its product, so its product cannot be corrected. Correct the quantities, machine, date or shift instead.',
+        { productId: 'Fixed by the production order' },
+      );
     const shift = prepared.data.shift ?? 'GENERAL';
     const day = startOfDay(prepared.data.productionDate);
 
@@ -215,6 +234,8 @@ export class ProductionCorrectionService {
       `production:${machineId}:${dayKey(day)}`,
     ];
     for (const k of [...new Set(dayKeys)].sort()) await advisoryLock(tx, k);
+    // 2b. The run's production order (D8 slice 5).
+    if (orderId) await lockProductionOrders(tx, [orderId]);
 
     // 3. Stock rows of both runs, sorted: products (made and consumed), then raw materials.
     const bom = await tx.product.findUnique({
@@ -344,7 +365,13 @@ export class ProductionCorrectionService {
       (sameMaterialBasis
         ? Object.fromEntries(originalPair.materials.map((m) => [m.materialCode, m.actualQuantity]))
         : undefined);
-    const machineEntry = await this.machineEntries.insertEntry(tx, prepared, original.recordedVia, original.id);
+    const machineEntry = await this.machineEntries.insertEntry(
+      tx,
+      prepared,
+      original.recordedVia,
+      original.id,
+      orderId,
+    );
     const stockEntry = await this.stock.record(
       tx,
       {
@@ -358,7 +385,7 @@ export class ProductionCorrectionService {
         actualMaterialUsed: actualMaterialUsed ?? undefined,
         notes: originalPair.notes ?? undefined,
       },
-      { productionId: machineEntry.id },
+      { productionId: machineEntry.id, productionOrderId: orderId },
     );
 
     // 7. Take back the original's finished goods: refused only if the net result is below zero.
@@ -439,6 +466,83 @@ export class ProductionCorrectionService {
       data: { supersededAt: at, supersededById: replacementPair.id },
     });
 
+    // 8b. D8 slice 5: the order limit. A correction that takes the order's good units above the ordered quantity
+    //     (and raises them) needs production.override and a reason, like a run; the preview reports it.
+    const order = orderId ? await this.orderImpact(tx, orderId, originalPair, replacementPair) : null;
+    if (order?.overrun && !dryRun) {
+      const reason = dto.orderOverrideReason?.trim();
+      const what = `Order ${order.number}: ${order.overrun.ordered} good units ordered; the correction takes it from ${order.overrun.goodBefore} to ${order.overrun.goodAfter}, ${order.overrun.excess} over the order.`;
+      if (!caller.can('production.override'))
+        throw new ForbiddenError(
+          `${what} Producing more than the order needs a Production Manager's authorisation (Authorise over-production).`,
+          'ORDER_OVERRUN_NOT_AUTHORISED',
+        );
+      if (!reason)
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          `${what} Give the reason for the over-production.`,
+          { orderOverrideReason: 'Give the reason for the over-production' },
+          'ORDER_OVERRUN_REASON_REQUIRED',
+        );
+      const facts = {
+        ordered: order.overrun.ordered,
+        goodBefore: order.overrun.goodBefore,
+        goodAfter: order.overrun.goodAfter,
+        excess: order.overrun.excess,
+      };
+      await tx.productionOrderOverrun.create({
+        data: {
+          orderId: order.id,
+          productionId: replacement.id,
+          productEntryId: replacementPair.id,
+          orderedQuantity: facts.ordered,
+          goodBefore: facts.goodBefore,
+          goodAfter: facts.goodAfter,
+          excess: facts.excess,
+          reason,
+          source: 'correction',
+          authorisedById: caller.userId,
+          authorisedByEmail: caller.email,
+        },
+      });
+      await tx.productionOrderEvent.create({
+        data: {
+          orderId: order.id,
+          action: 'overrun',
+          note: reason,
+          changes: { ...facts, productionId: replacement.id, correctionId: correction.id },
+          byId: caller.userId,
+          byEmail: caller.email,
+        },
+      });
+      await this.audit.record(
+        {
+          action: 'production.order_overrun',
+          entityType: 'production_order',
+          entityId: order.id,
+          companyId: currentCompanyId() ?? null,
+          metadata: { number: order.number, reason, productionId: replacement.id, source: 'correction', ...facts },
+        },
+        tx,
+      );
+    }
+    if (order && !dryRun)
+      await tx.productionOrderEvent.create({
+        data: {
+          orderId: order.id,
+          action: 'run_corrected',
+          note: reason,
+          changes: {
+            originalProductionId: original.id,
+            replacementProductionId: replacement.id,
+            goodBefore: order.goodBefore,
+            goodAfter: order.goodAfter,
+          },
+          byId: caller.userId,
+          byEmail: caller.email,
+        },
+      });
+
     // 9. Audit, in the same transaction.
     await this.audit.record(
       {
@@ -459,6 +563,16 @@ export class ProductionCorrectionService {
           previousPeriodConfirmed: periods.confirmationRequired && !!dto.confirmPreviousPeriod,
           stockEffect: effect,
           financeRecordsToReview: financeReview.map((r) => r.period),
+          ...(order
+            ? {
+                productionOrder: {
+                  id: order.id,
+                  number: order.number,
+                  goodBefore: order.goodBefore,
+                  goodAfter: order.goodAfter,
+                },
+              }
+            : {}),
         },
       },
       tx,
@@ -483,6 +597,51 @@ export class ProductionCorrectionService {
         note: 'Saved month-end finance records are never changed by a correction. Review these figures in the months listed; reports, dashboard and finance suggestions already use the corrected run.',
         records: financeReview,
       },
+      productionOrder: order
+        ? {
+            id: order.id,
+            number: order.number,
+            ordered: order.ordered,
+            goodBefore: order.goodBefore,
+            goodAfter: order.goodAfter,
+            excess: order.overrun?.excess ?? 0,
+            needsOverride: !!order.overrun,
+            canOverride: caller.can('production.override'),
+          }
+        : null,
+    };
+  }
+
+  /**
+   * The order's good units before and after the correction (active runs; the original is already superseded
+   * and the replacement saved here), and the overrun if the correction raises them above the ordered quantity.
+   */
+  private async orderImpact(
+    tx: Tx,
+    orderId: string,
+    originalPair: { goodUnitsProduced: number },
+    replacementPair: { goodUnitsProduced: number },
+  ): Promise<{
+    id: string;
+    number: string;
+    ordered: number;
+    goodBefore: number;
+    goodAfter: number;
+    overrun: Overrun | null;
+  }> {
+    const o = await tx.productionOrder.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { id: true, number: true, quantity: true },
+    });
+    const after = round4((await orderRunTotals(tx, [orderId])).get(orderId)?.good ?? 0);
+    const before = round4(after - replacementPair.goodUnitsProduced + originalPair.goodUnitsProduced);
+    return {
+      id: o.id,
+      number: o.number,
+      ordered: o.quantity,
+      goodBefore: before,
+      goodAfter: after,
+      overrun: overrunOf(o.quantity, before, after),
     };
   }
 

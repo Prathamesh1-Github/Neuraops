@@ -41,6 +41,8 @@ import RunLinksPage from '@/pages/RunLinksPage';
 import ProductionRunEntryPage from '@/pages/ProductionRunEntryPage';
 import MaintenancePage from '@/pages/maintenance/MaintenancePage';
 import MaintenanceJobPage from '@/pages/maintenance/MaintenanceJobPage';
+import ProductionOrdersPage from '@/pages/production-orders/ProductionOrdersPage';
+import ProductionOrderPage from '@/pages/production-orders/ProductionOrderPage';
 import { ProductsPage, MaterialsPage, SuppliersPage, BusinessCustomersPage, MachinesPage, ManualJobsPage, StockIntakePage } from '@/pages/MasterPages';
 import { OrdersListPage, OrderDetailPage } from '@/pages/OrdersPages';
 import { FinancialDashboard, LedgerManagement, InvoicesPage, InvoiceDetails } from '@/pages/FinancePages';
@@ -181,6 +183,8 @@ export default function App() {
 
               {/* Production */}
               <Route path="production-runs" element={P('production.create', <ProductionRunEntryPage />)} />
+              <Route path="production-orders" element={P('production.view', <ProductionOrdersPage />)} />
+              <Route path="production-orders/:id" element={P('production.view', <ProductionOrderPage />)} />
               <Route path="production-entry" element={P('production.create', <ProductionInputForm />)} />
               <Route path="productproduction-entry" element={P('production.create', <ProductProductionInputForm />)} />
               <Route path="production" element={P('production.view', <ProductionPage />)} />

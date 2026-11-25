@@ -54,7 +54,7 @@ function reads(): Read[] {
 
 /**
  * Reads that must exclude corrected originals: the 15 analytic reads and the 6 write-path guards of the slice 4
- * scope note, plus the history linker (2). Per file, the number of reads using ACTIVE / activeUnless.
+ * scope note, plus the history linker (2) and the production-order reads of slice 5 (3). Per file, the number of reads using ACTIVE / activeUnless.
  */
 const MUST_BE_ACTIVE: Record<string, number> = {
   'modules/production/production.service.ts': 6, // list, overlap/minutes guard, summary, latest ×2, machineAverage
@@ -66,6 +66,8 @@ const MUST_BE_ACTIVE: Record<string, number> = {
   'modules/product-production/product-production.service.ts': 3, // list, usage, legacy clash guard
   'modules/production/production-run.service.ts': 4, // save clash guard, preview ×3
   'modules/production/production-history.service.ts': 2, // history linker
+  'modules/production-orders/order-runs.ts': 1, // order quantities (D8 slice 5)
+  'modules/production-orders/production-order.service.ts': 2, // order runs and stock records (D8 slice 5)
 };
 
 describe('active production records (D8 slice 4)', () => {

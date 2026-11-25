@@ -249,3 +249,99 @@ Verification only: each owner requirement checked against the code and a passing
 | 8 | Concurrent corrections and saves | e2e *two simultaneous corrections … one 201, one 409* and *a correction concurrent with a run save* |
 | 9 | Tenant isolation | e2e *enforces production.correct, tenant isolation and the reason* (another company → 404). **Added** to `tenancy-isolation.e2e-spec.ts`: every table with `company_id`, except the 8 listed platform tables, has forced RLS and a tenant policy. This also guards the slice 5 tables. |
 | 10 | 60-check browser smoke test reproducible | 60/60 on four consecutive runs on 2026-11-25 (each on its own throwaway DB) |
+
+## 11. Slice 5 — production orders
+
+### 11.1 Scope (written before coding, 2026-11-25)
+
+Built on the approved decisions: approach A condition 6 (over-order override), Q4 `production.override` (Company Admin and Production Manager, reason, excess shown, audited), Q5 `production.plan` on the production module (no new module), slice 3 decision A (the over-order warning and the override go live with orders). Implementation choices made within those decisions are listed at the end; none changes stock, money or production history.
+
+**Migration `20261125100000_d8_production_orders` (additive).**
+- **Enums:** `ProductionOrderStatus` (draft, planned, released, in_progress, completed, partially_completed, cancelled) and `ProductionOrderPriority` (low, normal, high, urgent).
+- **`production_orders`** (RLS, unique `(company_id, number)`). Columns:
+  - number `PO-<year>-0001` (through `nextNumber`);
+  - product, optional customer and optional sales order (composite FKs);
+  - ordered and planned quantity;
+  - priority, planned start/end dates, notes, customer reference;
+  - status, plus who and when for each step and the cancel/close reason.
+
+  DB checks: quantities > 0, planned ≥ ordered, end ≥ start, the facts each status needs. No DELETE for the app role: orders are cancelled, never deleted.
+- **`production_order_events`** (RLS, append-only): the order's visible history (created, edited with before/after, each status change, notes, first run, overrides).
+- **`production_order_overruns`** (RLS, append-only): one row per authorised over-order run. It records:
+  - the order and the run pair;
+  - ordered quantity, good units before and after, excess;
+  - the reason, who authorised it and when.
+- **`productions.production_order_id`, `product_productions.production_order_id`:** nullable composite FKs, set only when a run is saved against an order. DB triggers enforce three things:
+  - the link is set only on insert and never changed afterwards, so **history is never assigned to an order**;
+  - the order's product equals the run's product, and the order is not draft, planned or cancelled;
+  - both records of a linked pair carry the same order. A correction's replacement inherits it.
+- **Permissions** `production.plan` and `production.override` (catalogue sync grants them to Company Admin and Production Manager).
+
+**Upgrade and rollback:** existing rows get NULL links and no data changes. Rollback before any order exists = drop the new objects. After orders exist, run links reference them, so rollback means restoring the pre-migration backup (documented in the rollout procedure).
+
+**Lifecycle** (server-validated; each step is an event plus an audit row):
+
+| Action | From → to | Needs |
+|---|---|---|
+| create | → draft | `production.plan` |
+| plan | draft → planned | planned start and end dates |
+| release | planned → released | — (orders become selectable on the run entry screen) |
+| unrelease | released → planned | no runs yet |
+| *(first run)* | released → in_progress | automatic, recorded as an event naming the run |
+| complete | in_progress → completed | good units ≥ ordered |
+| close | in_progress → partially_completed | reason; good units < ordered (closed short) |
+| cancel | draft / planned / released → cancelled | reason; never with runs |
+
+Editing: everything while draft or planned. Once released: ordered and planned quantity (never below the good units already made), priority, dates and notes; the product, customer and sales order are fixed. Closed orders are not edited; notes can always be added.
+
+**Quantities** (one function, used by every view and every check):
+- **Source:** the order's active (`ACTIVE`) stock records. From them come produced (total units), good (`goodUnitsProduced`, the units put into stock), scrap and rework.
+- **Derived:** remaining = max(ordered − good, 0); overproduction = max(good − ordered, 0); completion = good ÷ ordered.
+- **After a correction:** the replacement inherits the order and the original is superseded, so nothing double counts. Order OEE comes from `aggregateOee` over the order's active machine entries.
+
+**Over-order control (unified run save, preview and corrections):**
+- A run linked to an order is refused if the order's good units would exceed the ordered quantity, unless:
+  - the run carries `orderOverrideReason`, **and**
+  - the caller holds `production.override` (403 otherwise; operators cannot authorise).
+- Concurrency: the order row is locked inside the transaction, so two saves cannot both pass the limit. The lock order is: key → machine-day locks → **order rows (sorted)** → products → raw materials. Corrections lock original rows → machine-day → order row → products → raw materials.
+- The preview shows ordered, good before and after, and excess per order, and blocks the save until the override is given.
+
+**Integrations:**
+- **Run entry:** optional order per run (released or in progress, same product).
+- **Orders pages:** list with filters, search, sort and paging; detail showing progress, runs, OEE, material use vs BOM requirement, material cost, overruns and history.
+- **Dashboard:** open, overdue and overproduced orders.
+- **Reports:** new *Production order progress* report built on the existing engine (same `sumMachine`/`machineRatios`), with orders as a dimension.
+- **Operations Intelligence:** order filter and order context in the dataset.
+- **No change** to stock posting, material costing, finance records or KPI formulas.
+
+**Availability:** pilot and unified companies only, like the run entry. Legacy companies get 409 and do not see the menu. Legacy daily entries are never linked to orders.
+
+**Implementation choices within the approved decisions (to confirm at review):**
+1. The limit counts **good units** (what goes to stock) against the **ordered** quantity. Planned quantity is the planner's total including expected scrap, shown but not enforced.
+2. Orders are available to pilot and unified companies only.
+3. A correction cannot move a run to another order, or to a product other than its order's. The order link is not in the correctable-field list (decision 3); changing that would need the owner's decision.
+
+### 11.2 Slice 5 as built (2026-11-25)
+
+Built as scoped in 11.1, with these differences found while building:
+- **The dashboard reads the company's recording mode by id.** `companies` is a platform table without RLS, so an unfiltered `findFirst` could read another company's row. Caught while writing it, before it ran.
+- **The customer and sales-order pickers** in the order form appear only to users with `customers.view` / `sales.view`; Production Managers have neither by default. An order still shows its customer's name to anyone who can see the order.
+- **The over-order reason in the correction dialog** is sent with the save, like the previous-period confirmation, so typing it does not invalidate the review. On the run entry screen it is part of the reviewed run, so it needs a new review.
+- **Report B7 *Production order progress*** (25 implemented reports) with KPIs `porder.open`, `porder.overdue`, `porder.completion` and `porder.overproduced`. Quantities come from the orders' rule; OEE from `sumMachine`/`machineRatios`. The dataset carries `orderId` on machine and product entries and the orders with their progress, so Operations Intelligence readers can use them. B1's "no production plan quantities" limit now points to B7.
+
+| Part | Where |
+|---|---|
+| Migration | `20261125100000_d8_production_orders`, applied to a scratch DB on top of every earlier migration: `prisma migrate diff` shows no drift. **Not applied to the dev DB.** |
+| Rules | `production-orders/production-order.rules.ts`: lifecycle, `orderProgress`, `overrunOf`, `runsAgainstOrders` (shared by preview and save), editable fields, overdue |
+| Quantities | `production-orders/order-runs.ts` `orderRunTotals`: the only database read of order quantities (`ACTIVE`) |
+| API | `production-orders/production-order.{controller,service,dto}.ts`; run save and preview (`production-run.service.ts`: order lock, problems, limit, overruns, first-run start); corrections (`production-correction.service.ts`: inherit, product fixed, order lock, limit) |
+| Locks | `lockProductionOrders` (sorted), taken after the machine-day locks and before product rows |
+| Permissions | `production.plan`, `production.override` (catalogue) |
+| Integrations | dashboard `productionOrders` and alerts; report B7; dataset; production list `productionOrderNumber`; product entries `productionOrderId` |
+| Frontend | `pages/production-orders/` (list, detail, form); run entry order picker, override reason, review orders table; correction dialog order impact and reason; records page order link; dashboard card; menu entry (pilot only) |
+
+**Tests:**
+- unit `production-order.rules.spec.ts` (9), plus B7 in `intelligence.spec.ts` (1);
+- e2e `production-orders.e2e-spec.ts` (12): legacy 409; permissions; creation and validation (product, quantities, dates, sales order); every lifecycle step and the edit rules; runs only against released orders of the same product; the first run starts the order; over-production (operator 403 even with a reason, manager 409 without a reason, authorised save recorded and audited, a batch's crossing run); two concurrent saves cannot both pass the limit; corrections (inherit, count once, product fixed, over-order authorisation); complete, close short and cancel rules; DB triggers and append-only grants; tenant isolation; lists, dashboard and B7 agree.
+
+**Totals:** unit 247/247, e2e 305/305.

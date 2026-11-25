@@ -98,6 +98,8 @@ export interface MachineEntry {
   linked: boolean;
   /** Optional changeover detail (owner decision D11). */
   changeoverLines: Array<{ fromProductId: string; toProductId: string; internal: number; external: number }>;
+  /** D8 slice 5: production order the run was saved against. */
+  orderId?: string | null;
 }
 
 export interface DowntimeReasonRec {
@@ -129,6 +131,8 @@ export interface ProductEntry {
   materialCost: number;
   /** Machine entry of the same run (D8), when linked. */
   productionId: string | null;
+  /** D8 slice 5: production order the run was saved against. */
+  orderId?: string | null;
   materials: Array<{ code: string; estimated: number | null; actual: number | null }>;
   components: Array<{ productId: string; qty: number }>;
 }
@@ -167,6 +171,32 @@ export interface OrderRec {
   creditNotes: Array<{ date: Date; amount: number; reason: string }>;
 }
 
+/** D8 slice 5: a production order with its progress (all-time active runs, the orders pages' rule). */
+export interface ProductionOrderRec {
+  id: string;
+  number: string;
+  productId: string;
+  customerId: string | null;
+  status: string;
+  priority: string;
+  quantity: number;
+  plannedQuantity: number;
+  plannedStart: Date | null;
+  plannedEnd: Date | null;
+  createdAt: Date;
+  closedAt: Date | null;
+  progress: {
+    produced: number;
+    good: number;
+    scrap: number;
+    rework: number;
+    remaining: number;
+    overproduction: number;
+    completion: number;
+    runs: number;
+  };
+}
+
 export interface InvoiceRec {
   id: string;
   number: string;
@@ -202,6 +232,8 @@ export interface Dataset {
   /** Every receipt (needed to age current stock). */
   receipts: ReceiptRec[];
   orders: OrderRec[];
+  /** D8 slice 5 (pilot and unified companies; empty otherwise). */
+  productionOrders?: ProductionOrderRec[];
   invoices: InvoiceRec[];
   finances: FinanceRec[];
 }

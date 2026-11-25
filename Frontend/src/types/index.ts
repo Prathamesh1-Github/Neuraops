@@ -186,6 +186,9 @@ export interface Production extends Doc {
   supersededById?: string;
   /** D8 slice 4: the record this one replaced through a correction. */
   correctedFromId?: string;
+  /** D8 slice 5: the production order the run was saved against. */
+  productionOrderId?: string;
+  productionOrderNumber?: string;
 }
 
 export interface DefectType extends Doc {

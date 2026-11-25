@@ -28,6 +28,7 @@ import {
   type Entry,
 } from '@/components/forms/ProductionInputForm';
 import { CorrectionDialog, CorrectionHistoryDialog } from '@/components/production/CorrectionDialog';
+import type { ProductionOrder } from '@/pages/production-orders/orderTypes';
 import { SHIFTS, type DefectType, type DowntimeReason, type Machine, type Product, type Production } from '@/types';
 
 /**
@@ -46,6 +47,9 @@ type Run = Entry & {
   machineId: string;
   /** Actual raw material used, by material code; blank = the BOM estimate. */
   actualMaterialUsed: Record<string, number | null>;
+  /** D8 slice 5: the production order the run is for (optional), and the reason when it goes over the order. */
+  productionOrderId?: string;
+  orderOverrideReason?: string;
 };
 type Values = { productionDate: string; shift: string; runs: Run[] };
 
@@ -58,6 +62,8 @@ interface Preview {
   problems: Issue[];
   notices: Issue[];
   warnings: Issue[];
+  /** D8 slice 5: each order's position after these runs (same rule as the save). */
+  orders?: Array<{ orderId: string; number: string; ordered: number; goodBefore: number; goodAfter: number; remaining: number; excess: number; runs: number[]; overrunRuns: number[]; authorisation: 'not_needed' | 'not_allowed' | 'reason_needed' | 'given' }>;
   canSave: boolean;
   note: string;
 }
@@ -111,6 +117,9 @@ function toEntry(r: Run, productionDate: string, shift: string) {
       activities: c.activities.map((a) => ({ description: a.description.trim(), minutes: a.minutes, kind: a.kind })),
     })),
     actualMaterialUsed: actual.length ? Object.fromEntries(actual.map((c) => [c, r.actualMaterialUsed[c]])) : undefined,
+    // D8 slice 5 (left out when empty, so runs without an order send the same body as before).
+    productionOrderId: r.productionOrderId || undefined,
+    orderOverrideReason: r.productionOrderId && r.orderOverrideReason?.trim() ? r.orderOverrideReason.trim() : undefined,
   };
 }
 
@@ -183,6 +192,7 @@ function RunEntry({ userId, companyId }: { userId: string; companyId: string }) 
   const products = useFetch<Product[]>('/product', (r) => r.products);
   const defectTypes = useFetch<DefectType[]>('/defect-types', (r) => r.defectTypes);
   const downtimeReasons = useFetch<DowntimeReason[]>('/downtime-reasons', (r) => r.downtimeReasons);
+  const openOrders = useFetch<{ items: ProductionOrder[] }>('/production-orders/open');
   const rawNames = useFetch<Record<string, string>>(can('inventory.view') ? '/rawmaterial' : null, (r) =>
     Object.fromEntries((r.rawMaterials ?? []).map((m: { rawMaterialCode: string; rawMaterialName: string }) => [m.rawMaterialCode, m.rawMaterialName])),
   );
@@ -208,6 +218,11 @@ function RunEntry({ userId, companyId }: { userId: string; companyId: string }) 
     return map;
   }, [products.data]);
   const productById = useMemo(() => new Map((products.data ?? []).map((p) => [p._id, p])), [products.data]);
+  // Runs the last review found over their order (by screen key), so the reason field stays shown while editing.
+  const overrunKeys = useMemo(
+    () => new Set((review?.data.orders ?? []).flatMap((o) => o.overrunRuns.map((i) => review!.runKeys[i]))),
+    [review],
+  );
   const machineList = useMemo(() => machines.data ?? [], [machines.data]);
 
   const batch = useMemo(() => buildBatch(v, machineList), [v, machineList]);
@@ -429,6 +444,9 @@ function RunEntry({ userId, companyId }: { userId: string; companyId: string }) 
                   products={productsFor[m.machineId]?.length ? productsFor[m.machineId] : products.data ?? []}
                   allProducts={products.data ?? []}
                   product={productById.get(r.productId)}
+                  orders={(openOrders.data?.items ?? []).filter((o) => o.productId === r.productId)}
+                  overOrder={overrunKeys.has(r.key)}
+                  canOverride={can('production.override')}
                   rawNames={rawNames.data ?? {}}
                   defectTypes={defectTypes.data ?? []}
                   downtimeReasons={downtimeReasons.data ?? []}
@@ -480,12 +498,15 @@ function Mini({ label, value, tone }: { label: string; value: string; tone?: str
   );
 }
 
-function RunCard({ run: r, machine: m, products, allProducts, product, rawNames, defectTypes, downtimeReasons, errors, onChange, onRemove }: {
+function RunCard({ run: r, machine: m, products, allProducts, product, orders, overOrder, canOverride, rawNames, defectTypes, downtimeReasons, errors, onChange, onRemove }: {
   run: Run;
   machine: Machine;
   products: Product[];
   allProducts: Product[];
   product?: Product;
+  orders: ProductionOrder[];
+  overOrder: boolean;
+  canOverride: boolean;
   rawNames: Record<string, string>;
   defectTypes: DefectType[];
   downtimeReasons: DowntimeReason[];
@@ -513,7 +534,7 @@ function RunCard({ run: r, machine: m, products, allProducts, product, rawNames,
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-[2fr_1.4fr_1fr_auto] sm:items-end">
           <Field label="Product made" required error={err('productId')}>
-            <Combobox value={r.productId} onChange={(val) => onChange({ productId: val, actualMaterialUsed: {} })} options={products.map((p) => ({ value: p._id, label: p.productName, hint: p.productId }))} placeholder="Choose product" invalid={!!err('productId')} />
+            <Combobox value={r.productId} onChange={(val) => onChange({ productId: val, actualMaterialUsed: {}, productionOrderId: '', orderOverrideReason: '' })} options={products.map((p) => ({ value: p._id, label: p.productName, hint: p.productId }))} placeholder="Choose product" invalid={!!err('productId')} />
           </Field>
           <Field label="Operator" htmlFor={`${r.key}-operator`}>
             <input id={`${r.key}-operator`} className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60" value={r.operatorName} onChange={(ev) => onChange({ operatorName: ev.target.value })} placeholder="Name" />
@@ -521,6 +542,32 @@ function RunCard({ run: r, machine: m, products, allProducts, product, rawNames,
           {number('idealCycleTime', 'Ideal time per unit', 'sec', { hint: 'From the machine master' })}
           <Button type="button" variant="ghost" size="icon" className="h-10 w-10" onClick={onRemove} aria-label={`Remove this run on ${m.machineName}`}><Trash2 className="h-4 w-4" /></Button>
         </div>
+
+        {(orders.length > 0 || r.productionOrderId) && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Production order" error={err('productionOrderId')} hint="Optional: the released order this run is for">
+              <div id={`${r.key}-order`}>
+                <PlainSelect
+                  value={r.productionOrderId || 'none'}
+                  onChange={(val) => onChange({ productionOrderId: val === 'none' ? '' : val, orderOverrideReason: '' })}
+                  options={[{ value: 'none', label: 'No order' }, ...orders.map((o) => ({ value: o.id, label: `${o.number} · ${num(o.progress.remaining)} of ${num(o.progress.ordered)} still to make` }))]}
+                  invalid={!!err('productionOrderId')}
+                />
+              </div>
+            </Field>
+            {r.productionOrderId && (overOrder || !!r.orderOverrideReason || !!err('orderOverrideReason')) && (
+              canOverride ? (
+                <Field label="Reason for producing more than ordered" required error={err('orderOverrideReason')} htmlFor={`${r.key}-override`} hint="Recorded on the order with your name">
+                  <input id={`${r.key}-override`} aria-label="Reason for over-production" maxLength={500} className="flex h-10 w-full rounded-md border border-warning bg-transparent px-3 text-sm shadow-sm" value={r.orderOverrideReason ?? ''} onChange={(ev) => onChange({ orderOverrideReason: ev.target.value })} placeholder="e.g. Customer asked for 500 extra" />
+                </Field>
+              ) : (
+                <p role="alert" className="self-end rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs" data-override="not-allowed">
+                  This run takes the order above its quantity. A Production Manager must authorise over-production: ask them, or record the run without the order.
+                </p>
+              )
+            )}
+          </div>
+        )}
 
         <div>
           <div className="mb-2 text-sm font-medium">Machine time <span className="font-normal text-muted-foreground">— minutes</span></div>
@@ -617,6 +664,25 @@ function ReviewPanel({ review, runs, machines }: { review: { runKeys: string[]; 
           </div>
         ))}
         {d.canSave && <p className="flex items-center gap-1.5 text-sm text-success"><CheckCircle2 className="h-4 w-4" />Ready to save. The save checks stock again when it runs.</p>}
+        {!!d.orders?.length && (
+          <div className="overflow-x-auto rounded-md border" id="review-orders">
+            <div className="border-b px-3 py-2 text-sm font-medium">Production orders</div>
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="px-3 py-1.5 font-medium">Order</th><th className="px-3 py-1.5 text-right font-medium">Ordered</th><th className="px-3 py-1.5 text-right font-medium">Good before</th><th className="px-3 py-1.5 text-right font-medium">Good after</th><th className="px-3 py-1.5 text-right font-medium">Over the order</th></tr></thead>
+              <tbody className="divide-y">
+                {d.orders.map((o) => (
+                  <tr key={o.orderId} data-order={o.number} data-authorisation={o.authorisation} className={o.excess > 0 ? 'bg-warning/10' : undefined}>
+                    <td className="px-3 py-1.5">{o.number}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{num(o.ordered)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{num(o.goodBefore)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{num(o.goodAfter)}</td>
+                    <td className={cn('px-3 py-1.5 text-right tabular-nums', o.excess > 0 && 'font-semibold text-warning')}>{o.excess > 0 ? `+${num(o.excess)}` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className="grid gap-4 lg:grid-cols-2">
           <ImpactTable
             title="Raw materials used"

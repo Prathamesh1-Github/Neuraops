@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
 import { MachineStatuses, Uoms } from '../../common/enums';
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, DAY_MS, dayKey, startOfDay } from '../../common/utils/dates';
@@ -9,6 +10,8 @@ import { purchaseLedgerTotals } from '../ledgers/purchase-ledger.rules';
 import { oldestOverdue, overdueAmount, RECEIVABLE_INCLUDE, receivableOf } from '../ledgers/receivables';
 import { aggregateOee, groupBy } from '../production/oee';
 import { ACTIVE } from '../production/active-records';
+import { orderRunTotals } from '../production-orders/order-runs';
+import { isOverdue, orderProgress, type OrderStatus } from '../production-orders/production-order.rules';
 
 const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 export const INVENTORY_DEFAULTS = { orderingCost: 2000, setupCost: 5000, holdingRate: 20, windowDays: 30 };
@@ -307,6 +310,16 @@ export class DashboardService {
         link: '/machines',
       });
     }
+    // D8 slice 5: production orders (pilot and unified companies), progress from the same rule as the orders pages.
+    const productionOrders = await this.productionOrders(today);
+    for (const o of productionOrders?.overdueList ?? [])
+      alerts.push({
+        type: 'production_order',
+        severity: 'medium',
+        title: `${o.number} past its planned end date`,
+        detail: `${o.productName} · ${n(o.remaining)} of ${n(o.ordered)} good units still to make (due ${o.plannedEndDate})`,
+        link: `/production-orders/${o.id}`,
+      });
     const rank = { high: 0, medium: 1, low: 2 } as const;
     alerts.sort((a, b) => rank[a.severity] - rank[b.severity]);
 
@@ -342,8 +355,60 @@ export class DashboardService {
         receivable,
         payable,
       },
+      productionOrders: productionOrders
+        ? {
+            open: productionOrders.open,
+            planned: productionOrders.planned,
+            overdue: productionOrders.overdueList.length,
+            overproduced: productionOrders.overproduced,
+            goodToMake: productionOrders.goodToMake,
+          }
+        : null,
       machines: machineStatus,
       alerts,
+    };
+  }
+
+  /** Open, planned, overdue and over-produced production orders; null for legacy companies (no orders). */
+  private async productionOrders(today: Date) {
+    // companies is a platform table (no row-level security): select this company explicitly.
+    const companyId = currentCompanyId();
+    if (!companyId) return null;
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { productionRecordingMode: true },
+    });
+    if (!company || company.productionRecordingMode === 'LEGACY') return null;
+    const orders = await this.prisma.productionOrder.findMany({
+      where: { status: { in: ['PLANNED', 'RELEASED', 'IN_PROGRESS'] } },
+      include: { product: { select: { productName: true } } },
+      orderBy: { plannedEndDate: 'asc' },
+    });
+    const totals = await orderRunTotals(
+      this.prisma,
+      orders.map((o) => o.id),
+    );
+    const rows = orders.map((o) => ({
+      o,
+      status: o.status.toLowerCase() as OrderStatus,
+      progress: orderProgress(o, totals.get(o.id)!),
+    }));
+    const open = rows.filter((r) => r.status === 'released' || r.status === 'in_progress');
+    return {
+      open: open.length,
+      planned: rows.length - open.length,
+      overproduced: rows.filter((r) => r.progress.overproduction > 0).length,
+      goodToMake: open.reduce((t, r) => t + r.progress.remaining, 0),
+      overdueList: rows
+        .filter((r) => isOverdue(r.status, r.o.plannedEndDate, today))
+        .map((r) => ({
+          id: r.o.id,
+          number: r.o.number,
+          productName: r.o.product.productName,
+          ordered: r.progress.ordered,
+          remaining: r.progress.remaining,
+          plannedEndDate: dayKey(r.o.plannedEndDate!),
+        })),
     };
   }
 }

@@ -2,13 +2,23 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsObject, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import { currentCompanyId } from '../../common/context/request-context';
 import { Shifts, Uoms } from '../../common/enums';
 import {
   AppException,
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   type ApiErrorBody,
   type FieldErrors,
 } from '../../common/errors/app-errors';
@@ -16,7 +26,7 @@ import { isPrismaError } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
 import { StringField } from '../../common/validation/fields';
-import { advisoryLock, lockProducts, lockRawMaterialsByCode } from '../../database/locks';
+import { advisoryLock, lockProductionOrders, lockProducts, lockRawMaterialsByCode } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -30,6 +40,13 @@ import {
   type PreviewProduct,
 } from './production-run.rules';
 import { ACTIVE } from './active-records';
+import { orderRunTotals } from '../production-orders/order-runs';
+import {
+  OPEN_FOR_RUNS,
+  runsAgainstOrders,
+  statusLabel,
+  type OrderStatus,
+} from '../production-orders/production-order.rules';
 import { ProductionDto } from './production.dto';
 import { ProductionService, type PreparedEntry } from './production.service';
 
@@ -44,6 +61,20 @@ export class ProductionRunDto extends ProductionDto {
   @IsObject()
   actualMaterialUsed?: Record<string, unknown> | null;
   @StringField() notes?: string | null;
+
+  @ApiPropertyOptional({ description: 'D8 slice 5: the released or in-progress production order this run is for' })
+  @IsOptional()
+  @Matches(/^[a-f0-9]{24}$/i)
+  productionOrderId?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'D8 slice 5: reason for taking the order above its quantity (needs production.override; operators cannot)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  orderOverrideReason?: string | null;
 }
 
 export class ProductionRunBatchDto {
@@ -75,6 +106,18 @@ export class ProductionRunPreviewDto {
 export interface RunCaller {
   userId: string;
   email: string;
+  /** Permission check of the signed-in user (production.override for over-order runs). */
+  can: (permission: string) => boolean;
+}
+
+/** An order a run of this batch is saved against, with its good units before the batch. */
+interface RunOrder {
+  id: string;
+  number: string;
+  productId: string;
+  status: OrderStatus;
+  quantity: number;
+  goodBefore: number;
 }
 
 interface RunResult {
@@ -88,6 +131,8 @@ interface RunResult {
   scrapUnits: number;
   reworkUnits: number;
   goodUnitsProduced: number;
+  /** D8 slice 5: the production order of the run, if any. */
+  productionOrderId?: string | null;
 }
 
 /**
@@ -112,7 +157,8 @@ function forRun(err: unknown, i: number): unknown {
  * Lock order (the same everywhere, so concurrent saves cannot deadlock):
  *   1. idempotency key (advisory) — a retry waits for the first attempt, then gets its result;
  *   2. machine-day advisory locks, sorted;
- *   3. product rows, then raw-material rows, sorted, for the whole batch.
+ *   3. production order rows of the batch, sorted (D8 slice 5) — the over-order check sees every earlier save;
+ *   4. product rows, then raw-material rows, sorted, for the whole batch.
  * Any failure (validation, overlap, shortage, duplicate) rolls back everything: no partial writes.
  */
 @Injectable()
@@ -230,7 +276,15 @@ export class ProductionRunService {
       ...new Set(prepared.map((p) => `production:${p.m.machineId}:${dayKey(startOfDay(p.data.productionDate))}`)),
     ].sort();
     for (const k of dayKeys) await advisoryLock(tx, k);
-    // 3. Stock rows of the whole batch, sorted: products (made and consumed), then raw materials.
+    // 3. Production orders of the batch, sorted, checked under the lock (D8 slice 5).
+    await lockProductionOrders(
+      tx,
+      entries.map((e) => e.productionOrderId).filter((x): x is string => !!x),
+    );
+    const orders = await this.runOrders(tx, entries);
+    const refused = this.orderProblems(entries, orders)[0];
+    if (refused) throw forRun(refused.error, refused.run);
+    // 4. Stock rows of the whole batch, sorted: products (made and consumed), then raw materials.
     const lockProductIds = new Set<string>(productIds);
     const lockCodes = new Set<string>();
     for (const b of boms) {
@@ -251,6 +305,7 @@ export class ProductionRunService {
       }
     }
     // `results` is in the order the runs were submitted.
+    await this.applyOrders(tx, entries, results, orders, caller);
 
     await tx.productionRunSubmission.create({
       data: {
@@ -267,7 +322,13 @@ export class ProductionRunService {
         entityType: 'ProductionRunSubmission',
         entityId: key,
         companyId: this.companyId(),
-        metadata: { runs: results.map((r) => ({ productionId: r.productionId, productEntryId: r.productEntryId })) },
+        metadata: {
+          runs: results.map((r) => ({
+            productionId: r.productionId,
+            productEntryId: r.productEntryId,
+            ...(r.productionOrderId ? { productionOrderId: r.productionOrderId } : {}),
+          })),
+        },
       },
       tx,
     );
@@ -293,7 +354,8 @@ export class ProductionRunService {
       throw new BadRequestError(
         `${p.m.machineName}: this run's stock was already recorded ${clash.productionId ? 'as a production run' : 'with the product daily entry'} for ${dayKey(day)} (${Shifts.toApi(shift)} shift).`,
       );
-    const machineEntry = await this.machineEntries.insertEntry(tx, p, 'RUN_ENTRY');
+    const orderId = e.productionOrderId || null;
+    const machineEntry = await this.machineEntries.insertEntry(tx, p, 'RUN_ENTRY', undefined, orderId);
     const stockEntry = await this.stock.record(
       tx,
       {
@@ -307,7 +369,7 @@ export class ProductionRunService {
         actualMaterialUsed: e.actualMaterialUsed ?? undefined,
         notes: e.notes ?? undefined,
       },
-      { productionId: machineEntry.id },
+      { productionId: machineEntry.id, productionOrderId: orderId },
     );
     return {
       productionId: machineEntry.id,
@@ -320,7 +382,168 @@ export class ProductionRunService {
       scrapUnits: machineEntry.scrapUnits,
       reworkUnits: machineEntry.reworkUnits,
       goodUnitsProduced: stockEntry.goodUnitsProduced,
+      productionOrderId: orderId,
     };
+  }
+
+  /** The production orders the runs are saved against, with their good units so far (active runs only). */
+  private async runOrders(tx: Tx, entries: ProductionRunDto[]): Promise<Map<string, RunOrder>> {
+    const ids = [...new Set(entries.map((e) => e.productionOrderId).filter((x): x is string => !!x))];
+    if (!ids.length) return new Map();
+    const [rows, totals] = await Promise.all([
+      tx.productionOrder.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, number: true, productId: true, status: true, quantity: true },
+      }),
+      orderRunTotals(tx, ids),
+    ]);
+    return new Map(
+      rows.map((o) => [
+        o.id,
+        {
+          id: o.id,
+          number: o.number,
+          productId: o.productId,
+          status: o.status.toLowerCase() as OrderStatus,
+          quantity: o.quantity,
+          goodBefore: totals.get(o.id)?.good ?? 0,
+        },
+      ]),
+    );
+  }
+
+  /** Runs whose order does not exist, is not open for runs, or makes another product. */
+  private orderProblems(
+    entries: ProductionRunDto[],
+    orders: ReadonlyMap<string, RunOrder>,
+  ): Array<{ run: number; message: string; error: AppException }> {
+    const out: Array<{ run: number; message: string; error: AppException }> = [];
+    for (const [i, e] of entries.entries()) {
+      if (!e.productionOrderId) continue;
+      const o = orders.get(e.productionOrderId);
+      let error: AppException | null = null;
+      if (!o) error = new BadRequestError('Production order not found', { productionOrderId: 'Not found' });
+      else if (!OPEN_FOR_RUNS.includes(o.status))
+        error = new ConflictError(
+          `Order ${o.number} is ${statusLabel(o.status)}: only released or in-progress orders take runs.`,
+          { productionOrderId: `Order is ${statusLabel(o.status)}` },
+        );
+      else if (o.productId !== e.productId)
+        error = new BadRequestError(`Order ${o.number} is for another product.`, {
+          productionOrderId: 'Order is for another product',
+        });
+      if (error) out.push({ run: i, message: (error.getResponse() as ApiErrorBody).message, error });
+    }
+    return out;
+  }
+
+  /**
+   * After the runs are saved (under the order locks): the over-order limit (approach A condition 6, Q4), the
+   * authorised overruns, and the first run moving a released order to in progress. Anything refused rolls back
+   * the whole batch.
+   */
+  private async applyOrders(
+    tx: Tx,
+    entries: ProductionRunDto[],
+    results: RunResult[],
+    orders: ReadonlyMap<string, RunOrder>,
+    caller: RunCaller,
+  ): Promise<void> {
+    if (!orders.size) return;
+    const checked = runsAgainstOrders(
+      results.map((r, i) => ({ run: i, orderId: entries[i].productionOrderId, good: r.goodUnitsProduced })),
+      orders,
+    );
+    for (const c of checked) {
+      if (!c.overrun) continue;
+      const o = orders.get(c.orderId)!;
+      const r = results[c.run];
+      const reason = entries[c.run].orderOverrideReason?.trim();
+      const what = `Order ${o.number}: ${o.quantity} good units ordered, ${c.before} made; this run adds ${r.goodUnitsProduced}, making ${c.after} — ${c.overrun.excess} over the order.`;
+      if (!caller.can('production.override'))
+        throw forRun(
+          new ForbiddenError(
+            `${what} Producing more than the order needs a Production Manager's authorisation (Authorise over-production) with a reason.`,
+            'ORDER_OVERRUN_NOT_AUTHORISED',
+          ),
+          c.run,
+        );
+      if (!reason)
+        throw forRun(
+          new AppException(
+            409,
+            `${what} Give the reason for producing more than ordered.`,
+            { orderOverrideReason: 'Give the reason for the over-production' },
+            'ORDER_OVERRUN_REASON_REQUIRED',
+          ),
+          c.run,
+        );
+      await tx.productionOrderOverrun.create({
+        data: {
+          orderId: o.id,
+          productionId: r.productionId,
+          productEntryId: r.productEntryId,
+          orderedQuantity: o.quantity,
+          goodBefore: c.before,
+          goodAfter: c.after,
+          excess: c.overrun.excess,
+          reason,
+          source: 'run_save',
+          authorisedById: caller.userId,
+          authorisedByEmail: caller.email,
+        },
+      });
+      const facts = { ordered: o.quantity, goodBefore: c.before, goodAfter: c.after, excess: c.overrun.excess };
+      await tx.productionOrderEvent.create({
+        data: {
+          orderId: o.id,
+          action: 'overrun',
+          note: reason,
+          changes: { ...facts, productionId: r.productionId },
+          byId: caller.userId,
+          byEmail: caller.email,
+        },
+      });
+      await this.audit.record(
+        {
+          action: 'production.order_overrun',
+          entityType: 'production_order',
+          entityId: o.id,
+          companyId: this.companyId(),
+          metadata: { number: o.number, reason, productionId: r.productionId, source: 'run_save', ...facts },
+        },
+        tx,
+      );
+    }
+    // The first run of a released order starts it (recorded; never silent).
+    const at = new Date();
+    for (const o of orders.values()) {
+      if (o.status !== 'released') continue;
+      const first = results.find((r) => r.productionOrderId === o.id)!;
+      await tx.productionOrder.update({ where: { id: o.id }, data: { status: 'IN_PROGRESS', startedAt: at } });
+      await tx.productionOrderEvent.create({
+        data: {
+          orderId: o.id,
+          action: 'started',
+          fromStatus: 'RELEASED',
+          toStatus: 'IN_PROGRESS',
+          note: 'First run saved',
+          changes: { productionId: first.productionId },
+          byId: caller.userId,
+          byEmail: caller.email,
+        },
+      });
+      await this.audit.record(
+        {
+          action: 'production_order.started',
+          entityType: 'production_order',
+          entityId: o.id,
+          companyId: this.companyId(),
+          metadata: { number: o.number, from: 'released', to: 'in_progress', productionId: first.productionId },
+        },
+        tx,
+      );
+    }
   }
 
   /**
@@ -328,7 +551,7 @@ export class ProductionRunService {
    * saving anything. Read-only: no locks, no writes. Informational only: the save recalculates and validates
    * everything again inside its own transaction, and stock can change in between.
    */
-  async preview(dto: ProductionRunPreviewDto): Promise<JsonObject> {
+  async preview(dto: ProductionRunPreviewDto, caller: Pick<RunCaller, 'can'>): Promise<JsonObject> {
     await this.assertEnabled();
     const entries = ProductionRunService.checkEntries(dto.entries);
     return this.prisma.transaction(async (tx) => {
@@ -378,13 +601,92 @@ export class ProductionRunService {
         materials,
       );
       const warnings = await this.clashWarnings(tx, entries, prepared);
+      const orders = await this.previewOrders(
+        tx,
+        entries,
+        sim.runs.map((r, i) => ({
+          run: i,
+          goodUnitsAdded: typeof r.goodUnitsAdded === 'number' ? r.goodUnitsAdded : 0,
+        })),
+        caller,
+      );
+      const problems = [...sim.problems, ...orders.problems].sort((a, b) => a.run - b.run);
+      const notices = [...sim.notices, ...orders.notices].sort((a, b) => a.run - b.run);
       return {
         ...sim,
+        problems,
+        notices,
+        orders: orders.summary,
         warnings,
-        canSave: !sim.shortages.length && !sim.problems.length && !warnings.length,
+        canSave: !sim.shortages.length && !problems.length && !warnings.length,
         note: 'Estimate from current stock. Nothing is saved; saving checks everything again.',
       };
     });
+  }
+
+  /**
+   * D8 slice 5: each order's position after these runs (the same rule as the save): ordered, good before and
+   * after, excess, and whether the over-production is authorised. An overrun without the permission or without a
+   * reason is a problem (the save would refuse it); an authorised one is a notice.
+   */
+  private async previewOrders(
+    tx: Tx,
+    entries: ProductionRunDto[],
+    runs: ReadonlyArray<{ run: number; goodUnitsAdded?: number }>,
+    caller: Pick<RunCaller, 'can'>,
+  ) {
+    const problems: PreviewIssue[] = [];
+    const notices: PreviewIssue[] = [];
+    const orders = await this.runOrders(tx, entries);
+    const bad = this.orderProblems(entries, orders);
+    for (const b of bad) problems.push({ run: b.run, message: b.message });
+    const usable = new Map([...orders].filter(([id]) => !bad.some((b) => entries[b.run].productionOrderId === id)));
+    const checked = runsAgainstOrders(
+      runs.map((r) => ({ run: r.run, orderId: entries[r.run]?.productionOrderId, good: r.goodUnitsAdded ?? 0 })),
+      usable,
+    );
+    const canOverride = caller.can('production.override');
+    for (const c of checked) {
+      if (!c.overrun) continue;
+      const o = usable.get(c.orderId)!;
+      const what = `Order ${o.number}: ${o.quantity} ordered, ${c.before} made; after this run ${c.after} — ${c.overrun.excess} over the order.`;
+      if (!canOverride)
+        problems.push({
+          run: c.run,
+          message: `${what} Producing more than ordered needs a Production Manager's authorisation (Authorise over-production).`,
+        });
+      else if (!entries[c.run].orderOverrideReason?.trim())
+        problems.push({ run: c.run, message: `${what} Give the reason for the over-production to save it.` });
+      else
+        notices.push({
+          run: c.run,
+          message: `${what} Over-production authorised: it will be recorded with your reason.`,
+        });
+    }
+    const summary = [...usable.values()].map((o) => {
+      const mine = checked.filter((c) => c.orderId === o.id);
+      const after = mine.length ? mine[mine.length - 1].after : o.goodBefore;
+      const over = mine.filter((c) => c.overrun);
+      return {
+        orderId: o.id,
+        number: o.number,
+        ordered: o.quantity,
+        goodBefore: o.goodBefore,
+        goodAfter: after,
+        remaining: Math.max(o.quantity - after, 0),
+        excess: Math.max(after - o.quantity, 0),
+        runs: mine.map((c) => c.run),
+        overrunRuns: over.map((c) => c.run),
+        authorisation: !over.length
+          ? 'not_needed'
+          : !canOverride
+            ? 'not_allowed'
+            : over.every((c) => entries[c.run].orderOverrideReason?.trim())
+              ? 'given'
+              : 'reason_needed',
+      };
+    });
+    return { problems, notices, summary };
   }
 
   /**

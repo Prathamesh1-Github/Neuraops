@@ -47,6 +47,8 @@ interface CorrectionResult {
   stockEffect: StockChange[];
   periods: Periods;
   financeReview: { note: string; records: Array<{ period: string; figures: string[] }> };
+  /** D8 slice 5: the run's production order before and after the correction. */
+  productionOrder?: { id: string; number: string; ordered: number; goodBefore: number; goodAfter: number; excess: number; needsOverride: boolean; canOverride: boolean } | null;
 }
 type Preview = ({ canCorrect: true } & CorrectionResult & { note: string }) | { canCorrect: false; refusal: { status: number; message: string; fields: Record<string, string> } };
 
@@ -108,6 +110,7 @@ export function CorrectionDialog({ run, machines, products, defectTypes, onClose
   const [message, setMessage] = useState<string | null>(null);
   const [review, setReview] = useState<{ key: string; data: Preview } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
   const [busy, setBusy] = useState<'review' | 'save' | null>(null);
   const patch = (x: Partial<typeof v>) => setV((prev) => ({ ...prev, ...x }));
 
@@ -125,7 +128,10 @@ export function CorrectionDialog({ run, machines, products, defectTypes, onClose
   const key = JSON.stringify(body);
   const current = review && review.key === key ? review.data : null;
   const needsConfirm = !!current && current.canCorrect && current.periods.confirmationRequired;
-  const canSave = !!current && current.canCorrect && (!needsConfirm || confirmed) && !busy;
+  // D8 slice 5: over the order needs production.override and a reason (sent with the save, like the confirmation).
+  const order = current && current.canCorrect ? current.productionOrder : null;
+  const overrideOk = !order?.needsOverride || (order.canOverride && !!overrideReason.trim());
+  const canSave = !!current && current.canCorrect && (!needsConfirm || confirmed) && overrideOk && !busy;
 
   const localErrors = () => {
     const e: Record<string, string> = {};
@@ -163,7 +169,11 @@ export function CorrectionDialog({ run, machines, products, defectTypes, onClose
     setBusy('save');
     setMessage(null);
     try {
-      await api.post(`/production/${run._id}/corrections`, { ...body, confirmPreviousPeriod: needsConfirm ? confirmed : undefined });
+      await api.post(`/production/${run._id}/corrections`, {
+        ...body,
+        confirmPreviousPeriod: needsConfirm ? confirmed : undefined,
+        orderOverrideReason: order?.needsOverride ? overrideReason.trim() : undefined,
+      });
       toast({ title: 'Run corrected', description: 'The original run is kept as correction history.' });
       onCorrected();
     } catch (err) {
@@ -228,6 +238,20 @@ export function CorrectionDialog({ run, machines, products, defectTypes, onClose
           {message && <p role="alert" id="correction-error" className="text-sm font-medium text-destructive">{message}</p>}
           {review && !current && <p className="text-xs text-muted-foreground">You changed the correction after the review: review it again before saving.</p>}
           {current && <ReviewPanel data={current} confirmed={confirmed} onConfirm={setConfirmed} />}
+          {order && (
+            <div id="correction-order" className={cn('rounded-md border p-3 text-sm', order.needsOverride ? 'border-warning/50 bg-warning/10' : 'bg-muted/40')}>
+              <div className="font-medium">Production order {order.number}</div>
+              <div>{num(order.ordered)} good units ordered · good units {num(order.goodBefore)} → <span className="font-semibold">{num(order.goodAfter)}</span>{order.excess > 0 ? ` · ${num(order.excess)} over the order` : ''}</div>
+              {order.needsOverride && (order.canOverride ? (
+                <label className="mt-2 block space-y-1">
+                  <span className="font-medium">Reason for producing more than ordered <span className="text-destructive">*</span></span>
+                  <input id="correct-order-override" className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" maxLength={500} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Recorded on the order with your name" />
+                </label>
+              ) : (
+                <p role="alert" className="mt-1 font-medium text-destructive">This correction takes the order above its quantity. Only a user who can authorise over-production can save it.</p>
+              ))}
+            </div>
+          )}
         </div>
 
         <DialogFooter className="gap-2">

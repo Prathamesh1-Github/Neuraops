@@ -833,3 +833,121 @@ export function shiftPerformance(ds: Dataset, b: ReportBuilder): void {
     'No operator ranking: output depends on machine, product, mould and material as much as on people.',
   );
 }
+
+/** B7 — Production order progress (D8 slice 5). Quantities from the orders' rule; OEE from the shared sums. */
+export function productionOrderProgress(ds: Dataset, b: ReportBuilder): void {
+  const { ctx } = b;
+  const L = lookups(ds);
+  const today = startOfDay(ds.today);
+  const f = ctx.filters;
+  const orders = (ds.productionOrders ?? []).filter(
+    (o) => (!f.product || o.productId === f.product) && (!f.customer || o.customerId === f.customer),
+  );
+  b.used('production orders', orders.length);
+  if (!orders.length) {
+    b.noData('production orders');
+    b.note(
+      'Production orders exist for pilot and unified companies (D8); legacy daily entries are never linked to orders.',
+    );
+  }
+  const OPEN = ['released', 'in_progress'];
+  const CLOSED = ['completed', 'partially_completed', 'cancelled'];
+  const open = orders.filter((o) => OPEN.includes(o.status));
+  const overdue = orders.filter(
+    (o) => o.plannedEnd && !CLOSED.includes(o.status) && o.status !== 'draft' && o.plannedEnd < today,
+  );
+  const over = orders.filter((o) => o.progress.overproduction > 0);
+  const orderedOpen = sum(open.map((o) => o.quantity));
+  const goodOpen = sum(open.map((o) => Math.min(o.progress.good, o.quantity)));
+  b.kpi(
+    kpi('porder.open', open.length, null, { decimals: 0, note: 'Today' }),
+    kpi('porder.overdue', overdue.length, null, { decimals: 0, note: 'Today' }),
+    kpi('porder.completion', orderedOpen ? round((goodOpen / orderedOpen) * 100, 2) : null, null, {
+      note: 'Open orders',
+    }),
+    kpi('porder.overproduced', over.length, null, { decimals: 0 }),
+  );
+
+  // OEE of each order's runs in the period, from the same sums as every production report.
+  const runs = groupBy(
+    machineEntries(ds, { ...ctx, filters: {} }).filter((e) => e.orderId),
+    (e) => e.orderId!,
+  );
+  const rows: Row[] = orders
+    .sort(
+      (a, z) =>
+        (a.plannedEnd?.getTime() ?? Infinity) - (z.plannedEnd?.getTime() ?? Infinity) ||
+        a.number.localeCompare(z.number),
+    )
+    .map((o) => {
+      const list = runs.get(o.id) ?? [];
+      const r = machineRatios(sumMachine(list));
+      return {
+        order: o.number,
+        status: o.status.replace('_', ' '),
+        product: L.productName(o.productId),
+        customer: o.customerId ? L.customerName(o.customerId) : '—',
+        ordered: o.quantity,
+        planned: o.plannedQuantity,
+        good: o.progress.good,
+        remaining: o.progress.remaining,
+        overproduction: o.progress.overproduction,
+        completion: o.progress.completion,
+        due: o.plannedEnd ? dayKey(o.plannedEnd) : '—',
+        periodRuns: list.length,
+        oee: list.length ? r.oee : null,
+      };
+    });
+  b.table(
+    'orders',
+    'Production orders',
+    [
+      { key: 'order', label: 'Order' },
+      { key: 'status', label: 'Status' },
+      { key: 'product', label: 'Product' },
+      { key: 'customer', label: 'Customer' },
+      { key: 'ordered', label: 'Ordered', unit: 'units' },
+      { key: 'planned', label: 'Planned', unit: 'units' },
+      { key: 'good', label: 'Good made', unit: 'units' },
+      { key: 'remaining', label: 'Remaining', unit: 'units' },
+      { key: 'overproduction', label: 'Over-production', unit: 'units' },
+      { key: 'completion', label: 'Completion', unit: '%' },
+      { key: 'due', label: 'Planned end', unit: 'date' },
+      { key: 'periodRuns', label: 'Runs in period', unit: 'count' },
+      { key: 'oee', label: 'OEE of period runs', unit: '%' },
+    ],
+    rows,
+    'Good made, remaining and completion count every active run of the order (a corrected run counts once, with its corrected figures).',
+  );
+  if (overdue.length)
+    b.finding({
+      severity: 'warning',
+      title: `${overdue.length} production order(s) past their planned end date`,
+      observation: `${fmt.n(sum(overdue.map((o) => o.progress.remaining)))} good units are still to make on them.`,
+      evidence: overdue
+        .slice(0, 6)
+        .map(
+          (o) =>
+            `${o.number}: ${fmt.n(o.progress.remaining)} of ${fmt.n(o.quantity)} left, due ${dayKey(o.plannedEnd!)}`,
+        ),
+      nature: 'fact',
+      basis: 'actual',
+      recommendation: 'Re-plan or expedite these orders.',
+    });
+  if (over.length)
+    b.finding({
+      severity: 'info',
+      title: `${over.length} production order(s) over-produced`,
+      observation: 'Each run above the order quantity was authorised with a reason (production.override).',
+      evidence: over
+        .slice(0, 6)
+        .map((o) => `${o.number}: ${fmt.n(o.progress.overproduction)} units over ${fmt.n(o.quantity)}`),
+      nature: 'fact',
+      basis: 'actual',
+      recommendation: 'Review the reasons on each order and whether the surplus stock is needed.',
+    });
+  b.method(
+    "Good = Σ good units of the order's active stock records; remaining = max(ordered − good, 0); over-production = max(good − ordered, 0); completion = good ÷ ordered.",
+    ...OEE_METHOD,
+  );
+}

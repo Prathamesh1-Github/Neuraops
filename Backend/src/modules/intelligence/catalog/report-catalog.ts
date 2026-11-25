@@ -179,10 +179,30 @@ export const REPORTS: readonly ReportDefinition[] = [
       'prod.units_per_hour',
     ],
     limits: [
-      'Achievement is against theoretical capacity at planned time — there are no production plan quantities yet.',
+      'Achievement is against theoretical capacity at planned time. Production order quantities are in B7 (pilot and unified companies).',
     ],
-    missingInputs: ['Production orders with planned quantities'],
+    missingInputs: [],
     decisions: ['Which machines and products are under-delivering', 'Whether shifts deliver comparable output'],
+  },
+  {
+    id: 'B7',
+    key: 'production-order-progress',
+    section: 'production',
+    title: 'Production order progress',
+    objective:
+      'Each production order: ordered, planned and good units, remaining, over-production, completion, due date, and the OEE of its runs in the period.',
+    availability: 'now-partial',
+    implemented: true,
+    requires: ['production.view'],
+    financial: false,
+    filters: ['product', 'customer'],
+    kpis: ['porder.open', 'porder.overdue', 'porder.completion', 'porder.overproduced'],
+    limits: [
+      'Pilot and unified companies only (D8): legacy daily entries are not linked to orders, and history is never assigned to an order.',
+      'Quantities are all-time for the order; the OEE columns cover the runs of the report period.',
+    ],
+    missingInputs: [],
+    decisions: ['Which orders to expedite or re-plan', 'Why orders are over-produced'],
   },
   {
     id: 'B2',
