@@ -1,5 +1,36 @@
 # Frontend route audit
 
+## Update 2026-11-26 (after D8)
+
+The tables below the line are the audit of 2026-11-18, kept as written. Since then the routes in this section were added, and three checks were re-run.
+
+**Checks re-run:**
+- **API paths:** all **99 distinct API calls** in `Frontend/src` resolve to a registered backend route. The 267 routes come from `src/common/auth/route-inventory.ts`, matched segment by segment; 18 calls are built on a base-path variable and matched by suffix. One call appends a query string to `GET /intelligence/reports/:key/export` and was checked by hand.
+- **Backend access:** every one of the 267 routes is called without the required access in `route-access.e2e-spec.ts` (refused at the guard). The frontend gates below are convenience only.
+- **Typecheck, lint, build:** `tsc -b` clean, eslint 0 errors / 23 warnings, build OK. The main chunk has grown to **901 kB (237 kB gzip)**: ⚠ code-split routes.
+
+| Route | Permission (frontend gate) | Purpose | How verified |
+|---|---|---|---|
+| `/production-runs` | production.create | D8 run entry (pilot/unified only; menu hidden in legacy) | Browser walkthrough (95 checks, latest 2026-11-26): review step, idempotent retry, shortage/duplicate warnings, time edits with reason, corrections |
+| `/production-orders`, `/production-orders/:id` | production.view (changes need production.plan) | Production orders and progress | Browser walkthrough: lifecycle, over-order override, B7/dashboard agreement; fixed list crash and breadcrumb (`15fef8c`) |
+| `/production-readiness` | production.view (sign-off needs production.signoff) | Pilot readiness checks and sign-off | Browser walkthrough (sign-off and both confirmations in DB and audit) |
+| `/run-links` | production.view | Review of history linking | Browser walkthrough (runner links history on its throwaway DB) |
+| `/defect-types`, `/downtime-reasons` | production.view (changes need production.edit) | Masters for defect and stop reasons | Browser check 2026-11-21 [DOC]; e2e |
+| `/maintenance`, `/maintenance/:id` | maintenance.view | Maintenance jobs, by-machine MTBF/MTTR, job workflow | Browser walk-through as operator, technician and manager 2026-11-21 [DOC]; e2e |
+| `/operations` and 18 sub-routes (problems, projects, one-pager, Pareto, quality, FMEA, Poka-Yoke, SMED, 5S, frameworks, settings, targets) | operations.view (`/operations/5s/new` needs operations.manage) | Operations Intelligence | Headless click-through of every Operations page 2026-11-21 [DOC]; later pages checked when built [DOC]; e2e per feature |
+| `/production` (records) | production.view | Now shows corrected originals on request, locks unified runs, offers *Correct* with production.correct | Browser walkthrough |
+| `/production-entry`, `/productproduction-entry` | production.create | In unified mode the machine daily entry is closed and the product daily entry lists only products not made on a machine | Browser walkthrough (unified section) |
+
+**Still open:**
+- ⚠ No automated frontend unit tests.
+- ⚠ Daily machine entries (legacy recording) still have no edit screen (delete and re-enter); the API allows edits and now audits them (`production.machine_entry_updated`).
+- ⚠ The invoice page prints CGST/SGST for every invoice and reads today's company and customer details (A1; see `docs/GST_IMPLEMENTATION_DESIGN.md`).
+- ⚠ The Operations Frameworks page now shows TPM as *partial* (since 2026-11-26).
+
+---
+
+# Audit of 2026-11-18
+
 **Method.**
 1. Every route in `Frontend/src/App.tsx` was listed with the permission guarding it.
 2. Every API path the frontend calls (76 distinct) was matched against the backend's 180 routes by script: **all 76 resolve**. The 3 dynamic ones were checked by hand.

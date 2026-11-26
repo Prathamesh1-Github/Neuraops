@@ -45,15 +45,21 @@ Master Data → Procurement → Goods Receipt → Material Inspection → Invent
 
 ## 5. Module implementation status (35 capabilities)
 
-Totals (**2026-11-26 audit**, `docs/CAPABILITY_AUDIT_2026-11-26.md`): **✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8**. On 2026-11-18 they were ✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10.
+Totals (**2026-11-26, after stabilisation**, `docs/POST_D8_STABILISATION_REPORT.md`): **✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8**.
+- The audit earlier that day (`docs/CAPABILITY_AUDIT_2026-11-26.md`) gave ✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8.
+- On 2026-11-18 they were ✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10.
 
-Changed: #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅. D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** Each feature is counted once, under the capability that owns it (ownership table in the audit §5).
+Changed:
+- audit: #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅;
+- stabilisation: #3 🟨→✅ and #32 🟨→✅ (all 25 reports value-checked on PG).
+
+D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** Each feature is counted once, under the capability that owns it (ownership table in the audit §5).
 
 | # | Capability | Status | Note |
 |---|---|---|---|
 | 1 | Company & tenant mgmt | ✅ | onboarding.e2e 40, tenancy-isolation.e2e 35 (incl. RLS sweep); recording mode per company |
-| 2 | Users, roles, permissions | ✅ | auth.e2e 22; 9 system roles; no MFA; `route-coverage.spec` covers 20 of 31 controllers (F2) |
-| 3 | Dashboard & mgmt intelligence | 🟨 | owns OI core (18 rules, problem register, projects, KPI targets, 5S) [TEST-PG]; executive overview values fixture-only |
+| 2 | Users, roles, permissions | ✅ | auth.e2e 22; 9 system roles; no MFA; all 267 routes checked from the route inventory (unit) and called without access (`route-access.e2e` 6) |
+| 3 | Dashboard & mgmt intelligence | ✅ | owns OI core (18 rules, problem register, projects, KPI targets, 5S) [TEST-PG]; executive overview value-checked (`report-values.e2e`) |
 | 4 | Machine mgmt | 🟨 | master, maintenance interval, release sets status; no hour rate/status history |
 | 5 | Mould mgmt | ⬜ | cavities = one number on Machine |
 | 6 | Product & SKU | ✅ | no HSN |
@@ -82,8 +88,8 @@ Changed: #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅. D8 (#13, #15) is rated o
 | 29 | Customer & supplier ledgers | ✅ | invoiced-basis receivable |
 | 30 | Energy monitoring | ⬜ | field only |
 | 31 | Notifications & alerts | 🟧 | dashboard alerts computed; OI problems stored (owned by #3); no delivery/scheduler |
-| 32 | Reports & analytics | 🟨 | 25/55 built; 11 value-reconciled on PG; all 25 run on PG |
-| 33 | Audit logs | ✅ | A5 gaps unchanged: price/BOM/payment/GRN/finance edits |
+| 32 | Reports & analytics | ✅ | 25/55 built, **all 25 value-checked on PG** (`intelligence-reconciliation` 9, B7, `report-values.e2e` 15) |
+| 33 | Audit logs | ✅ | A5 closed 2026-11-26 (master data, payments, GRNs, deliveries, finance, machine-entry edits; `audit-trail.e2e` 8); append-only tested |
 | 34 | System settings | ✅ | INR + fixed UOM enum |
 | 35 | Integrations | 🟧 | Resend email only |
 
@@ -192,7 +198,7 @@ Changed: #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅. D8 (#13, #15) is rated o
 
 ### 10a. Operations Intelligence (`docs/OPERATIONS_INTELLIGENCE_PLAN.md`)
 
-Deterministic (no AI dependency). Assessment of 26 frameworks: 9 ready, 13 partially ready, 4 not ready.
+Deterministic (no AI dependency). Assessment of 26 frameworks: 9 ready, 13 partially ready, 4 not ready (2026-11-21). Now computed by the app: **9 ready / 16 partial / 1 not ready** (VSM) since TPM became partial (2026-11-26).
 
 | # | Phase | Status | Depends on |
 |---|---|---|---|
@@ -214,16 +220,34 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Latest update (2026-11-18):** full re-audit; tests re-run (117 unit + 186 e2e all pass); 35 capabilities re-rated (8 changes vs the matrix); new findings A1 (GST), A3 (CI never ran), A5 (audit gaps), A8 (API stock edit on master PUT), A9 (pg warning).
 - **Work in progress:** `web-landing/` (new, uncommitted, 2026-11-19): public marketing landing page branded **Napsoroq**, a separate Next.js 16 app that shares no code with the ERP. Built and checked in Chrome (desktop 1440, mobile 390, reduced motion, no-WebGL); typecheck, lint and build pass; 12 scripted interaction checks pass. There are no automated tests in the repo. Not deployed. Placeholder contact email `hello@napsoroq.com` and the demo-request webhook still need real values. See `web-landing/README.md`.
 - **Open question (owner):** the landing page brands the product "Napsoroq" while the app, repo and docs say "NeuraOps". Decide whether this is a rename, and whether the ERP UI should follow.
-- **Known bugs/defects:** A1 GST type and HSN missing on invoices; A8 master `PUT` accepts a stock change with a generic reason.
+- **Known bugs/defects:**
+  - A1: GST type and HSN missing on invoices; printed invoices read live company/customer data; freight untaxed (design ready);
+  - A8: master `PUT/PATCH` accepts a stock change, and for products only `products.edit` is needed (plan awaiting approval);
+  - A11: data-quality stock check.
 - **Blockers:** owner decisions D1–D5, D8. (The dev-DB blocker is resolved, see below.)
 - **Dev DB (rebuilt 2026-11-20 at the owner's request):** the old `neuraops` DB (1 company, 2 users, orphan `process_intelligence` migration, no `stock_movements`) was backed up to `Backend/backups/neuraops-before-demo-environment-20261120-122424.dump` and replaced by a fresh DB built with `prisma migrate deploy` (3 migrations: init, multi_tenancy, stock_movements; **no orphan objects**) and loaded with `npm run demo:environment`. The empty local folder `prisma/migrations/20261115120000_process_intelligence/` (untracked; it made `migrate deploy` fail with P3015) was removed. The DB's timezone is set to UTC (see A10). Contents: Super Admin `superadmin@neuraops.example`; **Shivneri Polypack Pvt Ltd** (Pune, PET preforms/caps/bottles, all modules, 8 users, 1 pending invitation) and **Rajhans Closures & Containers LLP** (Vapi, paint containers and closures, custom role "Quality Inspector", 1 deactivated employee, finance module rejected then re-requested → PENDING for the Super Admin); 2026-08-20 → 2026-11-20 of activity: 94 orders, 233 dispatches/invoices, 125 GRNs, 559 shift entries, 2,320 stock movements, monthly finance Aug–Oct (Shivneri). Passwords were given to the owner in chat, not stored here.
-- **35-capability audit done (2026-11-26):** `docs/CAPABILITY_AUDIT_2026-11-26.md`. Totals ✅13 / 🟨3 / 🟧11 / ⬜8. It found:
-  - F1: a flaky e2e test;
-  - F2: `route-coverage.spec` covers only 20 of 31 controllers (all 267 routes checked ad hoc: compliant);
-  - F3: stale TPM text;
-  - F4: stale docs.
+- **35-capability audit done (2026-11-26):** `docs/CAPABILITY_AUDIT_2026-11-26.md` (`f7a3fe7`).
+- **Stabilisation done (2026-11-26):** `docs/POST_D8_STABILISATION_REPORT.md`, commits `870c838` … docs commit.
+  - **Fixed:**
+    - F1 flaky test;
+    - F2 route coverage (route inventory + `route-access.e2e` over all 267 routes);
+    - 15 reports value-checked (`report-values.e2e`; no report defect);
+    - A5 audit gaps (`audit-trail.e2e`, 7/8 fail on old code);
+    - F3 TPM readiness;
+    - F4 docs.
+  - **Prepared, not implemented:**
+    - A8 plan;
+    - GST design (`docs/GST_IMPLEMENTATION_DESIGN.md`, slices GST-1…6);
+    - decisions (`docs/GST_BUSINESS_DECISIONS.md` G1–G10, `docs/POST_D8_BUSINESS_DECISIONS.md`).
+  - **Open:** A11.
+  - **Totals:** ✅15 / 🟨1 / 🟧11 / ⬜8.
 
-  **Next:** the owner's answers on Stage A, Q1 and the GST-before-moulds order; then roadmap item 1 (audit fixes).
+  **Next:** the owner's answers on:
+  - Stage A;
+  - G1–G10 (G2–G7 + G9 unblock GST milestone 1);
+  - A8.
+
+  Then GST milestone 1 (GST-1…3). In parallel: A8 if approved, A11. Mould Master and procurement are not to be started (owner).
 - **D8 handover (2026-11-26):**
   - slices 1–7 and the sign-off follow-up are committed and pushed to `origin/feature/operations-intelligence` (not merged);
   - the Stage A preflight is `docs/D8_STAGE_A_PREFLIGHT.md`.
@@ -240,7 +264,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Inventory:** no GRN reversal; returns never restocked (D3); master `PUT` stock edits (A8); single location.
 - **Production data:** double entry (D8) can make OEE and stock disagree.
 - **Finance:** floating-point money (D5); packaging missing from product cost (D4); D2 mislabels cancelled orders.
-- **Audit:** price, BOM, payment, GRN and finance edits not audited (A5).
+- **Audit:** A5 closed 2026-11-26 (price, BOM, payment, GRN, delivery, finance and machine-entry edits audited with old/new values). The audit log grows faster; there is no archiving.
 - **Security:** no MFA, no CSP, no error tracker.
 - **Delivery:** CI runs and passes (first run 2026-11-21, incl. Docker image builds); Docker images never *run*; Operations pages clicked through in headless Chrome (2026-11-21); no automated frontend tests.
 - **Scale:** lists unpaged; every standalone tenant query is a small batch transaction (unmeasured); `pg` concurrent-query deprecation warning (breaks on pg@9).
@@ -251,6 +275,18 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **A11 — data-quality check `stock-unreconciled` ignores counted adjustments [verified 2026-11-20]:** `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
 
 ## 13. Testing status (latest re-run 2026-11-26)
+
+- **2026-11-26, post-D8 stabilisation:**
+  - backend typecheck/lint/format clean;
+  - unit **259/259** (34 suites);
+  - e2e **349/349** (28 suites; new: `route-access` 6, `report-values` 16, `audit-trail` 8);
+  - fixed suite `production-corrections` 12/12 ×6, `report-values` 16/16 ×3;
+  - frontend tsc clean, eslint 0 errors / 23 warnings, build OK;
+  - frontend → backend API paths 99/99 resolve;
+  - browser walkthrough **95/95** before (19:35) and after (19:57) the changes, each on a throwaway DB (dropped);
+  - `audit-trail.e2e` run against the previous code in a temporary worktree: 7 of 8 fail as expected.
+
+  **Dev DB untouched.**
 
 - **2026-11-26, 35-capability audit (full re-run, no code change):**
   - backend typecheck, lint, format clean;
@@ -359,6 +395,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-26 | **Post-D8 stabilisation** (`docs/POST_D8_STABILISATION_REPORT.md`). F1: deterministic order in the corrections e2e. F2: route inventory from `AppModule` metadata; the unit spec covers every controller; `route-access.e2e` calls all 267 routes without access. Report values: 15 reports hand-checked on PG (the audit's 14 was a miscount). A5: audit events for master data, orders, deliveries, payments, payables, GRNs, finance, machine-entry edits. F3: TPM partial. A8 plan, GST design and decision registers written. #3 and #32 → ✅ (totals ✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 259/259; e2e 349/349; browser 95/95 ×2; audit-trail 7/8 fail on old code |
 | 2026-11-26 | **35-capability audit after D8** (`docs/CAPABILITY_AUDIT_2026-11-26.md`). Re-rated against code and tests: ✅13 / 🟨3 / 🟧11 / ⬜8 (was 11/3/11/10); #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅; each feature counted once under its owning capability. Findings F1 (flaky e2e), F2 (route-coverage spec misses 11 controllers / 88 routes; all compliant), F3 (stale TPM text), F4 (stale docs). A1, A5, A8, A11 re-verified open. Roadmap of 21 items with sizes and blocking decisions; recommends GST correctness before the Mould Master. Matrix and §3, §5–§8, §10, §11, §13 updated. Docs only. | unit 256/256; e2e 318/319 (F1; 12/12 ×3 on re-run); browser 95/95; ad-hoc route check |
 | 2026-11-26 | **D8 slice 7 — pilot exit and unified mode** (plan §13; owner decisions 2026-11-25). Migration `20261126100000_d8_unified_mode`: `production_pilot_signoffs` (RLS, insert-only), unified-mode triggers (new legacy machine entries only as correction replacements, legacy machine entries frozen, machine-made product entries refused outside a run), mode-move guard (legacy ⇄ pilot ⇄ unified; unified needs a sign-off from the current pilot), orders only for pilot/unified, corrections keep order and product. Shared recording-mode advisory lock (shared for production writes, exclusive for the switch). `GET /production-readiness` (8 checks), `POST /production-readiness/signoff` (`production.signoff`). Super Admin move to unified re-runs every check in the switch transaction; audit carries the checks and the sign-off. Frontend: Pilot readiness page, Super Admin verification panel, closed machine daily entry, product daily entry limited to non-machine-made products, locked legacy history. | [TEST-PG] e2e +14; [TEST-UNIT] 256; browser 95/95; dev DB untouched |
 | 2026-11-25 | **D8 slice 6 — final verification** (plan §12). Browser walkthrough 60 → 82 checks (orders lifecycle, run against an order, over-production operator-blocked / manager-authorised, correction counted once, B7 + dashboard agree, complete / close short / cancel, legacy refused), 82/82 three times in a row; it found and `15fef8c` fixed two slice 5 UI defects. `docs/D8_ROLLOUT_PROCEDURE.md` written and rehearsed on a dev-DB copy (checksums identical; rollback tested). `unified` mode and pilot exit criteria left for the owner. | browser 82/82 ×3; rehearsal on a copy; dev DB untouched |

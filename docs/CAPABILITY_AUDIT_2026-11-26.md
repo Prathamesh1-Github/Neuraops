@@ -1,5 +1,7 @@
 # NeuraOps capability audit — 2026-11-26 (after D8)
 
+> **Follow-up the same day:** the stabilisation work fixed F1–F4 and A5 and value-checked all 25 reports. As a result, #3 and #32 moved to ✅ (totals ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8). It also corrected one figure here: **15** reports lacked value checks, not 14 (the reconciliation suite has 10 tests covering 9 reports). See [POST_D8_STABILISATION_REPORT.md](POST_D8_STABILISATION_REPORT.md). This audit is otherwise kept as written.
+
 A fresh assessment of the 35 capabilities against the code and tests on `feature/operations-intelligence` at `c2949a9`, the D8 handoff commit. It replaces the 2026-11-18 ratings in `NEURAOPS_CURRENT_PROJECT_STATUS.md` §4 and `docs/MODULE_COMPLETENESS_MATRIX.md`. Numbering is the same as `Memory.md` §5.
 
 **Scope.** Documentation and analysis only: no code changed, no database written. The dev DB `neuraops` was not queried. Facts about it come from `docs/D8_STAGE_A_PREFLIGHT.md` (read-only, 2026-11-26) and are marked [DOC].

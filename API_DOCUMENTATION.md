@@ -70,9 +70,9 @@ Authentication and access errors also carry a machine-readable `code`, for examp
 
 **Atomicity** — every write that touches several records (stock movements, orders and their ledgers, batches) is a single database transaction: it either fully succeeds or changes nothing.
 
-## Endpoints (177)
+## Endpoints
 
-Generated from the OpenAPI document of the running API.
+The API registers **267 routes** (2026-11-26). This list was generated from the OpenAPI document and is kept by hand since; Swagger is the complete reference. The authoritative inventory is the one the tests use (`src/common/auth/route-inventory.ts`): `route-coverage.spec.ts` checks every route's access policy, and `route-access.e2e-spec.ts` checks it against the running router and calls every route without the required access.
 
 ### Health
 
@@ -81,6 +81,7 @@ Public.
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/health` | Liveness check |
+| GET | `/health/ready` | Readiness: the database answers (503 otherwise) |
 
 ### Reports & intelligence
 
@@ -442,6 +443,13 @@ The company is always the signed-in user's. Available while the company is onboa
 | POST | `/company/invitations/:id/resend` | `employees.invite` | New link and expiry; the old link stops working |
 | POST | `/company/invitations/:id/revoke` | `employees.invite` | Revoke a pending invitation |
 | GET | `/company/audit-logs` | `settings.audit` | This company's audit log (paginated) |
+
+**Audited ERP events** (`action`, recorded in the same transaction as the change; `metadata` holds the record and, for edits, `changes: { field: { from, to } }`). Added 2026-11-26 (A5):
+- master data: `raw_material.*`, `packaging_material.*`, `product.*`, `machine.*`, `supplier.*`, `customer.*`, `manual_job.*`, `defect_type.*`, `downtime_reason.*` with `.created`, `.updated` (changed fields only; stock levels are audited as `inventory.stock_adjusted`), `.deleted`;
+- money and documents: `order.created`, `order.delivered` (invoice number and totals), `order.payment_recorded` (also for payments entered on the sales ledger; pending before and after), `purchase_ledger.payment_recorded` (balance before and after), `purchase_ledger.created`, `grn.created` (stock and last purchase price before and after), `finance.created` / `finance.updated` / `finance.deleted`;
+- production: `production.machine_entry_updated` (changed fields, OEE before and after).
+
+Already audited before: `order.cancelled`, `order.credit_note_added`, `invoice.status_changed`, `inventory.stock_adjusted`, production deletions, corrections, run edits, orders, sign-off, recording mode, maintenance, Operations Intelligence, roles, employees, invitations, modules and company settings. The audit log is append-only (database trigger, also for the owner; the API role has no TRUNCATE).
 
 ### Platform (Super Admin)
 

@@ -1,6 +1,6 @@
 # Module completeness matrix
 
-Assessed against the code on `feature/operations-intelligence` at `c2949a9` (2026-11-26). The evidence for each rating, the feature-ownership rules and the full roadmap are in [CAPABILITY_AUDIT_2026-11-26.md](CAPABILITY_AUDIT_2026-11-26.md). "Verified" means automated tests that run real transactions against PostgreSQL; screens alone don't count.
+Assessed against the code on `feature/operations-intelligence` at `c2949a9` (2026-11-26), and updated after the stabilisation work the same day (`7d0054f`, [POST_D8_STABILISATION_REPORT.md](POST_D8_STABILISATION_REPORT.md)). The evidence for each rating, the feature-ownership rules and the full roadmap are in [CAPABILITY_AUDIT_2026-11-26.md](CAPABILITY_AUDIT_2026-11-26.md). "Verified" means automated tests that run real transactions against PostgreSQL; screens alone don't count.
 
 **Status:**
 - ✅ core workflow built end to end and verified on PostgreSQL;
@@ -9,24 +9,27 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 - ⬜ not implemented.
 
 **Totals:**
-- **2026-11-26:** ✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8;
+- **2026-11-26, after stabilisation:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8;
+- **2026-11-26, audit:** ✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8;
 - **2026-11-18:** ✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10.
 
-**Changed:** #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅.
+**Changed:**
+- **audit:** #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅;
+- **stabilisation:** #3 🟨→✅ and #32 🟨→✅, because all 25 implemented reports, including the executive overview, are now value-checked on PostgreSQL (`report-values.e2e`).
 
 **D8 (#13, #15) is built and tested, but not deployed on the dev DB:** its 7 migrations are pending Stage A.
 
 | # | Capability | Status | Where it lives / what exists | Gap |
 |---|---|---|---|---|
 | 1 | Company & tenant management | ✅ | `platform`, `companies`, `entitlements`; recording mode per company; e2e onboarding, isolation (35, incl. RLS sweep) | billing, tenant export |
-| 2 | Users, roles, permissions | ✅ | `company-admin`, `access`; 9 system roles; deny-by-default guard | MFA; `route-coverage.spec` covers 20 of 31 controllers |
-| 3 | Dashboard & management intelligence | 🟨 | `dashboard`, `intelligence`, `operations` (OI: 18 detection rules, problem register, improvement projects, KPI targets, 5S) | executive overview values fixture-only |
+| 2 | Users, roles, permissions | ✅ | `company-admin`, `access`; 9 system roles; deny-by-default guard; every route checked from the app's route inventory (unit) and called without access (`route-access.e2e`) | MFA |
+| 3 | Dashboard & management intelligence | ✅ | `dashboard`, `intelligence`, `operations` (OI: 18 detection rules, problem register, improvement projects, KPI targets, 5S); executive overview value-checked | plan vs actual; scheduled detection |
 | 4 | Machine management | 🟨 | `machines` master, maintenance interval, release sets status | hour rate, tonnage and shot size, status history |
 | 5 | Mould management | ⬜ | cavities as one number on the machine | the whole capability |
 | 6 | Product & SKU | ✅ | `products` | HSN (#25) |
 | 7 | BOM & recipes | ✅ | BOM lines, components, routing; cycle check, multi-level costing | versioned BOMs |
 | 8 | Material master | ✅ | raw and packaging materials | unit conversions |
-| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; A8, A11 |
+| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; A8 (plan awaiting approval), A11 |
 | 10 | Procurement & purchase orders | ⬜ | — | requisition → PO → approval → receipt against the PO |
 | 11 | Goods receipt | ✅ | `stock-intake`; payable opened, unit check, receipt movement | GRN reversal, purchase return |
 | 12 | Material inspection | ⬜ | fields only | inspection, quarantine (D3) |
@@ -42,15 +45,15 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 | 22 | Maintenance | ✅ | `maintenance`: jobs, approval, release, measured MTBF/MTTR | PM plans, spares, checklists; mould maintenance |
 | 23 | Sales & customers | 🟧 | `customers`, `orders` | multi-line orders (Q3), quotations, returns (D3), D2 |
 | 24 | Dispatch & delivery | ✅ | delivery with stock, packaging, invoice; review step | challan, e-way bill |
-| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, credit-note documents |
+| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, snapshot, credit-note documents (design ready: [GST_IMPLEMENTATION_DESIGN.md](GST_IMPLEMENTATION_DESIGN.md)) |
 | 26 | Financial management | 🟧 | monthly P&L, finance pre-fill | GL or Tally export (Q2); D4, D5 |
 | 27 | Product costing | 🟧 | standard cost, multi-level | packaging, hour rate, average cost (D4) |
 | 28 | Supplier management | ✅ | `suppliers` | supplier rating from inspections and POs |
 | 29 | Customer & supplier ledgers | ✅ | sales/purchase ledgers, ageing, invoiced-basis receivable | statements, debit notes |
 | 30 | Energy monitoring | ⬜ | fields only | meter readings |
 | 31 | Notifications & alerts | 🟧 | computed dashboard alerts; stored OI problems (→ #3) | stored and acknowledged alerts, delivery, scheduler |
-| 32 | Reports & analytics | 🟨 | 25 of 55 reports, CSV, KPI registry, data quality | value reconciliation for 14 reports |
-| 33 | Audit logs | ✅ | append-only; ERP, D8, OI and maintenance actions | A5: price, BOM, payment, GRN, finance edits |
+| 32 | Reports & analytics | ✅ | 25 of 55 reports, all value-checked on PostgreSQL; CSV, KPI registry, data quality | 30 catalogued reports need data not collected yet |
+| 33 | Audit logs | ✅ | append-only (tested); ERP, D8, OI and maintenance actions; A5 closed (master data, payments, GRNs, deliveries, finance, machine-entry edits) | — |
 | 34 | System settings | ✅ | company settings, numbering, OI settings, reason and defect masters | fixed units and currency |
 | 35 | Integrations & automation | 🟧 | Resend email, webhooks | Tally, e-invoice, machine data, import |
 
@@ -60,7 +63,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 Customer order ✅ → Production planning 🟧 (production orders) → Material requirements 🟧 (report only) → Availability 🟧
 → Procurement ⬜ → Goods receipt ✅ → Inspection ⬜ → Inventory 🟧 → Machine & mould allocation ⬜
 → Execution ✅ (unified runs; dev DB pending) → Parameter monitoring ⬜ → Quality inspection ⬜ → Rejection/rework 🟧
-→ Finished goods ✅ → Costing 🟧 → Dispatch ✅ → Invoice 🟧 (GST) → Payment ✅ → Financial reporting 🟧 → Intelligence 🟨
+→ Finished goods ✅ → Costing 🟧 → Dispatch ✅ → Invoice 🟧 (GST) → Payment ✅ → Financial reporting 🟧 → Intelligence ✅
 ```
 
 **Missing links**, in order of operational impact:
@@ -72,15 +75,11 @@ Customer order ✅ → Production planning 🟧 (production orders) → Material
 
 ## Roadmap
 
-See [CAPABILITY_AUDIT_2026-11-26.md §8](CAPABILITY_AUDIT_2026-11-26.md#8-remaining-roadmap): 21 items with sizes, dependencies and the blocking owner decisions.
+See [POST_D8_REMAINING_ROADMAP.md](POST_D8_REMAINING_ROADMAP.md). It is updated after the stabilisation and supersedes the ordering in the audit §8.
 
 **Next steps:**
 1. D8 Stage A approval;
-2. audit fixes;
-3. report reconciliation;
-4. GST invoice correctness;
-5. audit gaps A5/A8;
-6. Stage B;
-7. Mould Master;
-8. purchasing;
-9. quality and inspection.
+2. GST milestone 1 (GST-1 to GST-3) once G2–G7 and G9 are decided;
+3. in parallel, A8 (once approved) and A11;
+4. Stage B;
+5. Mould Master.
