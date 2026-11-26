@@ -646,12 +646,13 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
         `${saved.join(',')} fixed ${fixed.join(',')} failing ${failingNow.join(',')}`,
       );
       await pmPage.fill('#signoff-note', 'Reviewed the pilot report with the shift leads; Run links clear');
+      await pmPage.check('#signoff-ready');
       await pmPage.check('#signoff-defects');
       await pmPage.click('#signoff-submit');
       await pmPage.waitForSelector('#readiness-checks[data-ready="true"]');
-      const signRow = sql(`select signed_by_email || '|' || no_critical_defects || '|' || jsonb_array_length(report) from production_pilot_signoffs where company_id='${SHIVNERI}'`);
-      const signAudit = sql(`select count(*) from audit_logs where action='production.pilot_signed_off' and company_id='${SHIVNERI}' and actor_email='sachin@shivneripolypack.example'`);
-      check('sign-off: recorded by the Production Manager with the report, audited; the report is ready', signRow === 'sachin@shivneripolypack.example|true|7' && signAudit === '1' && (await pmPage.locator('#signoff-history tbody tr').count()) === 1, `${signRow} / ${signAudit}`);
+      const signRow = sql(`select signed_by_email || '|' || operational_readiness || '|' || no_critical_defects || '|' || jsonb_array_length(report) from production_pilot_signoffs where company_id='${SHIVNERI}'`);
+      const signAudit = sql(`select count(*) from audit_logs where action='production.pilot_signed_off' and company_id='${SHIVNERI}' and actor_email='sachin@shivneripolypack.example' and metadata->'confirmations'->>'operationalReadiness' = 'true' and metadata->'confirmations'->>'noCriticalDefects' = 'true' and metadata->'signer'->>'role' = actor_role`);
+      check('sign-off: recorded by the Production Manager with both confirmations and the report, audited; the report is ready', signRow === 'sachin@shivneripolypack.example|true|true|7' && signAudit === '1' && (await pmPage.locator('#signoff-history tbody tr').count()) === 1, `${signRow} / ${signAudit}`);
       await shot(pmPage, '25-readiness-signed-off');
 
       await openMode();

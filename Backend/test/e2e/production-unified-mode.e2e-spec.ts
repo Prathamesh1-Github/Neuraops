@@ -117,7 +117,7 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
       'signoff',
     ]);
     expect(failing(r)).toEqual(['pilot_days', 'signoff']);
-    await signoff({ note: 'Reviewed', noCriticalDefects: true })
+    await signoff({ note: 'Reviewed', operationalReadiness: true, noCriticalDefects: true })
       .expect(409)
       .expect((x) => expect(x.body.message).toMatch(/at least 10 working days/));
     // The Super Admin sees results and counts, and the move is refused, naming what failed.
@@ -168,21 +168,53 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     await toMode('unified').expect(409);
   });
 
-  it('lets only a Production Manager sign off, with a note and the defect attestation, audited and append-only', async () => {
-    await signoff({ note: 'Reviewed', noCriticalDefects: true }, operator).expect(403);
-    await signoff({ note: '   ', noCriticalDefects: true }).expect(400);
-    await signoff({ note: 'Reviewed', noCriticalDefects: false }).expect(400);
-    const s = await signoff({ note: 'Reviewed the report with the shift leads', noCriticalDefects: true }).expect(201);
-    expect(s.body).toMatchObject({ by: 'pm7@plant.test', role: 'PRODUCTION_MANAGER' });
+  it('lets a Production Manager sign off with a note and both confirmations, audited with identity, role, time and confirmations', async () => {
+    const ok = { operationalReadiness: true, noCriticalDefects: true };
+    await signoff({ note: 'Reviewed', ...ok }, operator).expect(403);
+    await signoff({ note: '   ', ...ok }).expect(400);
+    await signoff({ note: 'Reviewed', operationalReadiness: true, noCriticalDefects: false }).expect(400);
+    // Owner decision 2026-11-26: the signer explicitly confirms operational readiness.
+    await signoff({ note: 'Reviewed', noCriticalDefects: true })
+      .expect(400)
+      .expect((x) => expect(x.body.fields.operationalReadiness).toBeDefined());
+    await signoff({ note: 'Reviewed', operationalReadiness: false, noCriticalDefects: true }).expect(400);
+    expect(await t.owner.productionPilotSignoff.count()).toBe(0);
+    const s = await signoff({ note: 'Reviewed the report with the shift leads', ...ok }).expect(201);
+    expect(s.body).toMatchObject({ by: 'pm7@plant.test', role: 'PRODUCTION_MANAGER', confirmations: ok });
     const r = await readiness(pm);
     expect(r.ready).toBe(true);
     expect(r.signoffs).toHaveLength(1);
     expect(r.signoffs[0].report).toHaveLength(7); // the report as signed: checks 0–6
     const audit = await t.owner.auditLog.findFirstOrThrow({ where: { action: 'production.pilot_signed_off' } });
-    expect(audit).toMatchObject({ companyId: tenant.companyId, actorEmail: 'pm7@plant.test', entityId: s.body.id });
-    const signed = (audit.metadata as { checks: Array<{ id: string; ok: unknown }> }).checks;
-    expect(signed).toHaveLength(7);
-    expect(signed.every((c) => c.ok === true)).toBe(true); // a real boolean, never redacted
+    expect(audit).toMatchObject({
+      companyId: tenant.companyId,
+      actorEmail: 'pm7@plant.test',
+      actorRole: 'PRODUCTION_MANAGER',
+      entityId: s.body.id,
+    });
+    const meta = audit.metadata as {
+      signer: { email: string; role: string };
+      signedAt: string;
+      confirmations: Record<string, unknown>;
+      checks: Array<{ id: string; ok: unknown }>;
+    };
+    expect(meta.signer).toMatchObject({ email: 'pm7@plant.test', role: 'PRODUCTION_MANAGER' });
+    expect(new Date(meta.signedAt).getTime()).toBe(new Date(s.body.at).getTime());
+    expect(meta.confirmations).toEqual(ok);
+    expect(meta.checks).toHaveLength(7);
+    expect(meta.checks.every((c) => c.ok === true)).toBe(true); // a real boolean, never redacted
+    // The database refuses a sign-off without the readiness confirmation, whatever the path.
+    await expect(
+      t.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.company_id', ${tenant.companyId}, true)`;
+        await tx.$executeRaw`INSERT INTO production_pilot_signoffs (pilot_started_at, note, operational_readiness, no_critical_defects, report)
+          VALUES (now(), 'x', false, true, '[]')`;
+      }),
+    ).rejects.toThrow(/production_pilot_signoffs_readiness/);
+    // A Company Admin may sign off too (owner decision 2026-11-26), on the same conditions.
+    const ca = await signoff({ note: 'Admin review of the pilot report', ...ok }, tenant.adminToken).expect(201);
+    expect(ca.body).toMatchObject({ by: tenant.adminEmail, role: 'COMPANY_ADMIN', confirmations: ok });
+    expect((await readiness(pm)).signoffs).toHaveLength(2);
     await expect(
       t.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.company_id', ${tenant.companyId}, true)`;
@@ -200,7 +232,7 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
   it('keeps sign-offs and readiness per company', async () => {
     const o = await readiness(other.adminToken);
     expect(o).toMatchObject({ mode: 'legacy', checks: [], signoffs: [] });
-    await signoff({ note: 'x', noCriticalDefects: true }, other.adminToken).expect(409);
+    await signoff({ note: 'x', operationalReadiness: true, noCriticalDefects: true }, other.adminToken).expect(409);
     expect((await t.api(sa).get(modePath(other.companyId)).expect(200)).body.readiness).toBeNull();
     // Another company's pilot cannot use this company's sign-off, even in the database.
     await toMode('pilot', sa, other.companyId).expect(200);
@@ -249,7 +281,7 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
       checks: Array<{ ok: unknown }>;
       signoff: { by: string };
     };
-    expect(meta).toMatchObject({ from: 'pilot', to: 'unified', signoff: { by: 'pm7@plant.test' } });
+    expect(meta).toMatchObject({ from: 'pilot', to: 'unified', signoff: { by: tenant.adminEmail } }); // the latest sign-off
     expect(meta.checks).toHaveLength(8);
     expect(meta.checks.every((c) => c.ok === true)).toBe(true); // a real boolean, never redacted
     expect((await t.api().get(url('/production/recording-mode')).expect(200)).body).toMatchObject({

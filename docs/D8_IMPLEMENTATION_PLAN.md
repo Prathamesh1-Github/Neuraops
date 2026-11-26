@@ -486,3 +486,23 @@ No company's mode or data changes.
 - working days are production days with unified runs;
 - a product is machine-made when the entry names a machine, or the product has a machine routing or a machine entry;
 - the Company Admin also holds `production.signoff`.
+
+### 13.3 Owner decision 2026-11-26 and follow-up
+
+The three interpretations are approved (register). Sign-off by a Company Admin or Production Manager needs:
+- an explicit operational-readiness confirmation;
+- a mandatory note;
+- the no-critical-defects confirmation;
+- every other check passing.
+
+**Migration** `20261126110000_d8_signoff_readiness`, additive:
+- adds `production_pilot_signoffs.operational_readiness`, with a check on new rows;
+- the mode-move trigger accepts only a sign-off carrying both confirmations.
+
+**API and UI:**
+- `operationalReadiness: true` is required (400 otherwise);
+- the readiness check counts only sign-offs with both confirmations;
+- the audit row records the signer's identity, role, time and confirmations;
+- the sign-off form has the readiness checkbox (`#signoff-ready`).
+
+**Tests:** the e2e covers a missing confirmation, the database refusal, a Company Admin sign-off and the audit content; the browser walkthrough checks both confirmations in the database and the audit row.

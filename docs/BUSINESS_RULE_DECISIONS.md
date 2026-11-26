@@ -13,7 +13,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); pilot exit criteria, `unified` behaviour and the slice 5 choices approved 2026-11-25; slices 1–7 built and verified (browser 95/95 pending the final run); rollout procedure rehearsed on a copy; none applied to the dev DB | — |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); pilot exit criteria, `unified` behaviour and the slice 5 choices approved 2026-11-25; slice 7 interpretations approved 2026-11-26; slices 1–7 built and verified (browser 95/95); rollout procedure rehearsed on a copy; none applied to the dev DB | — |
 | D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
@@ -181,10 +181,22 @@ They are enforced in the backend and, where appropriate, in the database.
 
   A product is *machine-made* when the entry names a machine, or the product has a machine routing or has ever been recorded on a machine.
 - **Decision 2 in the database:** no production order for a legacy company; a correction keeps the run's order and, for an order-linked run, its product.
-- **Interpretations to confirm:**
-  - "working days" as production days with unified runs;
-  - "machine-made" as defined above;
-  - the Company Admin also holds `production.signoff`, as with every permission.
+**Owner decision, 2026-11-26: the slice 7 interpretations are approved.**
+1. **Working days** = distinct days with unified production runs since the company entered pilot mode.
+2. **Machine-made product:** the entry names a machine, or the product has a machine routing, or it was ever recorded on a machine.
+3. **Sign-off** by a **Company Admin or Production Manager** (`production.signoff`). Conditions:
+   - the signer explicitly confirms operational readiness;
+   - the signer gives a mandatory note;
+   - the signer confirms that no critical defect remains open;
+   - every other readiness check passes.
+
+   The signer's identity, role, timestamp and confirmations are recorded in the immutable audit history.
+
+   **Built 2026-11-26** (migration `20261126110000_d8_signoff_readiness`):
+   - `operationalReadiness: true` is required (400 otherwise);
+   - the sign-off row stores `operational_readiness` (DB check on new rows);
+   - the mode-move trigger and the readiness check accept only sign-offs carrying both confirmations;
+   - the append-only audit row `production.pilot_signed_off` records `signer {id, email, role}`, `signedAt`, `confirmations`, the note and the checks, besides the actor columns.
 
 ---
 

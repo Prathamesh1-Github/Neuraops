@@ -33,6 +33,7 @@ export default function PilotReadinessPage() {
   const { toast } = useToast();
   const report = useFetch<Report>('/production-readiness');
   const [note, setNote] = useState('');
+  const [ready, setReady] = useState(false);
   const [attest, setAttest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,17 +47,19 @@ export default function PilotReadinessPage() {
   const signOff = async () => {
     setError(null);
     if (!note.trim()) return setError('Say what you reviewed.');
+    if (!ready) return setError('Confirm that the plant is operationally ready.');
     if (!attest) return setError('Confirm that no critical production workflow defect is open.');
     setBusy(true);
     try {
-      await api.post('/production-readiness/signoff', { note: note.trim(), noCriticalDefects: true });
+      await api.post('/production-readiness/signoff', { note: note.trim(), operationalReadiness: true, noCriticalDefects: true });
       toast({ title: 'Pilot verification signed off', description: 'A Super Admin can now move the company to unified production recording.' });
       setNote('');
+      setReady(false);
       setAttest(false);
       report.reload();
     } catch (e) {
       const f = fieldErrors(e);
-      setError(f.note ?? f.noCriticalDefects ?? errorMessage(e));
+      setError(f.note ?? f.operationalReadiness ?? f.noCriticalDefects ?? errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -103,12 +106,16 @@ export default function PilotReadinessPage() {
           </Panel>
 
           {can('production.signoff') ? (
-            <Panel title="Sign off" description="Production Manager: confirm operational readiness. Your name, the time, your note and this report are recorded; a sign-off cannot be changed or deleted.">
+            <Panel title="Sign off" description="Production Manager or Company Admin: confirm operational readiness. Your name, role, the time, your note, both confirmations and this report are recorded; a sign-off cannot be changed or deleted.">
               <div className="space-y-3" id="signoff-form">
                 {!othersPass && <p className="text-sm text-muted-foreground" id="signoff-blocked">Every check above must pass before the report can be signed off.</p>}
                 <label className="block space-y-1.5 text-sm" htmlFor="signoff-note">
                   <span className="font-medium">What you reviewed</span>
                   <Textarea id="signoff-note" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Reviewed the report with the shift leads; reconciliation and run links checked" disabled={!othersPass} />
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input id="signoff-ready" type="checkbox" className="mt-0.5 h-4 w-4" checked={ready} onChange={(e) => setReady(e.target.checked)} disabled={!othersPass} />
+                  <span>The plant is operationally ready to record machine production with the production run entry only.</span>
                 </label>
                 <label className="flex items-start gap-2 text-sm">
                   <input id="signoff-defects" type="checkbox" className="mt-0.5 h-4 w-4" checked={attest} onChange={(e) => setAttest(e.target.checked)} disabled={!othersPass} />
@@ -119,7 +126,7 @@ export default function PilotReadinessPage() {
               </div>
             </Panel>
           ) : (
-            <p className="text-sm text-muted-foreground">A Production Manager signs off the report.</p>
+            <p className="text-sm text-muted-foreground">A Production Manager or Company Admin signs off the report.</p>
           )}
         </>
       )}

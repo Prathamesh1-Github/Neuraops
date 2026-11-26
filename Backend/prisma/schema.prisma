@@ -1012,20 +1012,22 @@ model ProductionOrderOverrun {
   @@map("production_order_overruns")
 }
 
-/// D8 slice 7: a Production Manager's sign-off that the pilot verification report was reviewed and approved
+/// D8 slice 7: a Production Manager's (or Company Admin's) sign-off that the pilot verification report was reviewed and approved
 /// (owner decision 2026-11-25). Append-only; the Super Admin's move to unified needs one made during the pilot.
 model ProductionPilotSignoff {
-  id                String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId         String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  pilotStartedAt    DateTime @map("pilot_started_at") @db.Timestamptz(3)
-  note              String
-  noCriticalDefects Boolean  @map("no_critical_defects")
+  id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  pilotStartedAt       DateTime @map("pilot_started_at") @db.Timestamptz(3)
+  note                 String
+  /// The signer confirmed operational readiness (owner decision 2026-11-26).
+  operationalReadiness Boolean  @map("operational_readiness")
+  noCriticalDefects    Boolean  @map("no_critical_defects")
   /// The verification report as it was when signed (checks, statuses, counts).
-  report            Json
-  signedById        String?  @map("signed_by_id") @db.Char(24)
-  signedByEmail     String?  @map("signed_by_email")
-  signedByRole      String?  @map("signed_by_role")
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  report               Json
+  signedById           String?  @map("signed_by_id") @db.Char(24)
+  signedByEmail        String?  @map("signed_by_email")
+  signedByRole         String?  @map("signed_by_role")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 

@@ -11,6 +11,11 @@ export class PilotSignoffDto {
   @StringField({ trim: true }, { description: 'What was reviewed (required, ≤ 1,000 characters)' })
   note?: string | null;
 
+  @ApiPropertyOptional({ description: 'Must be true: the signer confirms operational readiness' })
+  @IsOptional()
+  @IsBoolean()
+  operationalReadiness?: boolean;
+
   @ApiPropertyOptional({ description: 'Must be true: no critical production workflow defect is open' })
   @IsOptional()
   @IsBoolean()
@@ -39,7 +44,7 @@ export class PilotReadinessController {
   @RequirePermission('production.signoff')
   @ApiOp(
     'Sign off the pilot verification (D8)',
-    'Production Manager: records that the report was reviewed and approved and that no critical workflow defect is open. Pilot companies only; refused (409) unless every other check passes now. Append-only, audited.',
+    'Production Manager or Company Admin: records that the report was reviewed and approved, with a note and two confirmations (operational readiness; no open critical workflow defect). Pilot companies only; refused (409) unless every other check passes now. Append-only, audited.',
   )
   @ApiValidationErrors()
   signoff(@Body() dto: PilotSignoffDto) {

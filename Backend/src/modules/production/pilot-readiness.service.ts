@@ -62,7 +62,8 @@ export class PilotReadinessService {
 
   private async latestSignoff(since: Date) {
     const s = await this.prisma.productionPilotSignoff.findFirst({
-      where: { createdAt: { gte: since } },
+      // Same rule as the database's mode-move guard: both confirmations, during the current pilot.
+      where: { createdAt: { gte: since }, operationalReadiness: true, noCriticalDefects: true },
       orderBy: { createdAt: 'desc' },
     });
     return s ? { id: s.id, at: s.createdAt, by: s.signedByEmail, role: s.signedByRole, note: s.note } : null;
@@ -246,6 +247,7 @@ export class PilotReadinessService {
         by: s.signedByEmail,
         role: s.signedByRole,
         note: s.note,
+        confirmations: { operationalReadiness: s.operationalReadiness, noCriticalDefects: s.noCriticalDefects },
         pilotStartedAt: s.pilotStartedAt,
         report: s.report,
       })),
@@ -253,14 +255,22 @@ export class PilotReadinessService {
   }
 
   /**
-   * POST /production-readiness/signoff: the Production Manager reviews the report and approves it (check 7). Refused
-   * outside the pilot, unless checks 0–6 all pass now, and without the attestation that no critical workflow defect
-   * is open. Append-only and audited.
+   * POST /production-readiness/signoff: a Production Manager or Company Admin (`production.signoff`, owner decision
+   * 2026-11-26) reviews the report and approves it (check 7). Needs a note and two explicit confirmations: operational
+   * readiness, and no open critical workflow defect. Refused outside the pilot and unless checks 0–6 all pass now.
+   * Append-only; the audit row records the signer's identity, role, time, note and confirmations.
    */
-  async signoff(dto: { note?: string | null; noCriticalDefects?: boolean }) {
+  async signoff(dto: { note?: string | null; operationalReadiness?: boolean; noCriticalDefects?: boolean }) {
     const note = (dto.note ?? '').trim();
     if (!note) throw new BadRequestError('Say what you reviewed', { note: 'Required' });
     if (note.length > 1000) throw new BadRequestError('Keep the note under 1,000 characters', { note: 'Too long' });
+    if (dto.operationalReadiness !== true)
+      throw new BadRequestError(
+        'Confirm that the plant is operationally ready to record production with the run entry only',
+        {
+          operationalReadiness: 'Required to sign off',
+        },
+      );
     if (dto.noCriticalDefects !== true)
       throw new BadRequestError('Confirm that no critical production workflow defect is open', {
         noCriticalDefects: 'Required to sign off',
@@ -285,6 +295,7 @@ export class PilotReadinessService {
         data: {
           pilotStartedAt: startedAt!,
           note,
+          operationalReadiness: true,
           noCriticalDefects: true,
           report,
           signedById: ctx?.userId ?? null,
@@ -300,6 +311,9 @@ export class PilotReadinessService {
           companyId: currentCompanyId() ?? null,
           // `ok`, not `passed`: the audit log redacts keys that look like passwords.
           metadata: {
+            signer: { id: ctx?.userId ?? null, email: ctx?.email ?? null, role: ctx?.role ?? null },
+            signedAt: s.createdAt.toISOString(),
+            confirmations: { operationalReadiness: true, noCriticalDefects: true },
             note,
             pilotStartedAt: startedAt,
             checks: checks.map((c) => ({ id: c.id, ok: c.passed, detail: c.detail })),
@@ -307,7 +321,15 @@ export class PilotReadinessService {
         },
         tx,
       );
-      return { id: s.id, at: s.createdAt, by: s.signedByEmail, role: s.signedByRole, note: s.note, checks };
+      return {
+        id: s.id,
+        at: s.createdAt,
+        by: s.signedByEmail,
+        role: s.signedByRole,
+        note: s.note,
+        confirmations: { operationalReadiness: s.operationalReadiness, noCriticalDefects: s.noCriticalDefects },
+        checks,
+      };
     });
   }
 }
