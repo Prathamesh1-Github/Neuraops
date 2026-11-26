@@ -167,6 +167,8 @@ None of these is invented or estimated by the engine. A framework that needs the
 | Y | RACI | **Ready** (workflow) | Users and memberships exist | 1 |
 | Z | Project and change management | **Ready** (workflow) | | 1 |
 
+> **Update 2026-11-26 (the table above is the assessment of 2026-11-21 and is kept as written).** Readiness is now computed by the application (`operations/frameworks.ts`, Operations › Frameworks). Changes since: **J TPM** is *partially ready* — maintenance jobs (D10: breakdown and preventive work orders, approval, release, measured MTBF/MTTR) and stop reasons (D9) exist; the TPM metrics view (OI-11) and maintenance cost per machine do not. **K SMED** (D11 changeover detail) and **L 5S** (D13 audits) were updated when those were built. Current totals: 9 ready, 16 partially ready, 1 not ready (`operations-intelligence.e2e-spec.ts`).
+
 ## 10. Schema and workflow changes
 
 **Phase 1 (this branch) — additive only, nothing existing changes.** New tenant tables, each with `company_id`, forced RLS, composite FKs and grants to `neuraops_app`:

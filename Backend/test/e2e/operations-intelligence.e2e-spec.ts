@@ -424,7 +424,9 @@ describe('Operations Intelligence (e2e)', () => {
   it('lists framework readiness with this company’s data coverage', async () => {
     const r = await t.api().get(url('/operations/frameworks')).expect(200);
     expect(r.body.frameworks).toHaveLength(26);
-    expect(r.body.summary).toEqual({ ready: 9, partial: 15, notReady: 2 });
+    // TPM moved from not ready to partial once maintenance jobs (D10) and stop reasons (D9) existed.
+    expect(r.body.summary).toEqual({ ready: 9, partial: 16, notReady: 1 });
+    expect(r.body.frameworks.find((f: { key: string }) => f.key === 'tpm')).toMatchObject({ readiness: 'partial' });
     const oee = r.body.frameworks.find((f: { key: string }) => f.key === 'oee');
     expect(oee.coverage[0]).toMatchObject({ label: 'machine entries', count: 70 });
   });

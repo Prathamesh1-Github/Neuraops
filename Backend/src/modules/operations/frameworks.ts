@@ -169,14 +169,30 @@ export const FRAMEWORKS: readonly FrameworkDefinition[] = [
     key: 'tpm',
     letter: 'J',
     name: 'TPM — Total Productive Maintenance',
-    readiness: 'not-ready',
+    readiness: 'partial',
     reason:
-      'No maintenance work orders or breakdown events; downtime minutes only, MTBF/MTTR typed on the machine master.',
-    usesData: ['Downtime minutes', 'Maintenance dates'],
-    missingData: ['Maintenance log', 'Breakdown events with reasons', 'Maintenance cost per machine'],
-    availableIn: ['Downtime analysis (minutes only)', 'Downtime increase detection'],
+      'Maintenance jobs are recorded (owner decision D10: breakdown and preventive work orders, approval, release, MTBF/MTTR measured per machine) and stops can carry reasons on machine entries (D9). The TPM metrics themselves — losses by reason set against maintenance history, planned-maintenance compliance — are not built yet (OI-11).',
+    usesData: [
+      'Downtime minutes and stop reasons on machine entries',
+      'Maintenance jobs (Maintenance module)',
+      'Maintenance interval and dates on the machine master',
+    ],
+    missingData: [
+      'Maintenance cost per machine',
+      'Mould maintenance (mould master, Phase 4)',
+      'TPM metrics view (OI-11)',
+    ],
+    availableIn: [
+      'Maintenance › jobs and MTBF/MTTR by machine',
+      'Downtime analysis',
+      'Pareto of stop time by reason',
+      'Downtime increase detection',
+    ],
     phase: 4,
-    coverage: (ds) => [machineEntries(ds)],
+    coverage: (ds) => [
+      machineEntries(ds),
+      { label: 'stop reason lines', count: ds.machineEntries.reduce((s, e) => s + e.stops.length, 0) },
+    ],
   },
   {
     key: 'smed',
