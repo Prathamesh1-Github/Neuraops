@@ -1,6 +1,6 @@
 # D8 — Unified production recording and production orders: implementation plan
 
-**Status:** approved 2026-11-21 (Q1–Q7, see the register). Slices 1–3 and 4a done (slice 2: `POST /production/runs`, rollout mode, idempotency; slice 3: run entry screen, unified runs not deletable, audited time edits, stock preview, Super Admin mode screen; 4a: authorised corrections API, shared active-record filter); 4b (correction screen), 5 and 6 next. Legacy workflow unchanged except that a linked run's quantities change only through a correction. Approach A and its six conditions were approved by the owner (see D8 in [BUSINESS_RULE_DECISIONS.md](BUSINESS_RULE_DECISIONS.md)); this document turns them into a build plan and lists the decisions still needed (§8). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
+**Status:** approved 2026-11-21 (Q1–Q7, see the register); pilot exit criteria, unified behaviour and the slice 5 choices approved 2026-11-25. **Slices 1–7 built and verified (2026-11-26)**: run linking (1), unified run save and rollout mode (2), run entry screen (3), authorised corrections (4a/4b), production orders (5), final verification and rollout procedure (6), pilot exit checks, sign-off and unified mode (7, §13). Nothing is applied to the dev DB; the rollout is in [D8_ROLLOUT_PROCEDURE.md](D8_ROLLOUT_PROCEDURE.md). Background and options: [D8_UNIFIED_PRODUCTION_PROPOSAL.md](D8_UNIFIED_PRODUCTION_PROPOSAL.md).
 
 ## 1. Existing behaviour (inspected in code, 2026-11-21)
 
@@ -401,3 +401,88 @@ It found **two slice 5 defects**, fixed in a separate commit (`15fef8c`):
 - the demo generator recording Shivneri through unified runs and orders.
 
 The plan marks the exit criteria (10 working days, "no correction backlog") as *proposed*, and moving a company to `unified` changes how its plant records production. `unified` stays refused by the API.
+
+## 13. Slice 7 — pilot exit and unified mode
+
+### 13.1 Scope (written before coding, 2026-11-25)
+
+**Owner decisions, 2026-11-25:**
+- Decision 1, Option A, with extra safeguards;
+- Decision 2, the three slice 5 choices, confirmed and to be enforced in the database where appropriate.
+
+See the register for both.
+
+**Pilot exit checks.** Computed by the server, never typed in:
+
+| # | Check | How it is measured |
+|---|---|---|
+| 0 | at least 10 working days of pilot operation | distinct production days with active unified runs (`run_entry`) dated on or after the day the pilot started |
+| 1 | zero unresolved unlinked production entries | the Run links review, all time: exact matches not yet linked, plus unmatched entries. Product entries without a machine, for products that are not machine-made, are excluded: legitimately machine-less work. |
+| 2 | stock ledger reconciles with inventory balances | `/inventory/reconciliation`: 0 mismatches |
+| 3 | no production-to-stock discrepancies | for every product entry since the pilot started, the net finished-goods movements equal its good units (0 once superseded), and a linked pair's machine and stock records have equal good units |
+| 4 | corrections have complete audit history | every correction, all time: an audit row, both originals superseded by the replacement pair, and stock reversal movements |
+| 5 | quantities, OEE and inventory reports reconcile | since the pilot started: machine-entry good units = stock-record good units = net finished-goods ledger output; every active run's stored OEE equals the shared formula (`validateProduction`) recomputed |
+| 6 | no unresolved critical production workflow defects | 0 high-severity production data-quality findings since the pilot started, and the Production Manager attests it at sign-off |
+| 7 | verification report reviewed and approved | a Production Manager sign-off (`production.verify_pilot`) made after the pilot started, with checks 0–6 passing at that moment; the report is stored with it |
+
+**Mode switch.**
+- The Super Admin moves a company from pilot to unified with a reason.
+- The server re-runs every check in the same transaction as the switch, under an exclusive per-company lock. Every mode-dependent production write takes the same lock in shared mode, so no write slips in between the check and the switch.
+- Any failure refuses the switch (409) and names the failing checks.
+- A database trigger also refuses unified without a sign-off made after the pilot started, and refuses any move other than legacy ⇄ pilot ⇄ unified.
+
+**Unified behaviour** (API, plus the database as the last line of defence):
+- **New machine entries:** the machine daily entry (`POST /production`, `/production/batch`) is refused.
+- **Legacy machine entries:** editing or deleting one (`recorded_via = machine_entry`) is refused.
+- **Machine-made product entries:** creating or deleting one with the product daily entry is refused.
+  - *Machine-made* means the entry names a machine, or the product has a machine routing or has ever been recorded on a machine.
+  - Product entries for other products (manual or assembly work) stay available.
+- **Unaffected:** unified runs, their audited time edits, corrections, orders, history, reports and exports.
+- **Database:** a deferred trigger refuses a new `machine_entry` row unless it is a correction's replacement. Triggers refuse unlinked machine-made product entries, and edits or deletes of legacy rows.
+
+**Decision 2 in the database:**
+- production orders can be created only by pilot or unified companies;
+- a correction's replacement keeps the original's order and, when there is one, its product.
+
+**Not in scope:** Mould Master; the demo generator (still records Shivneri through the legacy entries).
+
+### 13.2 As built (2026-11-26)
+
+**Migration** `20261126100000_d8_unified_mode`, additive:
+- table `production_pilot_signoffs`: forced RLS, insert-only for the app role, a check that the note and attestation are present;
+- functions `company_recording_mode` and `is_machine_made_product`;
+- triggers:
+  - the mode-move guard;
+  - a deferred check that a new `machine_entry` row in a unified company is a correction's replacement;
+  - unified guards on legacy machine-entry updates and deletes, and on product-entry inserts and deletes;
+  - production orders only for pilot or unified companies;
+  - the correction trigger now also checks the order and product.
+
+No company's mode or data changes.
+
+**Backend:**
+- `production/recording-mode.ts`:
+  - the mode under a shared advisory lock, `production-recording-mode:<company>`, taken first in the machine entry create, batch, edit and delete, the product entry save and delete, and the run save;
+  - the machine-made rule;
+  - the `UNIFIED_RECORDING` refusals.
+- `pilot-readiness.rules.ts`: the 8 checks, pure and unit-tested.
+- `pilot-readiness.service.ts` and controller: `GET /production-readiness`, and `POST /production-readiness/signoff` (`production.signoff`).
+- **Platform:** the mode screen shows the verification (results and counts). The move to unified runs the checks as the company, under the exclusive lock, in the switch transaction; the audit row carries the checks and the sign-off.
+- `GET /production/recording-mode` lists the machine-made products in unified mode.
+
+**Frontend:**
+- the *Pilot readiness* page (checks, sign-off, history);
+- the Super Admin panel (verification, *Move to unified*);
+- unified mode:
+  - the machine daily entry shows a closed screen;
+  - the product daily entry lists only products not made on a machine and loses "Copy from machine entry";
+  - Production records shows legacy rows locked and hides the *Machine entry* button.
+
+**Defect found by the browser check, fixed before commit:**
+- the audit log redacts keys matching `pass…`, so each check's `passed` flag was stored as `"[redacted]"` in both audit entries. They are now recorded as `ok`.
+- The e2e assertions now require a real `true`; the old ones accepted the truthy string.
+
+**Interpretations (in the register, to confirm):**
+- working days are production days with unified runs;
+- a product is machine-made when the entry names a machine, or the product has a machine routing or a machine entry;
+- the Company Admin also holds `production.signoff`.

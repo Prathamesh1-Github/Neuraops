@@ -29,6 +29,7 @@ import {
 } from './production.rules';
 import { validateChangeovers, type ChangeoverLineData } from './changeovers';
 import { ACTIVE, activeUnless, INCLUDING_CORRECTED } from './active-records';
+import { legacyMachineEntryReadOnly, lockRecordingMode, machineEntryClosed, readRecordingMode } from './recording-mode';
 
 /**
  * What a unified run's machine entry may change in place (owner decision D8 Q6, approved list for slice 3): operator,
@@ -251,6 +252,8 @@ export class ProductionService {
     const data = validateProduction(draft);
     await this.assertProduct(data.productId);
     const row = await this.prisma.transaction(async (tx) => {
+      // D8 slice 7: closed in unified mode (the mode lock comes first in the transaction).
+      if ((await lockRecordingMode(tx)) === 'unified') throw machineEntryClosed();
       const lines = validateDefects(draft, data, await this.defectTypes([draft], tx));
       const stops = validateDowntimes(draft, data, await this.downtimeReasons([draft], tx));
       const changes = validateChangeovers(draft, data, await this.changeoverProducts([draft], tx));
@@ -327,6 +330,8 @@ export class ProductionService {
     const list = Array.isArray(entries) ? entries : [];
     if (!list.length) throw new BadRequestError('Enter data for at least one machine');
     const saved = await this.prisma.transaction(async (tx) => {
+      // D8 slice 7: closed in unified mode (the mode lock comes first in the transaction).
+      if ((await lockRecordingMode(tx)) === 'unified') throw machineEntryClosed();
       // Validate every line first, so field errors are reported before any overlap check.
       const valid = await this.prepareEntries(tx, list);
       const rows: Production[] = [];
@@ -346,6 +351,9 @@ export class ProductionService {
     });
     if (!existing) throw new NotFoundError('Production entry not found');
     if (existing.supersededAt) throw supersededRecord();
+    // D8 slice 7: in unified mode a legacy machine entry is history (checked again under the lock below).
+    if (existing.recordedVia === 'MACHINE_ENTRY' && (await readRecordingMode(this.prisma)) === 'unified')
+      throw legacyMachineEntryReadOnly();
     // D8: a linked run's quantities and identity are shared with its stock record; only a correction changes them.
     if (existing.productEntry) {
       const changed: string[] = (
@@ -393,7 +401,10 @@ export class ProductionService {
     const data = validateProduction(draft);
     await this.assertProduct(data.productId);
     const row = await this.prisma.transaction(async (tx) => {
-      // Lock order shared with corrections (D8 slice 4): the run's rows first, then the machine-day lock below.
+      // Lock order: the recording mode (D8 slice 7), then, as for corrections (D8 slice 4), the run's rows, then the
+      // machine-day lock below.
+      if ((await lockRecordingMode(tx)) === 'unified' && existing.recordedVia === 'MACHINE_ENTRY')
+        throw legacyMachineEntryReadOnly();
       await lockProductionRun(tx, id);
       const now = await tx.production.findUnique({
         where: { id, ...INCLUDING_CORRECTED },
@@ -457,6 +468,7 @@ export class ProductionService {
 
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
+      const mode = await lockRecordingMode(tx); // D8 slice 7: first in the transaction
       const entry = await tx.production.findUnique({
         where: { id, ...INCLUDING_CORRECTED },
         include: { productEntry: { select: { id: true } } },
@@ -472,6 +484,7 @@ export class ProductionService {
         throw correctedRunNotDeletable();
       // D8: a unified run is never deleted; it is corrected, which keeps the original (Q1).
       if (entry.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
+      if (mode === 'unified') throw legacyMachineEntryReadOnly();
       if (entry.productEntry)
         throw new BadRequestError(
           'This machine entry is linked to the product entry that moved stock for the same run. Delete the product entry first (it reverses the stock), then this entry.',

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Activity, Factory, FilePenLine, History, Layers, Lock } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, BarChart, Bar } from 'recharts';
 import { useFetch } from '@/hooks/useFetch';
+import { useRecordingInfo } from '@/hooks/useRecordingMode';
 import { useAuth } from '@/lib/auth';
 import { date, inr, num, numCompact, pct, shortDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,10 @@ export default function ProductionPage() {
   const machines = useFetch<Machine[]>(canCorrect ? '/machine' : null, (r) => r.machines);
   const products = useFetch<Product[]>(canCorrect ? '/product' : null, (r) => r.products);
   const defectTypes = useFetch<DefectType[]>(canCorrect ? '/defect-types' : null, (r) => r.defectTypes);
+  // D8 slice 7: in unified mode, legacy machine entries and machine-made product entries are history.
+  const recording = useRecordingInfo();
+  const unified = recording?.mode === 'unified';
+  const machineMade = new Set(recording?.machineMadeProductIds ?? []);
   const reloadAll = () => { machineEntries.reload(); productEntries.reload(); summary.reload(); };
   const o = summary.data?.overall;
 
@@ -64,7 +69,7 @@ export default function ProductionPage() {
           {(p.supersededAt || p.correctedFromId) && (
             <Button type="button" variant="ghost" size="sm" className="h-8 px-2" onClick={() => setHistoryOf(p._id)} aria-label={`Correction history of ${p.machineId} run on ${date(p.productionDate)}`} title="Correction history"><History className="h-3.5 w-3.5" /></Button>
           )}
-          {p.recordedVia === 'run_entry' ? <RunLock /> : p.supersededAt || p.correctedFromId ? <CorrectedLock /> : <RowActions name={`${p.machineId} entry on ${date(p.productionDate)}`} deleteUrl={`/production/${p._id}`} onDeleted={reloadAll} />}
+          {p.recordedVia === 'run_entry' ? <RunLock /> : p.supersededAt || p.correctedFromId ? <CorrectedLock /> : unified ? <HistoryLock /> : <RowActions name={`${p.machineId} entry on ${date(p.productionDate)}`} deleteUrl={`/production/${p._id}`} onDeleted={reloadAll} />}
         </div>
       ),
       className: 'w-28',
@@ -85,7 +90,7 @@ export default function ProductionPage() {
     { key: 'cost', header: 'Material cost', align: 'right', value: (p) => p.materialCost, cell: (p) => inr(p.materialCost) },
     {
       key: 'act', header: '',
-      cell: (p) => (p.recordedVia === 'run_entry' ? <RunLock /> : p.supersededAt || p.correctedFromId ? <CorrectedLock /> : <RowActions name={`${p.productId?.productName ?? 'production'} on ${date(p.productionDate)}`} deleteUrl={`/productproduction/${p._id}`} onDeleted={() => productEntries.reload()} />),
+      cell: (p) => (p.recordedVia === 'run_entry' ? <RunLock /> : p.supersededAt || p.correctedFromId ? <CorrectedLock /> : unified && (p.productionId || p.machineId || machineMade.has(p.productId?._id ?? '')) ? <HistoryLock /> : <RowActions name={`${p.productId?.productName ?? 'production'} on ${date(p.productionDate)}`} deleteUrl={`/productproduction/${p._id}`} onDeleted={() => productEntries.reload()} />),
       className: 'w-10',
     },
   ];
@@ -102,7 +107,7 @@ export default function ProductionPage() {
               <button key={r} type="button" onClick={() => setDays(r)} className={cn('rounded px-2.5 py-1 text-sm', days === r ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>{r}d</button>
             ))}
           </div>
-          <Button variant="outline" asChild><Link to="/production-entry"><Factory className="mr-1.5 h-4 w-4" />Machine entry</Link></Button>
+          {!unified && <Button variant="outline" asChild><Link to="/production-entry"><Factory className="mr-1.5 h-4 w-4" />Machine entry</Link></Button>}
           <Button asChild><Link to="/productproduction-entry"><Layers className="mr-1.5 h-4 w-4" />Product entry</Link></Button>
         </>}
       />
@@ -210,6 +215,15 @@ function RunLock() {
   return (
     <span className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground" title="Saved with the production run entry: cannot be deleted. Wrong figures are fixed with an authorised correction, which keeps the original.">
       <Lock className="h-3.5 w-3.5" aria-label="Production run: cannot be deleted" />
+    </span>
+  );
+}
+
+/** D8 slice 7: unified mode — a legacy entry is history; machine-made production is recorded with the run entry. */
+function HistoryLock() {
+  return (
+    <span className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground" data-lock="unified-history" title="Unified production recording: entries saved with the old daily entries are kept as history and cannot be edited or deleted. A linked run is fixed with an authorised correction.">
+      <Lock className="h-3.5 w-3.5" aria-label="Unified: kept as history" />
     </span>
   );
 }

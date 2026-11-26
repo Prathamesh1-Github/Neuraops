@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const EXPECTED_CHECKS = 82;
+const EXPECTED_CHECKS = 95;
 
 /**
  * @param {object} o
@@ -586,6 +586,132 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
       const left = await op.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('neuraops:pending:')));
       check('sign-out cleared only this user’s pending submission', left.length === 1 && left[0] === 'neuraops:pending:someone-else:production-runs', left.join(','));
       await c2.close();
+    }
+
+    // 21. Pilot exit and unified mode (D8 slice 7, owner decision 2026-11-25).
+    {
+      const authP = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+      const api = async (method, p, body, headers = authP) => {
+        const r = await fetch(`${API}${p}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+        return { status: r.status, body: await r.json().catch(() => ({})) };
+      };
+      const { ctx: pc, page: pmPage } = await login(browser, 'sachin@shivneripolypack.example');
+      await pmPage.goto(`${APP}/production-readiness`);
+      await pmPage.waitForSelector('#readiness-checks');
+      const passedOf = async (id) => pmPage.locator(`#readiness-checks [data-check="${id}"]`).getAttribute('data-passed');
+      check(
+        'readiness: 8 checks listed; pilot days not met yet; sign-off disabled',
+        (await pmPage.locator('#readiness-checks [data-check]').count()) === 8 && (await passedOf('pilot_days')) === 'false' && (await pmPage.locator('#signoff-submit').isDisabled()),
+      );
+      await shot(pmPage, '24-readiness-not-ready');
+
+      const { ctx: sc, page: saPage } = await login(browser, 'superadmin@neuraops.example', { portal: 'platform' });
+      const openMode = async () => {
+        await saPage.goto(`${APP}/super-admin/companies/${SHIVNERI}`);
+        await saPage.getByRole('tab', { name: 'Production recording' }).click();
+        await saPage.waitForSelector('#platform-readiness');
+      };
+      await openMode();
+      check('super admin: verification shown (results only); Move to unified disabled', (await saPage.locator('#platform-readiness').getAttribute('data-ready')) === 'false' && (await saPage.locator('#mode-to-unified').isDisabled()));
+
+      // Test set-up on the throwaway database: the pilot started 30 days ago, and the plant ran unified runs on ten
+      // earlier days (Night shift: the demo history records the Day shift).
+      sql(`update companies set production_mode_changed_at = now() - interval '30 days' where id='${SHIVNERI}'`);
+      const saved = [];
+      for (let back = 2; back <= 11; back++) {
+        const d = new Date();
+        d.setDate(d.getDate() - back);
+        const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const r = await api('POST', '/production/runs', {
+          idempotencyKey: `smoke-pilot-day-${back}-${Date.now()}`,
+          entries: [{ machineId: 'IMM-01', productId: immProductId, productionDate: day, shift: 'Night', operatorName: 'Ganesh', availableMachineTime: 720, plannedProductionTime: 300, totalDowntime: 0, changeoverTime: 0, idealCycleTime: 0.275, totalUnitsProduced: 500, scrapUnits: 0, reworkUnits: 0 }],
+        });
+        saved.push(r.status);
+      }
+      // The pilot's open items: entries the earlier steps saved with the old daily entries and never linked (the
+      // product entry posted to block a run in step 9). The Production Manager resolves them, as on Run links.
+      const review = (await api('GET', '/production/history-links')).body;
+      const fixed = [];
+      for (const u of review.items ?? []) {
+        if (u.reason === 'product-entry-without-machine') continue;
+        const r = await api('DELETE', u.side === 'product' ? `/productproduction/${u.id}` : `/production/${u.id}`);
+        fixed.push(`${u.side}:${r.status}`);
+      }
+      await pmPage.reload();
+      await pmPage.waitForSelector('#readiness-checks');
+      const failingNow = await pmPage.locator('#readiness-checks [data-passed="false"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-check')));
+      check(
+        'readiness: after 10 production days and the open entries resolved, every check passes but the sign-off',
+        saved.every((x) => x === 201) && failingNow.join() === 'signoff',
+        `${saved.join(',')} fixed ${fixed.join(',')} failing ${failingNow.join(',')}`,
+      );
+      await pmPage.fill('#signoff-note', 'Reviewed the pilot report with the shift leads; Run links clear');
+      await pmPage.check('#signoff-defects');
+      await pmPage.click('#signoff-submit');
+      await pmPage.waitForSelector('#readiness-checks[data-ready="true"]');
+      const signRow = sql(`select signed_by_email || '|' || no_critical_defects || '|' || jsonb_array_length(report) from production_pilot_signoffs where company_id='${SHIVNERI}'`);
+      const signAudit = sql(`select count(*) from audit_logs where action='production.pilot_signed_off' and company_id='${SHIVNERI}' and actor_email='sachin@shivneripolypack.example'`);
+      check('sign-off: recorded by the Production Manager with the report, audited; the report is ready', signRow === 'sachin@shivneripolypack.example|true|7' && signAudit === '1' && (await pmPage.locator('#signoff-history tbody tr').count()) === 1, `${signRow} / ${signAudit}`);
+      await shot(pmPage, '25-readiness-signed-off');
+
+      await openMode();
+      const readyNow = await saPage.locator('#platform-readiness').getAttribute('data-ready');
+      await saPage.click('#mode-to-unified');
+      await saPage.fill('#mode-reason', 'Pilot verified and signed off by the Production Manager');
+      await saPage.click('#mode-confirm');
+      await saPage.waitForSelector('#mode-to-pilot');
+      const modeRow = sql(`select production_recording_mode || '|' || production_mode_changed_by from companies where id='${SHIVNERI}'`);
+      const modeAudit = sql(`select metadata->>'from' || '>' || (metadata->>'to') || '|' || jsonb_array_length(metadata->'checks') || '|' || (select count(*) from jsonb_array_elements(metadata->'checks') c where c->>'ok' = 'true') from audit_logs where action='company.production_recording_mode_changed' and company_id='${SHIVNERI}' order by created_at desc limit 1`);
+      check('super admin: ready; moved to unified with a reason; audited with the 8 passing checks', readyNow === 'true' && modeRow === 'unified|superadmin@neuraops.example' && modeAudit === 'pilot>unified|8|8', `${readyNow} ${modeRow} ${modeAudit}`);
+      await shot(saPage, '26-superadmin-unified');
+      await sc.close();
+
+      // Unified: the run entry is the only entry for machine-made production.
+      activePage = pmPage;
+      await pmPage.goto(`${APP}/production-entry`);
+      await pmPage.waitForSelector('#unified-closed');
+      check('unified: the machine daily entry is closed, pointing to the run entry', await pmPage.locator('#unified-closed a[href="/production-runs"]').isVisible());
+      await shot(pmPage, '27-unified-machine-entry-closed');
+      await pmPage.goto(`${APP}/productproduction-entry`);
+      await pmPage.waitForSelector('#unified-product-notice');
+      const productForm = await pmPage.locator('main').innerText();
+      const immName = sql(`select product_name from products where id='${immProductId}'`);
+      check('unified: the product daily entry lists only products not made on a machine', !productForm.includes(immName) && !(await pmPage.getByRole('button', { name: /Copy from machine entry/ }).count()), immName);
+      await shot(pmPage, '28-unified-product-entry');
+      const legacyMachine = sql(`select id from productions where company_id='${SHIVNERI}' and recorded_via='machine_entry' and superseded_at is null order by production_date limit 1`);
+      const refusals = [
+        await api('POST', '/production', { machineId: 'IMM-01', productId: immProductId, productionDate: DAY, shift: 'Night', availableMachineTime: 720, plannedProductionTime: 60, totalDowntime: 0, changeoverTime: 0, idealCycleTime: 0.275, totalUnitsProduced: 10, scrapUnits: 0 }),
+        await api('POST', '/productproduction', { productId: immProductId, productionDate: DAY, shift: 'Night', totalUnitsProduced: 10, scrapUnits: 0 }),
+        await api('DELETE', `/production/${legacyMachine}`),
+      ];
+      check('unified: the API refuses the machine entry, machine-made product entries and deleting history (409)', refusals.every((r) => r.status === 409 && r.body.code === 'UNIFIED_RECORDING'), refusals.map((r) => r.status).join(','));
+      await pmPage.goto(`${APP}/production`);
+      await pmPage.waitForSelector('[data-lock="unified-history"]');
+      check('unified: production records keep the history, locked', (await pmPage.locator('[data-lock="unified-history"]').count()) > 0 && (await pmPage.getByRole('link', { name: 'Machine entry' }).count()) === 0);
+      await shot(pmPage, '29-unified-production-records');
+      await pmPage.goto(`${APP}/production-runs`);
+      await pmPage.waitForSelector('#saved-runs');
+      // A free machine-shift: 12 days back, Night (today's Night shift on IMM-01 was recorded in step 18).
+      const back12 = new Date();
+      back12.setDate(back12.getDate() - 12);
+      const day12 = `${back12.getFullYear()}-${String(back12.getMonth() + 1).padStart(2, '0')}-${String(back12.getDate()).padStart(2, '0')}`;
+      const runNow = await api('POST', '/production/runs', {
+        idempotencyKey: `smoke-unified-${Date.now()}`,
+        entries: [{ machineId: 'IMM-01', productId: immProductId, productionDate: day12, shift: 'Night', operatorName: 'Ganesh', availableMachineTime: 720, plannedProductionTime: 120, totalDowntime: 0, changeoverTime: 0, idealCycleTime: 0.275, totalUnitsProduced: 200, scrapUnits: 0, reworkUnits: 0 }],
+      });
+      check('unified: the production run entry is open and saves runs', runNow.status === 201 && !(await pmPage.locator('text=Not enabled for this company').count()), `${runNow.status} ${runNow.body.message ?? ''}`);
+      const reports = [await api('GET', '/intelligence/reports/production-achievement'), await api('GET', '/dashboard/summary'), await api('GET', '/inventory/reconciliation')];
+      check('unified: reports, dashboard and stock reconciliation stay available (0 mismatches)', reports.every((r) => r.status === 200) && reports[2].body.mismatches?.length === 0, reports.map((r) => r.status).join(','));
+      await pmPage.goto(`${APP}/production-readiness`);
+      await pmPage.waitForSelector('#readiness-unified');
+      check('unified: the readiness page shows the completed pilot and keeps the sign-off', (await pmPage.locator('#signoff-history tbody tr').count()) === 1);
+      await pc.close();
+
+      const { ctx: rc, page: raj } = await login(browser, 'hitesh@rajhansclosures.example');
+      await raj.goto(`${APP}/production-entry`);
+      await raj.waitForSelector('text=Machine daily entry');
+      check('legacy company unaffected: its machine daily entry is open', (await raj.locator('#unified-closed').count()) === 0 && (await raj.getByRole('button', { name: 'Save shift' }).count()) === 1);
+      await rc.close();
     }
 
     check('db: Rajhans still legacy with no run entries', sql(`select production_recording_mode || '|' || (select count(*) from productions where company_id='${RAJHANS}' and recorded_via='run_entry') from companies where id='${RAJHANS}'`) === 'legacy|0');

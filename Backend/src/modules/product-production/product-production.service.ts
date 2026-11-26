@@ -1,3 +1,9 @@
+import {
+  lockRecordingMode,
+  machineMadeProductEntryClosed,
+  machineMadeProductEntryReadOnly,
+  machineMadeProducts,
+} from '../production/recording-mode';
 import { Injectable, Optional } from '@nestjs/common';
 import { currentCompanyId } from '../../common/context/request-context';
 import { Shifts, Uoms } from '../../common/enums';
@@ -53,6 +59,15 @@ export class ProductProductionService {
     opts: { productionId?: string; productionOrderId?: string | null } = {},
   ): Promise<ProductProductionRow> {
     const productId = assertObjectId(input.productId ?? '', '_id');
+    // D8 slice 7: in unified mode the product daily entry is open only for products not made on a machine. The mode
+    // lock comes first in the transaction (a run's own stock record, `opts.productionId`, is checked by the run save).
+    if (!opts.productionId && (await lockRecordingMode(tx)) === 'unified') {
+      const machine = input.machineId ? String(input.machineId).toUpperCase() : null;
+      if (machine || (await machineMadeProducts(tx, [productId])).has(productId)) {
+        const p = await tx.product.findUnique({ where: { id: productId }, select: { productName: true } });
+        throw machineMadeProductEntryClosed([p?.productName ?? productId]);
+      }
+    }
     const bom = await tx.product.findUnique({
       where: { id: productId },
       include: { rawMaterials: { orderBy: { position: 'asc' } }, components: { orderBy: { position: 'asc' } } },
@@ -409,7 +424,9 @@ export class ProductProductionService {
   /** DELETE /productproduction/:id — reverses the stock movements of that entry. */
   async remove(id: string): Promise<JsonObject> {
     await this.prisma.transaction(async (tx) => {
-      // Lock order shared with corrections (D8 slice 4): the record's row first, then the stock rows.
+      // Lock order: the recording mode (D8 slice 7), then, as for corrections (D8 slice 4), the record's row, then the
+      // stock rows.
+      const mode = await lockRecordingMode(tx);
       await lockProductEntry(tx, id);
       const entry = await tx.productProduction.findUnique({
         where: { id, ...INCLUDING_CORRECTED },
@@ -426,6 +443,14 @@ export class ProductProductionService {
         throw correctedRunNotDeletable();
       // D8: the stock record of a unified run is never deleted; the run is corrected instead (Q1).
       if (entry.production?.recordedVia === 'RUN_ENTRY') throw unifiedRunNotDeletable();
+      // D8 slice 7: in unified mode a machine-made product's entry is history.
+      if (
+        mode === 'unified' &&
+        (entry.productionId ||
+          entry.machineId ||
+          (await machineMadeProducts(tx, [entry.productId])).has(entry.productId))
+      )
+        throw machineMadeProductEntryReadOnly();
       await lockProducts(tx, [entry.productId, ...entry.components.map((c) => c.componentProductId)].sort());
       const codes = entry.materials.filter((m) => m.actualQuantity !== null).map((m) => m.materialCode);
       await lockRawMaterialsByCode(tx, [...codes].sort());

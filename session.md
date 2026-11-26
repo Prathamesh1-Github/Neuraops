@@ -1,4 +1,4 @@
-# NeuraOps — session state (2026-11-25, end of day)
+# NeuraOps — session state (2026-11-26)
 
 Read this first on any machine. Then read `CLAUDE.md` (hard rules), `SESSION_HANDOFF.md`, `Memory.md` (living project state) and `docs/D8_IMPLEMENTATION_PLAN.md` (§10 = slice 4).
 
@@ -31,7 +31,8 @@ The two can disagree, and nothing links them.
 | 4b | Correction screens + Playwright checks | ✅ 2026-11-25, finished on top of the WIP `f771b80` (see §5) |
 | 4 review | Verification of every slice 4 requirement | ✅ `a693465` (tests only; no defect) |
 | 5 | Production orders (`production.plan`, `production.override`) | ✅ `faa1234`, fix `15fef8c` |
-| 6 | Final verification + rollout procedure | ✅ pilot stage (slice 6 commit); `unified` mode needs the owner's decision |
+| 6 | Final verification + rollout procedure | ✅ `37c8e6b` |
+| 7 | Pilot exit checks, Production Manager sign-off, Super Admin move to unified, unified mode (owner decisions 2026-11-25) | ✅ slice 7 commit; browser 95 checks |
 | after D8 | Mould Master, then GST invoice correctness | waiting for the owner's acceptance of D8 |
 
 ## 3. Slice 4: owner decisions (approved 2026-11-22)

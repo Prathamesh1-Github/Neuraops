@@ -46,7 +46,10 @@ export class ProductionController {
   }
 
   @Get('recording-mode')
-  @ApiOp('Production recording mode (D8)', 'legacy | pilot | unified. Changed only by a Super Admin.')
+  @ApiOp(
+    'Production recording mode (D8)',
+    'legacy | pilot | unified. Changed only by a Super Admin. In unified mode also lists the machine-made products (machineMadeProductIds), whose production is recorded with the run entry only.',
+  )
   recordingMode() {
     return this.runs.mode();
   }

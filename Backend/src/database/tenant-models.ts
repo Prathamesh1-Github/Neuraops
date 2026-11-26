@@ -31,6 +31,7 @@ export const TENANT_MODELS = [
   'ProductionOrder',
   'ProductionOrderEvent',
   'ProductionOrderOverrun',
+  'ProductionPilotSignoff',
   'MaintenanceJob',
   'ProductProduction',
   'ProductProductionMaterial',

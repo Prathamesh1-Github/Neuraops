@@ -1,3 +1,5 @@
+import { useRecordingInfo } from '@/hooks/useRecordingMode';
+import { UnifiedProductNotice } from '@/components/production/UnifiedNotice';
 import { useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layers, CalendarDays, Copy, FlaskConical, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -63,7 +65,15 @@ export function ProductProductionInputForm() {
   const rawByCode = useMemo(() => Object.fromEntries((raws.data ?? []).map((r) => [r.rawMaterialCode, r])), [raws.data]);
   const prodById = useMemo(() => Object.fromEntries((products.data ?? []).map((p) => [p._id, p])), [products.data]);
   // Intermediates first (preforms, caps), then products that consume them (bottles).
-  const ordered = useMemo(() => (products.data ?? []).slice().sort((a, b) => (a.components?.length ?? 0) - (b.components?.length ?? 0)), [products.data]);
+  // D8 slice 7: in unified mode, machine-made products are recorded with the production run entry only.
+  const recording = useRecordingInfo();
+  const unified = recording?.mode === 'unified';
+  const ordered = useMemo(() => {
+    const machineMade = new Set(unified ? recording?.machineMadeProductIds : []);
+    return (products.data ?? []).filter((p) => !machineMade.has(p._id)).sort((a, b) => (a.components?.length ?? 0) - (b.components?.length ?? 0));
+  }, [products.data, unified, recording]);
+  const listed = useMemo(() => new Set(ordered.map((p) => p._id)), [ordered]);
+  const hiddenCount = (products.data?.length ?? 0) - ordered.length;
 
   // ---- Material and component requirements from the BOM ----
   const { estimate, perProduct, components } = useMemo(() => {
@@ -71,6 +81,7 @@ export function ProductProductionInputForm() {
     const per: Record<string, Record<string, number>> = {};
     const comp: Record<string, number> = {};
     for (const [pid, r] of Object.entries(v.rows)) {
+      if (!listed.has(pid)) continue;
       const p = prodById[pid];
       const units = r.totalUnitsProduced ?? 0;
       if (!p || units <= 0) continue;
@@ -86,7 +97,7 @@ export function ProductProductionInputForm() {
       }
     }
     return { estimate: est, perProduct: per, components: comp };
-  }, [v.rows, prodById]);
+  }, [v.rows, prodById, listed]);
 
   const actualTotal = (code: string) => v.actual[code] ?? estimate[code] ?? 0;
   const materialRows = Object.keys(estimate).map((code) => {
@@ -103,7 +114,7 @@ export function ProductProductionInputForm() {
   });
   const shortages = [...materialRows.filter((r) => r.after < -1e-6).map((r) => r.m?.rawMaterialName ?? r.code), ...componentRows.filter((r) => r.after < 0).map((r) => r.p?.productName ?? 'Component')];
   const materialValue = materialRows.reduce((s, r) => s + r.act * (r.m?.pricePerUnit ?? 0), 0);
-  const filled = Object.entries(v.rows).filter(([, r]) => (r.totalUnitsProduced ?? 0) > 0);
+  const filled = Object.entries(v.rows).filter(([pid, r]) => listed.has(pid) && (r.totalUnitsProduced ?? 0) > 0);
   const totalGood = filled.reduce((s, [, r]) => s + Math.max((r.totalUnitsProduced ?? 0) - (r.scrapUnits ?? 0), 0), 0);
 
   const setRow = (id: string, patch: Partial<Row>) => {
@@ -162,15 +173,17 @@ export function ProductProductionInputForm() {
       title="Product daily entry"
       description="Units made per product. Saving adds good units to stock and consumes raw materials and components — all products together, or nothing if stock is short."
       icon={Layers}
-      loading={products.loading || raws.loading}
+      loading={products.loading || raws.loading || !recording}
       draft={form}
       onSubmit={submit}
       submitLabel="Save production"
       cancelTo="/production"
       headerActions={
-        <Button type="button" variant="outline" onClick={copyFromMachines} disabled={machineEntries.loading}>
-          <Copy className="mr-2 h-4 w-4" /> Copy from machine entry{machineCount ? ` (${machineCount})` : ''}
-        </Button>
+        unified ? undefined : (
+          <Button type="button" variant="outline" onClick={copyFromMachines} disabled={machineEntries.loading}>
+            <Copy className="mr-2 h-4 w-4" /> Copy from machine entry{machineCount ? ` (${machineCount})` : ''}
+          </Button>
+        )
       }
       sections={[
         { id: 'shift', title: 'Date & shift', complete: !!v.productionDate, hasError: !!form.errors.productionDate },
@@ -190,6 +203,7 @@ export function ProductProductionInputForm() {
         </div>
       }
     >
+      {unified && <UnifiedProductNotice hidden={hiddenCount} />}
       <FormSection id="shift" title="Date & shift" icon={CalendarDays}>
         <FieldGrid>
           <DateField form={form} name="productionDate" label="Production date" required max={today()} />

@@ -1,6 +1,6 @@
 # Session handoff: NeuraOps — D8 unified production recording
 
-Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend) and 2026-11-25 after **D8 slices 4b, 5 and 6** (correction screens, production orders, final verification). **D8 is built and verified to the pilot stage.** The next step is the **owner's review**; see *NEXT STEP*. `session.md` at the repo root has the short version.
+Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**; updated 2026-11-22 after **D8 slice 4a** (corrections backend) 2026-11-25 after **D8 slices 4b, 5 and 6** (correction screens, production orders, final verification), and 2026-11-26 after **D8 slice 7** (pilot exit checks, sign-off and unified mode, on the owner's decisions of 2026-11-25). **D8 is built and verified, including unified mode; nothing is applied to the dev DB.** The next step is the **owner's review**; see *NEXT STEP*. `session.md` at the repo root has the short version.
 
 ## Start here
 
@@ -22,16 +22,17 @@ Hand this file to a new session first. Rewritten 2026-11-21 after **D8 slice 2**
    - `a693465` slice 4 verification tests;
    - `faa1234` slice 5 production orders;
    - `15fef8c` fix: orders list and breadcrumb;
-   - the slice 6 commit (walkthrough 82 checks, rollout procedure, docs).
+   - `37c8e6b` slice 6 (walkthrough 82 checks, rollout procedure, docs);
+   - the slice 7 commit (pilot exit, sign-off, unified mode; walkthrough 95 checks).
 
    **Do not push or merge** without the owner's approval.
 3. Check the baseline from `Backend/` before changing anything:
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # expect 247 unit tests (33 suites)
-   npm run test:e2e    # expect 305 e2e tests (24 suites) on neuraops_test — never the dev DB
+   npm test            # expect 256 unit tests (34 suites)
+   npm run test:e2e    # expect 319 e2e tests (25 suites) on neuraops_test — never the dev DB
    cd ../Frontend && npx tsc -b && npx eslint .   # 0 errors, 23 warnings (baseline)
-   # browser smoke test, before 20:15 local time; needs psql and pg_dump on PATH: expect 82/82
+   # browser smoke test, before 20:15 local time; needs psql and pg_dump on PATH: expect 95/95
    cd .. && Frontend/scripts/production-run-smoke/run.sh
    ```
 4. **CI is disabled on GitHub**, at the owner's request (`gh workflow disable CI`). Leave it disabled until the owner asks; `gh workflow enable CI` turns it back on. Verification is local only.
@@ -162,16 +163,19 @@ Mandatory requirements:
 
 ## NEXT STEP — owner review of D8
 
-Report to the owner: tests, risks, commit hashes. Then wait for these approvals:
-1. **The slice 5 implementation choices 1–3** (register, D8):
-   - the limit counts good units against the ordered quantity;
-   - orders exist for pilot and unified companies only;
-   - a correction cannot move a run to another order.
-2. **The pilot exit criteria and the `unified` behaviour** (plan §6, §3.5). `unified` stays refused until decided.
-3. **The dev-DB rollout**, following `docs/D8_ROLLOUT_PROCEDURE.md`.
-4. **Pushing the branch.**
+The owner approved on 2026-11-25:
+- decision 1, Option A with safeguards: the pilot exit criteria and unified behaviour;
+- decision 2: slice 5 choices 1–3.
 
-Do not start the Mould Master before D8 is accepted. Shivneri stays demo-only until the rollout is approved.
+Slice 7 builds them (plan §13, register D8). Waiting for:
+1. **Confirmation of three slice 7 interpretations** (register):
+   - "working days" = distinct production days with unified runs since the pilot started;
+   - "machine-made" = the entry names a machine, or the product has a machine routing or a machine entry;
+   - the Company Admin also holds `production.signoff`, like every permission.
+2. **Stage A of the dev-DB rollout** (`docs/D8_ROLLOUT_PROCEDURE.md` steps 1–10: backup, 6 migrations, link Shivneri, pilot). **Stage B** (sign-off, unified) after at least 10 production days, separately approved.
+3. **Pushing the branch** (`git push origin feature/operations-intelligence`); no merge.
+
+Do not apply migrations, run the linker or change a company's mode on `neuraops` without explicit approval. Do not start the Mould Master before D8 is accepted.
 
 ## Local databases (not in git)
 

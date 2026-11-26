@@ -6,7 +6,7 @@
 //    the demo environment with random passwords.
 // 3. Builds and starts its own backend and frontend on that database, and proves the backend is on it (the
 //    random password only exists there).
-// 4. Runs the 82-check browser walkthrough (walkthrough.cjs).
+// 4. Runs the 95-check browser walkthrough (walkthrough.cjs).
 // 5. Stops the servers it started and drops the database it created (only if it carries this run's marker).
 //    Screenshots, logs and results stay in the artifacts folder in every case.
 'use strict';

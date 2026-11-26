@@ -13,7 +13,7 @@ Rules that change accounting, stock or production history are not chosen silentl
 | D5 | Money stored as `double precision` | 🟥 approval | Column-type migration |
 | D6 | Stock movement ledger | 🟩 decided: implement | — (in progress, see REMEDIATION_LOG) |
 | D7 | Legacy parity at invoice cancel | 🟩 decided: new rule is correct | — |
-| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); slices 1–5 built and verified end to end (2026-11-25; browser 82/82); rollout procedure rehearsed on a copy; `unified` mode and pilot exit criteria await the owner; none applied to the dev DB | — |
+| D8 | Machine entry vs product entry as the source of output | 🟩 decided; approach A + Q1–Q7 approved 2026-11-21 ([plan](D8_IMPLEMENTATION_PLAN.md)); pilot exit criteria, `unified` behaviour and the slice 5 choices approved 2026-11-25; slices 1–7 built and verified (browser 95/95 pending the final run); rollout procedure rehearsed on a copy; none applied to the dev DB | — |
 | D9 | Downtime reasons | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D10 | Maintenance jobs and machine maintenance dates | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
 | D11 | Changeover detail (SMED) | 🟩 decided 2026-11-21 · ✅ implemented and verified | — |
@@ -138,18 +138,53 @@ Existing stock-movement and reporting behaviour is preserved; OEE and stock must
 - the 82-check browser walkthrough covers the whole lifecycle;
 - the rollout procedure (`docs/D8_ROLLOUT_PROCEDURE.md`) was rehearsed on a copy of the dev DB: checksums identical, rollback tested.
 
-**Open owner decision (blocks `unified` mode only):** the criteria for leaving the pilot. Plan §6 proposes:
-- 0 unlinked or disagreeing runs since the pilot started;
-- the stock ledger reconciles;
-- 10 working days;
-- "no correction backlog".
+**Owner decisions, 2026-11-25:**
 
-Also open: what the legacy screens do in `unified` mode (plan §3.5 proposes read-only for machine-made products). Until decided, the API refuses `unified`.
+**Decision 1, pilot exit:** Option A with extra safeguards. A company can move from pilot to unified after at least 10 working days of successful pilot operation, provided all of these pass:
+1. zero unresolved unlinked production entries;
+2. the stock ledger reconciles completely with inventory balances;
+3. no unresolved production-to-stock discrepancies;
+4. every production correction has a complete audit history;
+5. production quantities, OEE and inventory reports reconcile;
+6. no unresolved critical production workflow defects;
+7. the verification report is reviewed and approved.
 
-**Implementation choices made within the approved decisions — owner to confirm:**
-1. **The limit counts good units against the ordered quantity.** Good units are what goes to stock: total − scrap, rework counted as good, as everywhere else. Planned quantity is the planner's total including expected scrap; it is shown but not enforced.
-2. **Orders exist only for pilot and unified companies**, like the run entry. Legacy companies see no change.
-3. **A correction cannot move a run to another order, or change the product of a run saved against an order.** The order link is not among the correctable fields of slice 4 decision 3; allowing it would need an owner decision.
+A Production Manager confirms operational readiness; the Super Admin keeps final authority over the mode. Unified mode is refused if any mandatory check fails.
+
+**What unified mode means:**
+- the run entry is the only production entry for machine-made products;
+- the legacy machine and product entry screens become read-only for machine-made products, and the legacy APIs refuse new writes for them;
+- no alternate path bypasses the unified workflow;
+- history stays accessible, and corrections go through the authorised workflow;
+- audit history and tenant isolation are preserved, and historical reporting is never disabled.
+
+**Decision 2:** the three slice 5 choices are confirmed:
+1. overproduction counts good units against the ordered quantity;
+2. production orders are available only to pilot and unified companies;
+3. a correction cannot move an order-linked run to another order or change its product.
+
+They are enforced in the backend and, where appropriate, in the database.
+
+**Slice 7 (2026-11-25), built on these decisions** (plan §13):
+- **The checks** are computed by the server:
+  - check 0 counts *working days* as distinct production days with active unified runs since the pilot started;
+  - check 1 is all time; the excluded entries are product entries without a machine for products never made on a machine;
+  - checks 3, 5 and 6 cover the pilot period;
+  - check 6 combines high-severity production data-quality findings with the Production Manager's attestation.
+- **The sign-off:** `production.signoff` (Company Admin and Production Manager; never operators). It is append-only, stores the report as signed, is audited, and is refused unless every other check passes.
+- **The switch:** the Super Admin's move re-runs every check under an exclusive per-company lock that every mode-dependent production write takes in shared mode. The database also refuses unified without a sign-off from the current pilot, and refuses any move other than legacy ⇄ pilot ⇄ unified.
+- **Unified mode, API and database:**
+  - the machine daily entry is closed;
+  - legacy machine entries cannot be edited or deleted;
+  - machine-made product entries cannot be added or deleted outside a run;
+  - product entries of products never made on a machine stay open.
+
+  A product is *machine-made* when the entry names a machine, or the product has a machine routing or has ever been recorded on a machine.
+- **Decision 2 in the database:** no production order for a legacy company; a correction keeps the run's order and, for an order-linked run, its product.
+- **Interpretations to confirm:**
+  - "working days" as production days with unified runs;
+  - "machine-made" as defined above;
+  - the Company Admin also holds `production.signoff`, as with every permission.
 
 ---
 

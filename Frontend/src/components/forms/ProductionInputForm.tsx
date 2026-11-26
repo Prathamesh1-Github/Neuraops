@@ -1,3 +1,5 @@
+import { useRecordingMode } from '@/hooks/useRecordingMode';
+import { ModeLoading, UnifiedClosedScreen } from '@/components/production/UnifiedNotice';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Factory, CalendarDays, ChevronDown, AlertTriangle, Plus, X } from 'lucide-react';
@@ -158,7 +160,15 @@ export const validate = (v: Values): Errors => {
   return e;
 };
 
+/** D8 slice 7: closed in unified mode (the run entry records machine production). */
 export function ProductionInputForm() {
+  const mode = useRecordingMode();
+  if (mode === null) return <ModeLoading />;
+  if (mode === 'unified') return <UnifiedClosedScreen title="Machine daily entry" icon={Factory} what="The machine daily entry is closed." />;
+  return <MachineDailyEntry />;
+}
+
+function MachineDailyEntry() {
   const navigate = useNavigate();
   const machines = useFetch<Machine[]>('/machine', (r) => r.machines);
   const products = useFetch<Product[]>('/product', (r) => r.products);

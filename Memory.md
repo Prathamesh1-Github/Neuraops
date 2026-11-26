@@ -2,7 +2,7 @@
 
 > **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
 > Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
-> **Last updated:** 2026-11-25 · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
+> **Last updated:** 2026-11-26 · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
 
 **Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
 
@@ -63,7 +63,7 @@ Totals (2026-11-18 audit): **✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10**
 | 12 | Material inspection | ⬜ | |
 | 13 | Production planning | ⬜ | blocked by D8 |
 | 14 | Production scheduling | ⬜ | |
-| 15 | Production execution | 🟧 | double entry (D8); unified run entry built for pilot companies (D8 slices 2–3, [TEST-PG], not on dev DB); authorised corrections API (slice 4a, [TEST-PG]) and correction screens (slice 4b: list fields [TEST-PG], screens proven by the browser smoke test 60/60); production orders with over-order override (slice 5, [TEST-PG]); none of it on the dev DB |
+| 15 | Production execution | 🟧 | double entry (D8); unified run entry built for pilot companies (D8 slices 2–3, [TEST-PG], not on dev DB); authorised corrections API (slice 4a, [TEST-PG]) and correction screens (slice 4b: list fields [TEST-PG], screens proven by the browser smoke test 60/60); production orders with over-order override (slice 5, [TEST-PG]); pilot exit checks, sign-off and unified mode (slice 7, [TEST-PG] + browser 95/95); none of it on the dev DB |
 | 16 | Shift mgmt | 🟧 | enum only |
 | 17 | Machine parameter monitoring | ⬜ | |
 | 18 | IM process mgmt | ⬜ | |
@@ -119,7 +119,7 @@ Moulds · purchase orders/requisitions · GRN reversal and purchase returns · m
 | D5 | Money precision | 🟥 awaiting owner | `double precision` everywhere | `numeric(14,2)` / qty `numeric(14,4)` after dry run + backup | Phase 11 |
 | D6 | Stock movement ledger | 🟩 approved | **implemented, tested**; not applied to dev DB | — | Phases 2, 6, 7 |
 | D7 | Invoice cancellation | 🟩 approved | Cancelled/Draft refused; credit note required; tested | — | — |
-| D8 | Machine vs product entry | 🟩 decided 2026-11-21 (unified run record + production orders); approach A + Q1–Q7 approved; slices 1–5 built (not on dev DB); slice 5 implementation choices 1–3 to confirm (register); slice 4 decisions 1–7 approved 2026-11-22 | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
+| D8 | Machine vs product entry | 🟩 decided 2026-11-21 (unified run record + production orders); approach A + Q1–Q7 approved; slice 4 decisions 1–7 approved 2026-11-22; pilot exit criteria, unified behaviour and slice 5 choices 1–3 approved 2026-11-25; slices 1–7 built (not on dev DB); three slice 7 interpretations to confirm (register) | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
 
 **Open questions raised 2026-11-18 (not yet in the register):** (Q1) GST: how to treat already-issued intra-state invoices when adding IGST; is HSN mandatory? (Q2) Accounting scope: full GL/GST returns or Tally export? (Q3) Multi-line sales orders and how to map history.
 
@@ -167,13 +167,12 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Known bugs/defects:** A1 GST type and HSN missing on invoices; A8 master `PUT` accepts a stock change with a generic reason.
 - **Blockers:** owner decisions D1–D5, D8. (The dev-DB blocker is resolved, see below.)
 - **Dev DB (rebuilt 2026-11-20 at the owner's request):** the old `neuraops` DB (1 company, 2 users, orphan `process_intelligence` migration, no `stock_movements`) was backed up to `Backend/backups/neuraops-before-demo-environment-20261120-122424.dump` and replaced by a fresh DB built with `prisma migrate deploy` (3 migrations: init, multi_tenancy, stock_movements; **no orphan objects**) and loaded with `npm run demo:environment`. The empty local folder `prisma/migrations/20261115120000_process_intelligence/` (untracked; it made `migrate deploy` fail with P3015) was removed. The DB's timezone is set to UTC (see A10). Contents: Super Admin `superadmin@neuraops.example`; **Shivneri Polypack Pvt Ltd** (Pune, PET preforms/caps/bottles, all modules, 8 users, 1 pending invitation) and **Rajhans Closures & Containers LLP** (Vapi, paint containers and closures, custom role "Quality Inspector", 1 deactivated employee, finance module rejected then re-requested → PENDING for the Super Admin); 2026-08-20 → 2026-11-20 of activity: 94 orders, 233 dispatches/invoices, 125 GRNs, 559 shift entries, 2,320 stock movements, monthly finance Aug–Oct (Shivneri). Passwords were given to the owner in chat, not stored here.
-- **Next immediate task (2026-11-25):** owner review of D8 (slices 4–6 local, after `cbfb19f`). Then four approvals:
-  - the slice 5 implementation choices 1–3;
-  - the pilot exit criteria and `unified` behaviour (plan §6, §3.5; `unified` stays refused);
-  - the dev-DB rollout (`docs/D8_ROLLOUT_PROCEDURE.md`, rehearsed on a copy);
+- **Next immediate task (2026-11-26):** owner review of D8 slices 4b–7. Everything after `f771b80` is local only; `origin` is at `f771b80`. Then three approvals:
+  - the slice 7 interpretations: working days, machine-made, and the Company Admin also holding `production.signoff` (register);
+  - stage A of the dev-DB rollout (6 migrations, link Shivneri, pilot) per `docs/D8_ROLLOUT_PROCEDURE.md`, and later stage B (sign-off, unified);
   - pushing the branch.
 
-  Mould Master only after that. Slice 4b (correction screens) was finished and verified 2026-11-25. Slices 1–4a and the 4b work in progress (`f771b80`) were pushed to `origin/feature/operations-intelligence` on 2026-11-22 (not merged); the finished 4b commit is local only. Do not start slice 5 until the owner says so. Shivneri stays demo-only until the owner accepts slice 4. The controlled dev-DB rollout of slices 1–4 (4 pending migrations) needs separate approval; then slices 5–6 (`docs/D8_IMPLEMENTATION_PLAN.md`); mould master after D8 and production orders. CI trigger fixed 2026-11-21 (`pull_request.branches: [main, development]`). ERP roadmap next: **GST invoice correctness**.
+  Mould Master only after that. Do not apply migrations, run the linker or change any company's mode on `neuraops` without the owner's explicit approval. ERP roadmap next: **GST invoice correctness**.
 
 ## 12. Technical risks and known issues
 
@@ -192,6 +191,22 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **A11 — data-quality check `stock-unreconciled` ignores counted adjustments [verified 2026-11-20]:** `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
 
 ## 13. Testing status (re-run 2026-11-21; demo environment 2026-11-21)
+
+- **2026-11-26, D8 slice 7 (pilot exit and unified mode):**
+  - backend: unit **256/256** (+9 `pilot-readiness.rules.spec.ts`); e2e: see the commit's results line (`production-unified-mode.e2e-spec.ts` 14 tests);
+  - migration `20261126100000_d8_unified_mode`: fresh scratch DB, every migration, no drift;
+  - frontend: `tsc -b` clean, eslint 0 errors / 23 warnings, build OK; smoke safety self-test 8/8;
+  - browser walkthrough 82 → **95 checks**;
+  - rollout rehearsed again on a read-only copy of `neuraops`:
+    - 6 migrations, no drift, checksums identical;
+    - Shivneri 254 linked, every row identical;
+    - the floating-point sum of `material_cost` differs in the 8th decimal place from summation order, so the procedure now uses `numeric` sums;
+    - the DB refuses legacy→unified, and pilot→unified without a sign-off;
+    - rollback by restore and by unlink both tested;
+    - copies dropped and dumps deleted.
+  - **Defect caught by the browser check before commit:** the audit log redacts `pass…` keys, so each check's `passed` flag was stored as `"[redacted]"`. It is now recorded as `ok`, and the e2e asserts `=== true`.
+
+  **Dev DB untouched** (13 migrations, no D8 tables).
 
 - **2026-11-25, D8 slice 6 (final verification):**
   - browser walkthrough **82/82 on three consecutive runs (the last two on the final code)** (each on its own throwaway DB, dropped). The first run found two slice 5 UI defects (orders list crash, breadcrumb), fixed in `15fef8c`;
@@ -269,6 +284,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-26 | **D8 slice 7 — pilot exit and unified mode** (plan §13; owner decisions 2026-11-25). Migration `20261126100000_d8_unified_mode`: `production_pilot_signoffs` (RLS, insert-only), unified-mode triggers (new legacy machine entries only as correction replacements, legacy machine entries frozen, machine-made product entries refused outside a run), mode-move guard (legacy ⇄ pilot ⇄ unified; unified needs a sign-off from the current pilot), orders only for pilot/unified, corrections keep order and product. Shared recording-mode advisory lock (shared for production writes, exclusive for the switch). `GET /production-readiness` (8 checks), `POST /production-readiness/signoff` (`production.signoff`). Super Admin move to unified re-runs every check in the switch transaction; audit carries the checks and the sign-off. Frontend: Pilot readiness page, Super Admin verification panel, closed machine daily entry, product daily entry limited to non-machine-made products, locked legacy history. | [TEST-PG] e2e +14; [TEST-UNIT] 256; browser 95/95; dev DB untouched |
 | 2026-11-25 | **D8 slice 6 — final verification** (plan §12). Browser walkthrough 60 → 82 checks (orders lifecycle, run against an order, over-production operator-blocked / manager-authorised, correction counted once, B7 + dashboard agree, complete / close short / cancel, legacy refused), 82/82 three times in a row; it found and `15fef8c` fixed two slice 5 UI defects. `docs/D8_ROLLOUT_PROCEDURE.md` written and rehearsed on a dev-DB copy (checksums identical; rollback tested). `unified` mode and pilot exit criteria left for the owner. | browser 82/82 ×3; rehearsal on a copy; dev DB untouched |
 | 2026-11-25 | **D8 slice 4 verification review** (plan §10.5): every requirement mapped to a passing test; no defect; +2 tests (correction records append-only for the app role; every company table has forced RLS). Commit `a693465`. | [TEST-PG] |
 | 2026-11-25 | **D8 slice 5 — production orders** (plan §11). Migration `20261125100000_d8_production_orders`: `production_orders` (RLS, `PO-<year>-0001`, status facts, no DELETE), `production_order_events` and `production_order_overruns` (append-only), nullable order link on both run tables (set at insert only, same product, open order, same on both records; history never assigned). Permissions `production.plan`, `production.override`. Lifecycle draft → planned → released → in progress (first run, recorded) → completed / partially completed; cancel without runs. Progress from active runs only (corrections count once). Over-order runs and corrections need override + reason, recorded and audited; order rows locked against concurrent saves. Orders pages, run entry picker and override reason, correction dialog order impact, dashboard card and alerts, report B7, dataset order fields. Implementation choices 1–3 to confirm (register). | [TEST-PG] e2e 305 (+12); [TEST-UNIT] 247 (+10); browser 60/60 (regression); dev DB untouched |

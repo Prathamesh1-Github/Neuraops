@@ -38,6 +38,7 @@ import PokaYokeDetailPage from '@/pages/operations/PokaYokeDetailPage';
 import DefectTypesPage from '@/pages/DefectTypesPage';
 import DowntimeReasonsPage from '@/pages/DowntimeReasonsPage';
 import RunLinksPage from '@/pages/RunLinksPage';
+import PilotReadinessPage from '@/pages/PilotReadinessPage';
 import ProductionRunEntryPage from '@/pages/ProductionRunEntryPage';
 import MaintenancePage from '@/pages/maintenance/MaintenancePage';
 import MaintenanceJobPage from '@/pages/maintenance/MaintenanceJobPage';
@@ -191,6 +192,7 @@ export default function App() {
               <Route path="defect-types" element={P('production.view', <DefectTypesPage />)} />
               <Route path="downtime-reasons" element={P('production.view', <DowntimeReasonsPage />)} />
               <Route path="run-links" element={P('production.view', <RunLinksPage />)} />
+              <Route path="production-readiness" element={P('production.view', <PilotReadinessPage />)} />
               <Route path="maintenance" element={P('maintenance.view', <MaintenancePage />)} />
               <Route path="maintenance/:id" element={P('maintenance.view', <MaintenanceJobPage />)} />
 

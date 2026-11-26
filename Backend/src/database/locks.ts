@@ -11,6 +11,17 @@ export async function advisoryLock(tx: Tx, key: string): Promise<void> {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))::text`;
 }
 
+/**
+ * D8 slice 7: the company's production recording mode. Every write whose permission depends on the mode (machine and
+ * product daily entries, production runs) holds it in shared mode, taken first in its transaction; a mode change
+ * holds it exclusively while it re-runs the pilot checks. So no write slips in between the check and the switch.
+ */
+export async function recordingModeLock(tx: Tx, companyId: string, exclusive = false): Promise<void> {
+  const key = `production-recording-mode:${companyId}`;
+  if (exclusive) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))::text`;
+  else await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${key}))::text`;
+}
+
 export async function lockProducts(tx: Tx, ids: readonly string[]): Promise<void> {
   if (!ids.length) return;
   await tx.$queryRaw`SELECT id FROM "products" WHERE id = ANY(${[...ids]}::char(24)[]) ORDER BY id FOR UPDATE`;

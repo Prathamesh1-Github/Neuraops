@@ -1,10 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import type { AuthSession } from '../../common/auth/session';
 import { CodedError, ConflictError, ForbiddenError, NotFoundError } from '../../common/errors/app-errors';
 import { paging, type Page } from '../../common/pagination';
 import { PrismaService } from '../../database/prisma.service';
 import type { Prisma, ProductionRecordingMode } from '../../generated/prisma/client';
-import { requestContext } from '../../common/context/request-context';
+import { requestContext, runWithContext } from '../../common/context/request-context';
+import { recordingModeLock } from '../../database/locks';
+import { PilotReadinessService, type Readiness } from '../production/pilot-readiness.service';
 import { BadRequestError } from '../../common/errors/app-errors';
 import { AccessService } from '../access/access.service';
 import type { ModuleKey } from '../access/catalog';
@@ -57,6 +60,7 @@ export class PlatformService {
     private readonly invitations: InvitationsService,
     private readonly lifecycle: CompanyLifecycleService,
     private readonly email: EmailService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   // ───────────── Dashboard ─────────────
@@ -361,9 +365,15 @@ export class PlatformService {
       take: 50,
       select: { createdAt: true, actorEmail: true, actorRole: true, metadata: true },
     });
+    // D8 slice 7: in the pilot, the verification checks (results and counts only, computed as the company).
+    const readiness =
+      c.productionRecordingMode === 'PILOT'
+        ? PlatformService.readinessView(await this.asCompany(id, (r) => r.evaluate()))
+        : null;
     return {
       companyId: c.id,
       mode: c.productionRecordingMode.toLowerCase(),
+      readiness,
       changedAt: c.productionModeChangedAt,
       changedBy: c.productionModeChangedBy,
       reason: c.productionModeNote,
@@ -374,61 +384,107 @@ export class PlatformService {
     };
   }
 
+  /** Run `fn` with the readiness service as company `id`, keeping the Super Admin as the actor (audit). */
+  private asCompany<T>(id: string, fn: (r: PilotReadinessService) => Promise<T>): Promise<T> {
+    const readiness = this.moduleRef.get(PilotReadinessService, { strict: false });
+    return runWithContext({ ...requestContext(), companyId: id }, () => fn(readiness));
+  }
+
+  /** What a Super Admin sees of the pilot verification: each check's result and counts, and who signed off. */
+  private static readinessView(r: Readiness) {
+    return {
+      ready: r.ready,
+      pilotStartedAt: r.pilotStartedAt,
+      checks: r.checks.map((c) => ({ id: c.id, label: c.label, passed: c.passed, detail: c.detail })),
+      signoff: r.signoff ? { at: r.signoff.at, by: r.signoff.by, role: r.signoff.role, note: r.signoff.note } : null,
+    };
+  }
+
   /**
-   * D8 rollout, Super Admin only (owner decision Q3): legacy ⇄ pilot with a reason, audited. Unified needs the
-   * documented pilot verification, which arrives with D8 slice 6, so it is refused for now. Only the mode is
-   * read or written here — never the company's production records.
+   * D8 rollout, Super Admin only (owner decision Q3): legacy ⇄ pilot ⇄ unified, with a reason, audited. Moving to
+   * unified (owner decision 2026-11-25) re-runs every pilot verification check, the Production Manager's sign-off
+   * included, in the same transaction as the change and under the exclusive recording-mode lock, so no production
+   * write slips in between; any failing check refuses the move. Only the mode and the check results are read or
+   * written here — never the company's production records themselves.
    */
   async setProductionRecordingMode(id: string, mode: 'legacy' | 'pilot' | 'unified', reason: string) {
     const note = reason?.trim();
     if (!note) throw new BadRequestError('Give the reason for the change', { reason: 'Required' });
-    if (mode === 'unified')
-      throw new ConflictError(
-        'Moving to the unified workflow needs the documented pilot verification, which is not available yet (D8 slice 6).',
-        { mode: 'Pilot verification required' },
-      );
     const to = mode.toUpperCase() as ProductionRecordingMode;
-    return this.prisma.$transaction(async (tx) => {
-      const c = await tx.company.findUnique({ where: { id }, select: { id: true, productionRecordingMode: true } });
-      if (!c) throw new NotFoundError('Company not found');
-      const from = c.productionRecordingMode;
-      const allowed: Record<ProductionRecordingMode, ProductionRecordingMode[]> = {
-        LEGACY: ['PILOT'],
-        PILOT: ['LEGACY'],
-        UNIFIED: ['PILOT'],
-      };
-      if (!allowed[from].includes(to))
-        throw new ConflictError(`The company is already ${from.toLowerCase()}; it cannot move to ${mode}.`, {
-          mode: 'Invalid transition',
+    if (!(await this.prisma.company.findUnique({ where: { id }, select: { id: true } })))
+      throw new NotFoundError('Company not found');
+    return this.asCompany(id, (readiness) =>
+      this.prisma.transaction(async (tx) => {
+        await recordingModeLock(tx, id, true);
+        const c = await tx.company.findUniqueOrThrow({ where: { id }, select: { productionRecordingMode: true } });
+        const from = c.productionRecordingMode;
+        const allowed: Record<ProductionRecordingMode, ProductionRecordingMode[]> = {
+          LEGACY: ['PILOT'],
+          PILOT: ['LEGACY', 'UNIFIED'],
+          UNIFIED: ['PILOT'],
+        };
+        if (!allowed[from].includes(to))
+          throw new ConflictError(
+            to === 'UNIFIED'
+              ? 'Only a company in the pilot can move to the unified workflow.'
+              : `The company is already ${from.toLowerCase()}; it cannot move to ${mode}.`,
+            { mode: 'Invalid transition' },
+          );
+        let verification: ReturnType<typeof PlatformService.readinessView> | null = null;
+        if (to === 'UNIFIED') {
+          verification = PlatformService.readinessView(await readiness.evaluate());
+          const failing = verification.checks.filter((x) => !x.passed);
+          if (failing.length)
+            throw new CodedError(
+              HttpStatus.CONFLICT,
+              `The pilot verification has not passed: ${failing.map((x) => `${x.label.toLowerCase()} (${x.detail})`).join('; ')}.`,
+              'PILOT_VERIFICATION_FAILED',
+              { mode: 'Pilot verification required' },
+            );
+        }
+        const by = requestContext()?.email ?? null;
+        const now = new Date();
+        // Guard against a concurrent change: only update if the mode is still what was read.
+        const { count } = await tx.company.updateMany({
+          where: { id, productionRecordingMode: from },
+          data: {
+            productionRecordingMode: to,
+            productionModeChangedAt: now,
+            productionModeChangedBy: by,
+            productionModeNote: note,
+          },
         });
-      const by = requestContext()?.email ?? null;
-      const now = new Date();
-      // Guard against a concurrent change: only update if the mode is still what was read.
-      const { count } = await tx.company.updateMany({
-        where: { id, productionRecordingMode: from },
-        data: {
-          productionRecordingMode: to,
-          productionModeChangedAt: now,
-          productionModeChangedBy: by,
-          productionModeNote: note,
-        },
-      });
-      if (!count)
-        throw new ConflictError('The mode was changed by someone else; reload and try again.', {
-          mode: 'Changed meanwhile',
-        });
-      await this.audit.record(
-        {
-          action: 'company.production_recording_mode_changed',
-          entityType: 'company',
-          entityId: id,
-          companyId: id,
-          metadata: { from: from.toLowerCase(), to: mode, reason: note },
-        },
-        tx,
-      );
-      return { companyId: id, mode, changedAt: now, changedBy: by, reason: note };
-    });
+        if (!count)
+          throw new ConflictError('The mode was changed by someone else; reload and try again.', {
+            mode: 'Changed meanwhile',
+          });
+        await this.audit.record(
+          {
+            action: 'company.production_recording_mode_changed',
+            entityType: 'company',
+            entityId: id,
+            companyId: id,
+            metadata: {
+              from: from.toLowerCase(),
+              to: mode,
+              reason: note,
+              ...(verification
+                ? {
+                    pilotStartedAt: verification.pilotStartedAt?.toISOString() ?? null,
+                    signoff: verification.signoff
+                      ? { at: verification.signoff.at.toISOString(), by: verification.signoff.by }
+                      : null,
+                    // `ok`, not `passed`: the audit log redacts keys that look like passwords.
+                    checks: verification.checks.map((x) => ({ id: x.id, ok: x.passed, detail: x.detail })),
+                  }
+                : {}),
+            },
+          },
+          tx,
+        );
+        return { companyId: id, mode, changedAt: now, changedBy: by, reason: note };
+      }),
+    );
   }
 
   changeStatus(id: string, action: Parameters<CompanyLifecycleService['change']>[1], reason: string | undefined) {

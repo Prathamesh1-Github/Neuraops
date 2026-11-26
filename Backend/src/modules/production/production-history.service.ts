@@ -22,7 +22,8 @@ export class ProductionHistoryService {
     private readonly audit?: AuditService,
   ) {}
 
-  private async rows(db: Db): Promise<{ machines: MachineRow[]; products: ProductRow[] }> {
+  /** Every record in force, as the linker sees them (also the pilot readiness check, D8 slice 7). */
+  async rows(db: Db): Promise<{ machines: MachineRow[]; products: ProductRow[] }> {
     const [ms, ps] = await Promise.all([
       // Only records in force are linked; a corrected original is already linked and kept as history.
       db.production.findMany({

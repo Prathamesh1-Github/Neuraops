@@ -1,13 +1,13 @@
-# Production run smoke test (D8 slices 3–5)
+# Production run smoke test (D8 slices 3–7)
 
 A scripted Playwright walkthrough of the production run entry screen, run in a real browser against a real
-backend and PostgreSQL. It makes **82 checks** across legacy and pilot companies: the Super Admin mode switch, a
+backend and PostgreSQL. It makes **95 checks** across legacy, pilot and unified companies: the Super Admin mode switch, a
 multi-machine shift, a lost response and retry with the same key and body, shortage and duplicate warnings, a
 refusal after review, audited time edits, delete protection, tenant isolation, the operator on a tablet, and
 sign-out. Slice 4 adds authorised corrections: the server review before saving, the original/corrected
 comparison, the net stock effect (checked in the database), a stale review blocking the save, the *Corrected*
 badge, correction history and audit, a correction into the previous month that needs an explicit confirmation,
-the *Show corrected originals* toggle on the Production records page, and no *Correct* button for an operator. Slice 5 adds production orders: create, plan and release in the browser; a run against the order (the review shows the order's position; the first run starts it); over-production blocked for an operator, needing a reason from the Production Manager, then recorded and audited; a correction that the order counts once; report B7 and the dashboard agreeing with the order; complete, close short and cancel; no legacy entry linked to an order; production orders refused for the legacy company. It is the browser check required by owner decision **G** in `docs/BUSINESS_RULE_DECISIONS.md`. It is
+the *Show corrected originals* toggle on the Production records page, and no *Correct* button for an operator. Slice 5 adds production orders: create, plan and release in the browser; a run against the order (the review shows the order's position; the first run starts it); over-production blocked for an operator, needing a reason from the Production Manager, then recorded and audited; a correction that the order counts once; report B7 and the dashboard agreeing with the order; complete, close short and cancel; no legacy entry linked to an order; production orders refused for the legacy company. Slice 7 adds the pilot exit and unified mode: the *Pilot readiness* page with its eight checks, the Super Admin's *Move to unified* blocked while they fail, ten production days of unified runs, the open legacy entries resolved, the Production Manager's sign-off (recorded and audited), the Super Admin's move to unified (audited with the checks), the closed machine daily entry, the product daily entry limited to products not made on a machine, the API refusing legacy writes (409), Production records keeping the history locked, the run entry, reports, dashboard and stock reconciliation still working, and the legacy company unaffected. It is the browser check required by owner decision **G** in `docs/BUSINESS_RULE_DECISIONS.md`. It is
 not a frontend test framework and is not part of `npm test`.
 
 ## Run it
@@ -18,7 +18,7 @@ From the repository root:
 Frontend/scripts/production-run-smoke/run.sh
 ```
 
-The exit code is 0 only if all 82 checks pass. A run takes about a minute on a laptop (demo environment,
+The exit code is 0 only if all 95 checks pass. A run takes about a minute on a laptop (demo environment,
 backend build, browser). **Run it before 20:15 local time** (see Troubleshooting).
 
 Options: `--keep-db` (keep the database afterwards), `--headed` (show the browser),
@@ -51,7 +51,9 @@ Each run:
    database, which proves the backend is connected to it; if the sign-in fails, the run stops.
 4. **Runs the walkthrough.** In the throwaway database, it moves Shivneri Polypack to `pilot` through the Super
    Admin screen and records runs. Rajhans Closures stays `legacy`. The walkthrough reads the database with
-   `psql` but does not write to it directly.
+   `psql`; it writes to it directly once, in the throwaway database only: slice 7's section sets Shivneri's pilot
+   start 30 days back (`companies.production_mode_changed_at`), standing in for the weeks a real pilot runs. The
+   ten production days, the sign-off and the move to unified all go through the API and the screens.
 5. **Cleans up.** It stops the processes it started and drops the database it created (`DROP DATABASE … WITH
    (FORCE)`), but only after checking that the database carries this run's marker. With `--keep-db`, the
    database is kept: the sign-in passwords go to `credentials.env` (mode 600) in the artifacts folder, and the
@@ -99,7 +101,7 @@ fails:
 | `setup.log` | Output of migrate, demo environment, backup, history linker and backend build (passwords redacted) |
 | `backend.log`, `frontend.log` | Server output |
 | `browser-console.log` | Browser console messages and page errors |
-| `results.json` | The 82 checks with pass/fail and details |
+| `results.json` | The 95 checks with pass/fail and details |
 | `screenshots/01-…png` … `23-…png` | One screenshot per step |
 | `failure/` | Only after a failure: a full-page screenshot and the HTML of the page at the failing check, or of every open page if the walkthrough threw |
 

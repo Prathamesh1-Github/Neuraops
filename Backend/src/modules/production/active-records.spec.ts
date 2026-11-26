@@ -68,6 +68,7 @@ const MUST_BE_ACTIVE: Record<string, number> = {
   'modules/production/production-history.service.ts': 2, // history linker
   'modules/production-orders/order-runs.ts': 1, // order quantities (D8 slice 5)
   'modules/production-orders/production-order.service.ts': 2, // order runs and stock records (D8 slice 5)
+  'modules/production/pilot-readiness.service.ts': 2, // pilot days, pilot-period runs (D8 slice 7)
 };
 
 describe('active production records (D8 slice 4)', () => {

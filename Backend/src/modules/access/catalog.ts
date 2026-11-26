@@ -187,6 +187,14 @@ export const MODULES: readonly ModuleDefinition[] = [
         name: 'Authorise over-production',
         description: 'Save a run that takes an order above its quantity, with a reason; recorded and audited',
       },
+      // D8 slice 7 (owner decision 2026-11-25): the Production Manager confirms operational readiness to leave the
+      // pilot. Company Admin and Production Manager (via all('production')); never operators.
+      {
+        action: 'signoff',
+        name: 'Sign off the pilot',
+        description:
+          'Approve the pilot verification report before a Super Admin moves the company to unified recording',
+      },
     ],
   },
   {

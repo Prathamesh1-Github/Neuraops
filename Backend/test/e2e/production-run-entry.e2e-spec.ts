@@ -315,10 +315,22 @@ describe('Production run entry (D8 slice 3, e2e)', () => {
     expect(res.body.fields['entries.0']).toBeUndefined();
   });
 
-  it('shows the Super Admin the mode and its history, and nothing else', async () => {
+  it('shows the Super Admin the mode, its history and the pilot verification results, and nothing else', async () => {
     await t.api().get(modePath()).expect(403); // Company Admin
     const res = await t.api(sa).get(modePath()).expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(['changedAt', 'changedBy', 'companyId', 'history', 'mode', 'reason']);
+    expect(Object.keys(res.body).sort()).toEqual([
+      'changedAt',
+      'changedBy',
+      'companyId',
+      'history',
+      'mode',
+      'readiness',
+      'reason',
+    ]);
+    // D8 slice 7: in the pilot, each check's result and counts, and the sign-off — no production records.
+    expect(Object.keys(res.body.readiness).sort()).toEqual(['checks', 'pilotStartedAt', 'ready', 'signoff']);
+    for (const c of res.body.readiness.checks)
+      expect(Object.keys(c).sort()).toEqual(['detail', 'id', 'label', 'passed']);
     expect(res.body).toMatchObject({ mode: 'pilot', changedBy: 'sa3@neuraops.test', reason: 'Slice 3 pilot' });
     expect(res.body.history).toEqual([
       expect.objectContaining({ from: 'legacy', to: 'pilot', by: 'sa3@neuraops.test', reason: 'Slice 3 pilot' }),

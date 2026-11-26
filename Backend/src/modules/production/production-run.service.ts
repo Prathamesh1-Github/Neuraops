@@ -30,6 +30,7 @@ import { advisoryLock, lockProductionOrders, lockProducts, lockRawMaterialsByCod
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { lockRecordingMode, machineMadeProducts } from './recording-mode';
 import { ProductProductionService } from '../product-production/product-production.service';
 import { estimateUsage } from '../product-production/product-production.rules';
 import {
@@ -155,6 +156,7 @@ function forRun(err: unknown, i: number): unknown {
  * entry is marked `recorded_via = run_entry` (slice 3): it can't be deleted, only corrected.
  *
  * Lock order (the same everywhere, so concurrent saves cannot deadlock):
+ *   0. the company's recording mode, shared (D8 slice 7) — a Super Admin's mode change waits for the save;
  *   1. idempotency key (advisory) — a retry waits for the first attempt, then gets its result;
  *   2. machine-day advisory locks, sorted;
  *   3. production order rows of the batch, sorted (D8 slice 5) — the over-order check sees every earlier save;
@@ -181,7 +183,15 @@ export class ProductionRunService {
       where: { id: this.companyId() },
       select: { productionRecordingMode: true, productionModeChangedAt: true },
     });
-    return { mode: c.productionRecordingMode.toLowerCase(), changedAt: c.productionModeChangedAt };
+    const mode = c.productionRecordingMode.toLowerCase();
+    // D8 slice 7: in unified mode the product daily entry is open only for products not made on a machine.
+    return mode === 'unified'
+      ? {
+          mode,
+          changedAt: c.productionModeChangedAt,
+          machineMadeProductIds: [...(await machineMadeProducts(this.prisma))].sort(),
+        }
+      : { mode, changedAt: c.productionModeChangedAt };
   }
 
   private async assertEnabled(): Promise<void> {
@@ -246,6 +256,12 @@ export class ProductionRunService {
   }
 
   private async save(tx: Tx, key: string, requestHash: string, entries: ProductionRunDto[], caller: RunCaller) {
+    // 0. The recording mode, under its shared lock (D8 slice 7): first in the transaction, so a mode change waits.
+    if ((await lockRecordingMode(tx)) === 'legacy')
+      throw new ConflictError(
+        'The production run entry is not enabled for this company yet; keep using the machine and product daily entries.',
+        { mode: 'legacy' },
+      );
     // 1. Idempotency: serialise on the key, then return the stored result of an earlier identical submission.
     await advisoryLock(tx, `production-run:${this.companyId()}:${key}`);
     const prior = await tx.productionRunSubmission.findFirst({ where: { idempotencyKey: key } });
