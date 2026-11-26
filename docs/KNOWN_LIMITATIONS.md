@@ -24,7 +24,7 @@ What NeuraOps does not do yet, or does with a caveat.
 | One product per sales order 🟥 | One order per product | Q3 |
 | No bulk import of master data | Enter one by one, or the seed/migration tools | Roadmap |
 | Costs are standard costs 🟥 | Purchase price variance and cost leakage reports | D4 |
-| Stock can be changed through the master-data API (`PUT/PATCH` raw material, packaging, product), recorded as an adjustment with a generic reason and audited; for products this needs only `products.edit` (A8) 🟥 | The web app never sends it: use the stock card's counted adjustment | A8 plan in [POST_D8_STABILISATION_REPORT.md](POST_D8_STABILISATION_REPORT.md) §5 (awaiting approval) |
+| A confirmed difference between an item's balance and its stock ledger cannot be corrected in the app (a counted adjustment moves both by the same amount) 🟥 | The data-quality check and Inventory › reconciliation show it; correct outside the app with a backup | A11-R |
 
 ## Data and accuracy
 
@@ -32,7 +32,6 @@ What NeuraOps does not do yet, or does with a caveat.
 - A fully cancelled, unpaid order reads "Fully Paid" 🟥 (D2).
 - Money is floating point 🟥 (D5), rounded to paise and settled within ₹0.50.
 - **Stock history starts when the ledger migration ran.** Older history is summarised in one opening movement per item. The Intelligence module still reconstructs older movements from the transaction tables.
-- **The data-quality check "Stock does not reconcile with transactions" ignores counted adjustments (A11).** It can report negative history while the stock ledger reconciles exactly. Use Inventory › reconciliation, which is based on the ledger.
 - **Re-seeding the demo company** (`npm run seed`) replaces its items but cannot delete their old stock movements (the ledger is append-only). They don't affect any balance or the reconciliation.
 - Lists load every record of the company (search, sort and paging happen in the browser). The production orders page loads up to 200 orders. Large plants will need server-side paging.
 
@@ -58,5 +57,6 @@ What NeuraOps does not do yet, or does with a caveat.
 
 | Date | Change |
 |---|---|
+| 2026-11-26 | **Removed** A8 (master updates no longer change stock, `7f7a35e`) and A11 (the stock data-quality checks read the ledger, `0f85ec6`). **Added** A11-R (no in-app correction of a ledger difference). |
 | 2026-11-26 | Reviewed against the code after D8. **Removed:** "stock ledger migration not applied to the dev DB" (it was applied when the DB was rebuilt on 2026-11-20); production orders and maintenance work orders from the missing list (D8 slice 5, D10); "10 of the 20 reports are verified by fixture only" (all 25 are value-checked); "screens were not clicked through" (D8 and Operations browser checks). **Added:** GST printing and snapshot (A1, G3), freight tax (G5), A8 detail including the `products.edit` path, A11, D8 dev-DB status, production order and maintenance gaps, bundle size 571 → 901 kB. |
 | 2026-11-18 | First version (production-readiness audit). |

@@ -1,6 +1,6 @@
 # Decisions awaiting the owner (after D8)
 
-**Status 2026-11-26: every item below is 🟥 awaiting a decision. None is approved.**
+**Status 2026-11-26: every item below is 🟥 awaiting a decision, except A8 (🟩 approved by the owner on 2026-11-26, option A, implemented in `7f7a35e`).**
 
 This register gathers the open decisions in one format:
 1. question;
@@ -18,7 +18,8 @@ The decisions already taken (D6–D13, D8 rollout) stay in [BUSINESS_RULE_DECISI
 | G1 | Invoices already issued | (b) keep as issued + review list for inter-state ones | GST-5 |
 | G2 | HSN requirement | (b) company setting 4/6 digits from turnover; required on B2B | GST-1 |
 | G3–G10 | Other GST rules (snapshot, place of supply, freight, rounding, rate source, notes, B2C/SEZ, e-invoice) | see the GST register | GST-1…4 |
-| A8 | Stock edits through master-data `PUT/PATCH` | (A) refuse, use the stock card | A8 change |
+| A8 | Stock edits through master-data `PUT/PATCH` | 🟩 **(A) approved and implemented 2026-11-26** | — |
+| A11-R | Correcting a confirmed stock-ledger difference (new) | (a) a Company Admin reconciliation movement with reason, after a count, audited | in-app correction of A11 findings |
 | D1 | OEE quality and rework | (c) strict headline OEE, old one kept | quality phase |
 | D2 | Cancelled order's financial status | (b) add `Cancelled` | multi-line orders, report accuracy |
 | D3 | Sales returns | (b) quarantine → inspect → release/scrap | quality phase, returns |
@@ -46,6 +47,23 @@ Summarised in the table above. The full seven points are in [GST_BUSINESS_DECISI
 5. **Security/audit:** closes a permission gap. Today **`products.edit` alone can change finished-goods stock** through `PUT /product/:id`, without `inventory.edit`.
 6. **Blocks:** the A8 change only.
 7. **Independent work:** yes. Nothing else depends on it.
+
+## A11-R — Correcting a confirmed stock-ledger difference (new, 2026-11-26)
+
+1. **Question:** the A11 data-quality check now reports items whose stored balance differs from the sum of their stock movements, and documents whose movement was recorded twice. Nothing is repaired automatically. How should a confirmed difference be corrected?
+2. **Options:**
+   - **(a)** a new movement type `RECONCILIATION`, posted by the Company Admin with a mandatory reason after a physical count. It brings the ledger sum to the balance without changing the balance. Audited; one per finding.
+   - **(b)** set the balance to the ledger sum (the ledger is trusted), then count and adjust as usual.
+   - **(c)** no in-app correction: the administrator fixes the data in the database after a backup, with an audit note.
+3. **Recommendation:** **(a)**. It keeps the ledger append-only and leaves a trail. A counted adjustment cannot fix it, because it moves the balance and the ledger by the same amount.
+4. **Financial/inventory impact:** no balance changes under (a); stock value history gains a correcting entry. Under (b) the balance changes.
+5. **Security/audit:** Company Admin only; audited with the finding it closes.
+6. **Blocks:** an in-app correction of A11 findings only. The new checks have not been run on the dev DB (it is untouched until Stage A); on 2026-11-20 `/inventory/reconciliation` showed 0 mismatches for both demo companies. The A11 e2e builds its discrepancies directly in the test database.
+7. **Independent work:** yes.
+
+## A8 — outcome
+
+Approved by the owner on 2026-11-26 (option A) and implemented in `7f7a35e`: `PUT/PATCH` refuse a changed stock level (400 `STOCK_EDIT_REFUSED`), the stock card's counted adjustment is the controlled path, and opening stock on create is unchanged. Evidence: `stock-edit-control.e2e` 21/21, 9 of them fail on the previous code.
 
 ## D1 — OEE quality and reworked parts
 

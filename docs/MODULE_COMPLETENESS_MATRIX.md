@@ -9,6 +9,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 - ⬜ not implemented.
 
 **Totals:**
+- **2026-11-26, after A8/A11:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8 (unchanged: #9 stays 🟧 for warehouses, batches and count sheets);
 - **2026-11-26, after stabilisation:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8;
 - **2026-11-26, audit:** ✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8;
 - **2026-11-18:** ✅ 11 · 🟨 3 · 🟧 11 · ⬜ 10.
@@ -29,7 +30,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 | 6 | Product & SKU | ✅ | `products` | HSN (#25) |
 | 7 | BOM & recipes | ✅ | BOM lines, components, routing; cycle check, multi-level costing | versioned BOMs |
 | 8 | Material master | ✅ | raw and packaging materials | unit conversions |
-| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; A8 (plan awaiting approval), A11 |
+| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; in-app correction of a ledger difference (A11-R). A8 and A11 closed 2026-11-26 |
 | 10 | Procurement & purchase orders | ⬜ | — | requisition → PO → approval → receipt against the PO |
 | 11 | Goods receipt | ✅ | `stock-intake`; payable opened, unit check, receipt movement | GRN reversal, purchase return |
 | 12 | Material inspection | ⬜ | fields only | inspection, quarantine (D3) |
@@ -45,7 +46,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 | 22 | Maintenance | ✅ | `maintenance`: jobs, approval, release, measured MTBF/MTTR | PM plans, spares, checklists; mould maintenance |
 | 23 | Sales & customers | 🟧 | `customers`, `orders` | multi-line orders (Q3), quotations, returns (D3), D2 |
 | 24 | Dispatch & delivery | ✅ | delivery with stock, packaging, invoice; review step | challan, e-way bill |
-| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, snapshot, credit-note documents (design ready: [GST_IMPLEMENTATION_DESIGN.md](GST_IMPLEMENTATION_DESIGN.md)) |
+| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, snapshot, credit-note documents (design ready: [GST_IMPLEMENTATION_DESIGN.md](GST_IMPLEMENTATION_DESIGN.md); milestone-1 contract: [GST_MILESTONE_1_CONTRACT.md](GST_MILESTONE_1_CONTRACT.md)) |
 | 26 | Financial management | 🟧 | monthly P&L, finance pre-fill | GL or Tally export (Q2); D4, D5 |
 | 27 | Product costing | 🟧 | standard cost, multi-level | packaging, hour rate, average cost (D4) |
 | 28 | Supplier management | ✅ | `suppliers` | supplier rating from inspections and POs |
@@ -80,6 +81,6 @@ See [POST_D8_REMAINING_ROADMAP.md](POST_D8_REMAINING_ROADMAP.md). It is updated 
 **Next steps:**
 1. D8 Stage A approval;
 2. GST milestone 1 (GST-1 to GST-3) once G2–G7 and G9 are decided;
-3. in parallel, A8 (once approved) and A11;
+3. A8 and A11: done 2026-11-26;
 4. Stage B;
 5. Mould Master.

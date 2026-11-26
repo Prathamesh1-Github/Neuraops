@@ -2,7 +2,7 @@
 
 > **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
 > Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
-> **Last updated:** 2026-11-26 · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
+> **Last updated:** 2026-11-26 (A8/A11/GST contract) · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
 
 **Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
 
@@ -65,7 +65,7 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | 6 | Product & SKU | ✅ | no HSN |
 | 7 | BOM & recipes | ✅ | cycle check, multi-level re-cost; no versions |
 | 8 | Material master | ✅ | no unit conversions |
-| 9 | Inventory & warehouse | 🟧 | ledger ✅ verified (on dev DB); no warehouses/batches/count sheets; A8, A11 open |
+| 9 | Inventory & warehouse | 🟧 | ledger ✅ verified (on dev DB); A8 closed (master updates cannot change stock) and A11 closed (data-quality checks read the ledger) [TEST-PG 2026-11-26]; no warehouses/batches/count sheets |
 | 10 | Procurement & POs | ⬜ | |
 | 11 | Goods receipt | ✅ | no reversal/purchase return |
 | 12 | Material inspection | ⬜ | |
@@ -81,7 +81,7 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | 22 | Maintenance | ✅ | D10 jobs, approval, release, measured MTBF/MTTR [TEST-PG] e2e 8; no PM plans/spares; module not yet approved for dev companies |
 | 23 | Sales & customers | 🟧 | **one product per order** |
 | 24 | Dispatch & delivery | ✅ | no challan/e-way bill |
-| 25 | Invoicing | 🟧 | **no IGST / place of supply / HSN** (A1, re-verified 2026-11-26) |
+| 25 | Invoicing | 🟧 | **no IGST / place of supply / HSN** (A1, re-verified 2026-11-26); milestone-1 contract [PROPOSED] in `docs/GST_MILESTONE_1_CONTRACT.md` |
 | 26 | Financial mgmt | 🟧 | manual monthly P&L; no GL/GST returns |
 | 27 | Product costing | 🟧 | standard cost; packaging excluded (D4) |
 | 28 | Supplier mgmt | ✅ | |
@@ -222,8 +222,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Open question (owner):** the landing page brands the product "Napsoroq" while the app, repo and docs say "NeuraOps". Decide whether this is a rename, and whether the ERP UI should follow.
 - **Known bugs/defects:**
   - A1: GST type and HSN missing on invoices; printed invoices read live company/customer data; freight untaxed (design ready);
-  - A8: master `PUT/PATCH` accepts a stock change, and for products only `products.edit` is needed (plan awaiting approval);
-  - A11: data-quality stock check.
+  - A8 and A11: **closed 2026-11-26** (`7f7a35e`, `0f85ec6`).
 - **Blockers:** owner decisions D1–D5, D8. (The dev-DB blocker is resolved, see below.)
 - **Dev DB (rebuilt 2026-11-20 at the owner's request):** the old `neuraops` DB (1 company, 2 users, orphan `process_intelligence` migration, no `stock_movements`) was backed up to `Backend/backups/neuraops-before-demo-environment-20261120-122424.dump` and replaced by a fresh DB built with `prisma migrate deploy` (3 migrations: init, multi_tenancy, stock_movements; **no orphan objects**) and loaded with `npm run demo:environment`. The empty local folder `prisma/migrations/20261115120000_process_intelligence/` (untracked; it made `migrate deploy` fail with P3015) was removed. The DB's timezone is set to UTC (see A10). Contents: Super Admin `superadmin@neuraops.example`; **Shivneri Polypack Pvt Ltd** (Pune, PET preforms/caps/bottles, all modules, 8 users, 1 pending invitation) and **Rajhans Closures & Containers LLP** (Vapi, paint containers and closures, custom role "Quality Inspector", 1 deactivated employee, finance module rejected then re-requested → PENDING for the Super Admin); 2026-08-20 → 2026-11-20 of activity: 94 orders, 233 dispatches/invoices, 125 GRNs, 559 shift entries, 2,320 stock movements, monthly finance Aug–Oct (Shivneri). Passwords were given to the owner in chat, not stored here.
 - **35-capability audit done (2026-11-26):** `docs/CAPABILITY_AUDIT_2026-11-26.md` (`f7a3fe7`).
@@ -236,18 +235,22 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
     - F3 TPM readiness;
     - F4 docs.
   - **Prepared, not implemented:**
-    - A8 plan;
+    - A8 plan (implemented later the same day, see below);
     - GST design (`docs/GST_IMPLEMENTATION_DESIGN.md`, slices GST-1…6);
     - decisions (`docs/GST_BUSINESS_DECISIONS.md` G1–G10, `docs/POST_D8_BUSINESS_DECISIONS.md`).
-  - **Open:** A11.
   - **Totals:** ✅15 / 🟨1 / 🟧11 / ⬜8.
 
   **Next:** the owner's answers on:
   - Stage A;
-  - G1–G10 (G2–G7 + G9 unblock GST milestone 1);
-  - A8.
+  - G2–G7 + G9 as proposed in `docs/GST_MILESTONE_1_CONTRACT.md`, plus its open questions Q-G4a…Q-CUT; the CA checklist §7;
+  - G1, G8, G10, A11-R, D1–D5, D14, Q2, Q3.
 
-  Then GST milestone 1 (GST-1…3). In parallel: A8 if approved, A11. Mould Master and procurement are not to be started (owner).
+  Then GST milestone 1 (GST-1…3). Mould Master and procurement are not to be started (owner).
+- **Decision closure (2026-11-26, after stabilisation; 3 commits + this docs commit, not pushed):**
+  - **A8 implemented** (`7f7a35e`, owner approved option A in the 2026-11-26 brief): `PUT/PATCH` on raw material, packaging and product refuse a stock level that differs from the stored one (400 `STOCK_EDIT_REFUSED`), the whole update rolls back; unchanged value accepted; opening stock on create unchanged; stock is corrected with `POST /inventory/adjustments` (`inventory.edit`). Also closes a stale-echo race (a form echoing an old stock value could undo a concurrent GRN). `recordStockEdit` removed. Four e2e tests moved to the stock card. [TEST-PG] `stock-edit-control.e2e` 21/21; 9 fail on the previous code.
+  - **A11 implemented** (`0f85ec6`): `stock-unreconciled` now compares every item's balance with Σ stock movements (all time, tenant-scoped, same tolerance as `/inventory/reconciliation`) with a cause per item; new `stock-ledger-duplicate` check (same document moving the same item twice; several openings). Report only, never repairs. Pure rules in `inventory/ledger-reconciliation.ts`. [TEST-UNIT] 13; [TEST-PG] `stock-ledger-data-quality.e2e` 9/9; 7 fail on the previous code. New open decision **A11-R** (how to correct a confirmed ledger difference).
+  - **GST milestone 1 contract** [PROPOSED] (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md`, final proposed rules G2–G7 + G9 (G7 extended to effective-dated rates by HSN), open owner questions Q-G4a…Q-CUT, plan for the 12 items, migration + rollback, CA checklist (15 items). No GST code or schema.
+  - **Not done:** browser walkthrough (after 20:15); no migration created; `neuraops` untouched; `db:migrate` deliberately not run (it is `prisma migrate dev` on `neuraops` = Stage A + orphan-migration risk).
 - **D8 handover (2026-11-26):**
   - slices 1–7 and the sign-off follow-up are committed and pushed to `origin/feature/operations-intelligence` (not merged);
   - the Stage A preflight is `docs/D8_STAGE_A_PREFLIGHT.md`.
@@ -261,7 +264,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 ## 12. Technical risks and known issues
 
 - **Compliance:** inter-state invoices printed as CGST+SGST; no HSN or place of supply (A1).
-- **Inventory:** no GRN reversal; returns never restocked (D3); master `PUT` stock edits (A8); single location.
+- **Inventory:** no GRN reversal; returns never restocked (D3); single location. A8 closed 2026-11-26. No in-app way to correct a confirmed ledger ≠ balance difference (A11-R, open).
 - **Production data:** double entry (D8) can make OEE and stock disagree.
 - **Finance:** floating-point money (D5); packaging missing from product cost (D4); D2 mislabels cancelled orders.
 - **Audit:** A5 closed 2026-11-26 (price, BOM, payment, GRN, delivery, finance and machine-entry edits audited with old/new values). The audit log grows faster; there is no archiving.
@@ -272,9 +275,20 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **A10 — timestamps shifted when the DB timezone isn't UTC [verified 2026-11-20]:** `@prisma/adapter-pg` sends `DateTime` values without a zone; a PostgreSQL session in `Asia/Kolkata` stores them 5 h 30 min early (a row created 12:18 IST was stored as 06:48 IST). Reads through Prisma round-trip, so the UI looks right, but raw SQL, `now()` comparisons and DB-side defaults disagree. The old dev DB had this; the rebuilt dev DB is set to UTC (`ALTER DATABASE neuraops SET timezone TO 'UTC'`). Production (Docker PostgreSQL, UTC) is unaffected unless its timezone is changed. Proposed: pin the session timezone to UTC in `PrismaService`, or document it as a deployment requirement.
 - **A12 — Operations Intelligence migration applied to the dev DB [2026-11-21]:** `20261121120000_operations_intelligence` (8 additive `oi_*` tables, forced RLS) applied with `migrate deploy` after a backup (`Backend/backups/neuraops-before-operations-intelligence-20261121-124417.dump`). The dev DB has the tables but **no OI demo data** (the generator only loads an empty DB); a fully generated copy with OI history is in the local DB `neuraops_demo_oi` (new password, given in chat).
 - **A13 — machine breakdown days have no machine entries** in the demo data, so availability during a breakdown is not visible to OEE/detection (no downtime events). Known limit, documented in the plan §7.
-- **A11 — data-quality check `stock-unreconciled` ignores counted adjustments [verified 2026-11-20]:** `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
+- **A11 — CLOSED 2026-11-26 (`0f85ec6`)**, history: data-quality check `stock-unreconciled` ignored counted adjustments [verified 2026-11-20]: `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
 
 ## 13. Testing status (latest re-run 2026-11-26)
+
+- **2026-11-26, A8 + A11 + GST contract:**
+  - backend typecheck/lint/format clean;
+  - unit **272/272** (35 suites; +13 `ledger-reconciliation.spec`);
+  - e2e **379/379** (30 suites; +21 `stock-edit-control`, +9 `stock-ledger-data-quality`; 4 tests moved to the stock card);
+  - old-code runs in temporary worktrees: A8 9/21 fail, A11 7/9 fail, as expected;
+  - frontend tsc clean, eslint 0 errors / 23 warnings (baseline; two hint texts changed);
+  - `neuraops_test` migration status: 20/20 applied;
+  - **browser walkthrough not run** (it must run before 20:15; the change touches no D8 screen).
+
+  **Dev DB untouched.**
 
 - **2026-11-26, post-D8 stabilisation:**
   - backend typecheck/lint/format clean;
@@ -395,6 +409,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-26 | **A8, A11, GST milestone-1 contract.** A8 (`7f7a35e`): master `PUT/PATCH` refuse stock changes (400 `STOCK_EDIT_REFUSED`), stock card is the controlled path, closes the `products.edit` gap and a stale-echo race. A11 (`0f85ec6`): stock data-quality checks on the ledger, with causes and a duplicate-effect check; report only. GST (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md` (decision table, contract, migration/rollback, CA checklist); docs only. New decision A11-R. Capability totals unchanged (✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 272/272; e2e 379/379; A8 9/21 and A11 7/9 fail on old code; browser walkthrough not run (time) |
 | 2026-11-26 | **Post-D8 stabilisation** (`docs/POST_D8_STABILISATION_REPORT.md`). F1: deterministic order in the corrections e2e. F2: route inventory from `AppModule` metadata; the unit spec covers every controller; `route-access.e2e` calls all 267 routes without access. Report values: 15 reports hand-checked on PG (the audit's 14 was a miscount). A5: audit events for master data, orders, deliveries, payments, payables, GRNs, finance, machine-entry edits. F3: TPM partial. A8 plan, GST design and decision registers written. #3 and #32 → ✅ (totals ✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 259/259; e2e 349/349; browser 95/95 ×2; audit-trail 7/8 fail on old code |
 | 2026-11-26 | **35-capability audit after D8** (`docs/CAPABILITY_AUDIT_2026-11-26.md`). Re-rated against code and tests: ✅13 / 🟨3 / 🟧11 / ⬜8 (was 11/3/11/10); #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅; each feature counted once under its owning capability. Findings F1 (flaky e2e), F2 (route-coverage spec misses 11 controllers / 88 routes; all compliant), F3 (stale TPM text), F4 (stale docs). A1, A5, A8, A11 re-verified open. Roadmap of 21 items with sizes and blocking decisions; recommends GST correctness before the Mould Master. Matrix and §3, §5–§8, §10, §11, §13 updated. Docs only. | unit 256/256; e2e 318/319 (F1; 12/12 ×3 on re-run); browser 95/95; ad-hoc route check |
 | 2026-11-26 | **D8 slice 7 — pilot exit and unified mode** (plan §13; owner decisions 2026-11-25). Migration `20261126100000_d8_unified_mode`: `production_pilot_signoffs` (RLS, insert-only), unified-mode triggers (new legacy machine entries only as correction replacements, legacy machine entries frozen, machine-made product entries refused outside a run), mode-move guard (legacy ⇄ pilot ⇄ unified; unified needs a sign-off from the current pilot), orders only for pilot/unified, corrections keep order and product. Shared recording-mode advisory lock (shared for production writes, exclusive for the switch). `GET /production-readiness` (8 checks), `POST /production-readiness/signoff` (`production.signoff`). Super Admin move to unified re-runs every check in the switch transaction; audit carries the checks and the sign-off. Frontend: Pilot readiness page, Super Admin verification panel, closed machine daily entry, product daily entry limited to non-machine-made products, locked legacy history. | [TEST-PG] e2e +14; [TEST-UNIT] 256; browser 95/95; dev DB untouched |

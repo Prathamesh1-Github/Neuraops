@@ -1,4 +1,4 @@
-# Session handoff: NeuraOps — after post-D8 stabilisation, before GST milestone 1
+# Session handoff: NeuraOps — after A8, A11 and the GST milestone-1 contract
 
 Written 2026-11-26 for a **new session**. Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
 
@@ -13,14 +13,18 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
   - docs refreshed.
 
   Totals: **✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8**.
-- **Branch:** `feature/operations-intelligence`. **7 commits ahead of `origin`, not pushed** (push only when the owner asks). Never merge.
+- **Decision closure (later on 2026-11-26):**
+  - **A8 done** (`7f7a35e`): master `PUT/PATCH` refuse stock changes; the stock card is the controlled path;
+  - **A11 done** (`0f85ec6`): stock data-quality checks read the stock movement ledger, with causes and a duplicate check; report only;
+  - **GST milestone-1 contract** (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md`, docs only.
+- **Branch:** `feature/operations-intelligence`. **11 commits ahead of `origin`, not pushed** (push only when the owner asks). Never merge.
 - **Dev DB `neuraops`:** untouched. 13 migrations, no D8 objects.
 - **Waiting for the owner:**
   - **Stage A** approval;
-  - GST decisions **G1–G10** (G2–G7 and G9 unblock GST milestone 1);
-  - **A8** approval;
+  - GST: approval of the proposed G2–G7 and G9 rules and answers to Q-G4a…Q-CUT (`docs/GST_MILESTONE_1_CONTRACT.md` §2–§3); the CA checklist (§7); G1, G8, G10;
+  - **A11-R** (new: how to correct a confirmed ledger difference);
   - D1–D5, D14, Q2, Q3.
-- **Next task:** see *NEXT TASK*. Until the owner answers, only independent safe work (A11).
+- **Next task:** see *NEXT TASK*. There is no independent safe work left in this list; wait for the owner.
 
 ## Start here
 
@@ -29,12 +33,16 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
    - `Memory.md` (living state; update it after every task, with evidence labels);
    - this file;
    - `docs/POST_D8_STABILISATION_REPORT.md` (what was done, the A8 plan);
-   - `docs/GST_IMPLEMENTATION_DESIGN.md` and `docs/GST_BUSINESS_DECISIONS.md`;
+   - `docs/GST_MILESTONE_1_CONTRACT.md` (the contract to implement once approved), `docs/GST_IMPLEMENTATION_DESIGN.md` and `docs/GST_BUSINESS_DECISIONS.md`;
    - `docs/POST_D8_BUSINESS_DECISIONS.md` (every open decision);
    - `docs/POST_D8_REMAINING_ROADMAP.md`;
    - `docs/MODULE_COMPLETENESS_MATRIX.md`.
-2. **`git log --oneline -9`** shows, newest first:
-   - the docs commit (this file, the reports, designs and registers);
+2. **`git log --oneline -13`** shows, newest first:
+   - the docs commit (`Memory.md`, this file, matrix, limitations, roadmap, register: A8/A11 status, A11-R);
+   - `d037c2a` docs(gst): milestone 1 contract;
+   - `0f85ec6` fix(intelligence): A11;
+   - `7f7a35e` fix(inventory): A8;
+   - `6f053de` docs: stabilisation report, GST design and registers;
    - `7d0054f` fix(operations): TPM readiness;
    - `d86a915` feat(audit): A5 audit events;
    - `cade101` test(intelligence): 15 report values;
@@ -45,8 +53,8 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
 3. **Baseline** from `Backend/` (2026-11-26):
    ```bash
    npm run typecheck && npm run lint && npm run format:check
-   npm test            # 259 unit tests, 34 suites
-   npm run test:e2e    # 349 e2e tests, 28 suites, on neuraops_test — never the dev DB
+   npm test            # 272 unit tests, 35 suites
+   npm run test:e2e    # 379 e2e tests, 30 suites, on neuraops_test — never the dev DB
    cd ../Frontend && npx tsc -b && npx eslint . && npm run build   # 0 errors, 23 warnings (baseline)
    export PATH=/opt/homebrew/opt/postgresql@18/bin:$PATH
    cd .. && Frontend/scripts/production-run-smoke/run.sh   # 95/95, before 20:15 local time
@@ -71,7 +79,8 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
   - **do not start the Mould Master** until the D8 rollout is accepted;
   - **do not start procurement** (owner, 2026-11-26).
 - **GST:** do not implement tax behaviour until the owner approves the decisions and scope. Never rewrite issued invoices.
-- **A8:** no breaking stock-edit change without explicit approval.
+- **A8:** approved and done. Do not reintroduce stock changes through master-data updates; stock moves only through movements (stock card, GRN, production, delivery, correction).
+- **`npm run db:migrate` is `prisma migrate dev` on `neuraops`:** never run it (orphan-migration rule; it would also apply the D8 migrations = Stage A). Migrations reach `neuraops_test` through the e2e suite, and the dev DB through `migrate deploy` only after approval and a backup.
 - **Verified claims only.** Never weaken a safeguard or a test to make it pass. Every defect fix needs a test that fails on the old code (a temporary `git worktree` at `HEAD`, in the scratchpad, is a clean way to show it).
 - **Business decisions** touching money, stock, production history, permissions, tenancy or irreversible data: stop and present the question, the options, a recommendation and the consequences.
 - **Coding:**
@@ -90,17 +99,22 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
 
 The registers already hold the options and recommendations; do not repeat the analysis.
 
-**2. Safe work that needs no decision:**
-- **A11:** base the data-quality check `stock-unreconciled` (`intelligence/data-quality.ts:247`) on the stock movement ledger. Its fix text still says "planned stock ledger". It needs ledger sums in the report dataset. A test must fail on the current code (a counted adjustment that lowers stock).
+**2. Safe work that needs no decision:** none left (A11 done). Do not start the Mould Master or procurement.
 
-**3. After G2–G7 and G9 are decided: GST milestone 1** = GST-1 (masters) + GST-2 (calculation, snapshot, immutability, legacy flag) + GST-3 (printing). Follow the design's §4–§7:
+**3. After G2–G7 and G9 are approved: GST milestone 1** = GST-1 (masters) + GST-2 (calculation, snapshot, immutability, legacy flag) + GST-3 (printing). Follow `docs/GST_MILESTONE_1_CONTRACT.md` (rules §2, plan §4, invariants, tests §5, migration and rollback §6), and the design's §4–§7:
 - one additive migration (after the D8 migrations; tested on `neuraops_test` and a scratch DB; never the dev DB without approval);
 - calculation in integer paise in `ledgers/gst.ts`;
 - legacy invoices flagged and printed as issued.
 
-**4. After A8 approval:** stabilisation report §5 (S). Move the 4 e2e tests that use master `PUT` for stock to `/inventory/adjustments`.
+**4. Not run this session:** the browser walkthrough (it was after 20:15). Run it at the start of the next session as a baseline (expected 95/95; A8 touched no D8 screen).
 
-## What changed in this session (2026-11-26)
+## What changed later on 2026-11-26 (A8, A11, GST contract)
+
+- `masters/master-crud.service.ts`: a subclass that holds stock declares `stockField`. `update()` compares the stored stock before and after the write, under the row lock, and throws `CodedError(400, STOCK_EDIT_REFUSED)` if it changed. `recordStockEdit` is gone. Raw materials, packaging and products use it.
+- `inventory/ledger-reconciliation.ts` (pure): `balanceDiscrepancies`, `duplicateEffects`, `describe*`. `IntelligenceService.stockLedgerFacts(ds)` loads the facts (groupBy; the latest movement only for the items shown). It runs only for the data-quality endpoint and only with `inventory.view`, so reports do not pay for it. `Dataset.stockLedger` is optional; without it the two stock checks examine nothing (pilot readiness only uses Production checks).
+- New e2e suites: `stock-edit-control` (21), `stock-ledger-data-quality` (9; it builds discrepancies with `t.owner`, which bypasses RLS).
+
+## What changed in the stabilisation session (2026-11-26)
 
 - `src/common/auth/route-inventory.ts`: routes read from Nest metadata, starting from `AppModule`. It is used by:
   - `route-coverage.spec.ts` (unit; also cross-checks every `@Controller` in `src/`);

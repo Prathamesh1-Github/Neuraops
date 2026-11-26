@@ -30,8 +30,8 @@ Each item is a full vertical slice: DB → rules → API → UI → permissions 
 | 3a | **GST milestone 1:** GST-1 masters (state codes, customer registration type and billing/ship-to state, product HSN/rate/taxability), GST-2 calculation + invoice snapshot + immutability + legacy flag, GST-3 printed invoice / bill of supply | #25 → ✅, #6, #24 | M+M+S | **G2, G3, G4, G5, G6, G7, G9** | — |
 | 3b | GST-4 credit and debit notes as GST documents | #25, #29 | M | **G8** | 3a |
 | 3c | GST-5 history (review list; any correction workflow) and GST-6 tax reports | #25, #32 | S–M | **G1** | 3a |
-| 4a | **A8**: refuse stock changes on master `PUT/PATCH` (plan in the stabilisation report §5) | #9 | S | **A8 approval** | — |
-| 4b | **A11**: base the data-quality stock check on the stock ledger | #9, #3 | S | none | — |
+| 4a | ✅ **A8** done 2026-11-26 (`7f7a35e`): master `PUT/PATCH` refuse stock changes | #9 | S | — | — |
+| 4b | ✅ **A11** done 2026-11-26 (`0f85ec6`): stock data-quality checks on the ledger | #9, #3 | S | — | — |
 | 5 | **D8 Stage B**: sign-off, Shivneri to unified | #15 | S (ops) | pilot complete, sign-off, separate approval | 0 |
 | 6 | **Mould Master (D12)**: moulds, cavities, mould ↔ machine/product, mould on the run, shot counter, mould maintenance | #5 → ✅, #4, #22, #15 | L | **D8 rollout accepted** | 0, 5 |
 | 7 | **Purchasing**: requisition → PO → approval → receipt against PO; GRN cancel; purchase return | #10 → ✅, #11 | L | **D14**; owner said not yet | — |
@@ -51,7 +51,7 @@ Each item is a full vertical slice: DB → rules → API → UI → permissions 
 
 ## Recommended next milestone
 
-**GST milestone 1 (3a)**, once G2–G7 and G9 are decided. **In parallel:** Stage A (owner approval), A8 (once approved) and A11.
+**GST milestone 1 (3a)**, once G2–G7 and G9 are decided as proposed in [GST_MILESTONE_1_CONTRACT.md](GST_MILESTONE_1_CONTRACT.md) (with its open questions and the CA checklist). **In parallel:** Stage A (owner approval). A8 and A11 are done.
 
 GST comes before the Mould Master because:
 - it fixes a compliance defect on every inter-state invoice;
@@ -62,8 +62,8 @@ GST comes before the Mould Master because:
 
 All recorded in [POST_D8_BUSINESS_DECISIONS.md](POST_D8_BUSINESS_DECISIONS.md) and [GST_BUSINESS_DECISIONS.md](GST_BUSINESS_DECISIONS.md):
 - Stage A;
-- G1–G10;
-- A8;
+- G1–G10 (and the contract's questions Q-G4a…Q-CUT);
+- A11-R;
 - D1–D5;
 - D14;
 - Q2;
