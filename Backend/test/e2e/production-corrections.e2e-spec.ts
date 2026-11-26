@@ -122,7 +122,12 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
     [ids.a] = (await save([run('IMM-1', 0, 8, 'Day')])).map((r) => r.productionId);
     ids.aPe = (await t.owner.productProduction.findFirstOrThrow({ where: { productionId: ids.a } })).id;
     const before = await stock();
-    const movementsBefore = await t.owner.stockMovement.findMany({ where: { referenceId: ids.aPe } });
+    // Ordered by id: both movements of one save share a createdAt, so an unordered read can come back either way.
+    const movementsBefore = await t.owner.stockMovement.findMany({
+      where: { referenceId: ids.aPe },
+      orderBy: { id: 'asc' },
+    });
+    expect(movementsBefore.map((m) => m.movementType).sort()).toEqual(['PRODUCTION_ISSUE', 'PRODUCTION_OUTPUT']);
     const res = await correct(ids.a, { totalUnitsProduced: 3000, scrapUnits: 30, reason: 'Counter read twice' }).expect(
       201,
     );
@@ -163,11 +168,15 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
     });
 
     // Original movements untouched; reversals dated at the original run; the corrected run's movements.
-    expect(await t.owner.stockMovement.findMany({ where: { id: { in: movementsBefore.map((m) => m.id) } } })).toEqual(
-      movementsBefore,
-    );
+    expect(
+      await t.owner.stockMovement.findMany({
+        where: { id: { in: movementsBefore.map((m) => m.id) } },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(movementsBefore);
     const reversals = await t.owner.stockMovement.findMany({
       where: { referenceId: ids.aPe, movementType: 'PRODUCTION_REVERSAL' },
+      orderBy: { id: 'asc' },
     });
     expect(reversals.map((m) => [m.itemCode, m.quantity]).sort()).toEqual([
       ['PF', -3960],
