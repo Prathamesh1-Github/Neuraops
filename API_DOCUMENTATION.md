@@ -91,7 +91,7 @@ Module: `reports` (included for every company). Every route needs `reports.view`
 |---|---|---|
 | GET | `/intelligence/catalog` | Report catalogue with availability and whether the caller can open each report |
 | GET | `/intelligence/kpis` | KPI registry (formula, unit, inputs, aggregation, thresholds, version) |
-| GET | `/intelligence/data-quality` | Data quality checks (`days`, 7–365, default 90) |
+| GET | `/intelligence/data-quality` | Data quality checks (`days`, 7–365, default 90). A11: with `inventory.view`, `stock-unreconciled` compares every item's stored balance with the sum of its stock movements (all time; same tolerance as `/inventory/reconciliation`; zero stock without movements is in order) and names the cause per item (no movement, changed after the last movement, movements do not add up); `stock-ledger-duplicate` lists documents that moved the same item the same way more than once and items with several opening balances. Report only: nothing is repaired |
 | GET | `/intelligence/reports/:key` | Run a report (`from`, `to`, `compare`, filters, options) |
 | GET | `/intelligence/reports/:key/export` | The same report as CSV |
 

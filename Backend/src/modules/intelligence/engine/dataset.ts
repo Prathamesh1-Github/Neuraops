@@ -1,5 +1,6 @@
 import { addDays, dayKey, startOfDay } from '../../../common/utils/dates';
 import { BadRequestError } from '../../../common/errors/app-errors';
+import type { StockLedgerFacts } from '../../inventory/ledger-reconciliation';
 
 /**
  * Plain records the report builders work on. The service loads them once per request (tenant-scoped
@@ -236,6 +237,11 @@ export interface Dataset {
   productionOrders?: ProductionOrderRec[];
   invoices: InvoiceRec[];
   finances: FinanceRec[];
+  /**
+   * A11: stock movement ledger facts for the stock data-quality checks. Loaded only by the data-quality
+   * endpoint (`IntelligenceService.stockLedgerFacts`); without it those checks examine nothing.
+   */
+  stockLedger?: StockLedgerFacts;
 }
 
 export const FILTER_KEYS = ['machine', 'product', 'shift', 'customer', 'supplier', 'material'] as const;

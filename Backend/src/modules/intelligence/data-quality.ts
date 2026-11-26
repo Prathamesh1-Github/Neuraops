@@ -1,9 +1,16 @@
-import { addDays, dayKey, startOfDay } from '../../common/utils/dates';
+import { dayKey, startOfDay } from '../../common/utils/dates';
 import type { PermissionKey } from '../access/catalog';
-import { fifoLayers, materialMovements, productMovements, stockAt } from './calc/inventory';
+import { fifoLayers } from './calc/inventory';
 import type { Dataset } from './engine/dataset';
 import { groupBy, pctChange, sum } from './engine/stats';
 import { matchHistory, REASON_LABELS } from '../production/history-link';
+import {
+  balanceDiscrepancies,
+  describeBalance,
+  describeDuplicate,
+  duplicateEffects,
+  type LedgerItem,
+} from '../inventory/ledger-reconciliation';
 
 /**
  * Data quality checks over the data the reports use. Each check names the permission needed to see it,
@@ -27,7 +34,15 @@ type Check = Omit<DataQualityIssue, 'count' | 'checked' | 'samples'> & {
   run: (ds: Dataset, from: Date) => { count: number; checked: number; samples: string[] };
 };
 
-const take = (xs: string[]) => xs.slice(0, 10);
+/** Sample records shown per check. */
+export const DATA_QUALITY_SAMPLES = 10;
+const take = (xs: string[]) => xs.slice(0, DATA_QUALITY_SAMPLES);
+
+/** Every stock-holding item with its stored balance (A11). */
+export const ledgerItems = (ds: Dataset): LedgerItem[] => [
+  ...ds.materials.map((m) => ({ type: m.type, id: m.id, code: m.code, uom: m.uom, balance: m.stock })),
+  ...ds.products.map((p) => ({ type: 'product' as const, id: p.id, code: p.code, uom: 'units', balance: p.stock })),
+];
 
 const CHECKS: Check[] = [
   {
@@ -245,29 +260,38 @@ const CHECKS: Check[] = [
   },
   {
     id: 'stock-unreconciled',
-    title: 'Stock does not reconcile with transactions',
+    title: 'Stock balance does not match the stock ledger',
     module: 'Inventory',
     severity: 'high',
     description:
-      'Reversing receipts, consumption and deliveries from today’s stock gives negative stock at an earlier date.',
-    impact: 'Stock was changed outside transactions; opening/closing stock and valuation history are unreliable.',
-    fix: 'Record stock adjustments with reasons (planned stock ledger) instead of editing stock levels.',
+      'For each raw material, packaging material and product, the stored stock balance is compared with the sum of its stock movements (all time). An item with no stock and no movement is in order.',
+    impact:
+      'Stock changed outside a recorded transaction, or a movement is missing or wrong: stock value, cover, ageing and valuation history are unreliable for these items.',
+    fix: 'Open the item’s stock card to find where the balance and the movements part. Do not use a counted adjustment to hide the difference: it moves the balance and the ledger by the same amount, so the difference stays. Nothing is corrected automatically; report the item to the Company Admin (correction method: decision A11-R).',
     requires: ['inventory.view'],
-    run: (ds, from) => {
-      const mm = materialMovements(ds);
-      const pm = productMovements(ds);
-      const bad: string[] = [];
-      const dates: Date[] = [];
-      for (let d = startOfDay(from); d <= ds.today; d = addDays(d, 7)) dates.push(d);
-      for (const m of ds.materials) {
-        const worst = Math.min(...dates.map((d) => stockAt(m.stock, mm.get(m.code), d)));
-        if (worst < -1e-6) bad.push(`${m.code}: rebuilt stock reaches ${worst.toFixed(2)} ${m.uom}`);
-      }
-      for (const p of ds.products) {
-        const worst = Math.min(...dates.map((d) => stockAt(p.stock, pm.get(p.id), d)));
-        if (worst < -1e-6) bad.push(`${p.code}: rebuilt stock reaches ${Math.round(worst)} units`);
-      }
-      return { count: bad.length, checked: ds.materials.length + ds.products.length, samples: take(bad) };
+    run: (ds) => {
+      const items = ledgerItems(ds);
+      if (!ds.stockLedger) return { count: 0, checked: 0, samples: [] };
+      const bad = balanceDiscrepancies(items, ds.stockLedger);
+      return { count: bad.length, checked: items.length, samples: take(bad.map(describeBalance)) };
+    },
+  },
+  {
+    id: 'stock-ledger-duplicate',
+    title: 'Stock movement recorded more than once',
+    module: 'Inventory',
+    severity: 'high',
+    description:
+      'The same document (GRN, production entry, invoice) moved the same item the same way more than once, or an item has several opening balances.',
+    impact:
+      'The document’s stock effect is counted twice. The balance can still agree with the ledger when both counted it twice.',
+    fix: 'Check the document and the item’s stock card. Nothing is corrected automatically; once the physical stock is confirmed, the Company Admin decides the correction (decision A11-R).',
+    requires: ['inventory.view'],
+    run: (ds) => {
+      const items = ledgerItems(ds);
+      if (!ds.stockLedger) return { count: 0, checked: 0, samples: [] };
+      const bad = duplicateEffects(items, ds.stockLedger);
+      return { count: bad.length, checked: items.length, samples: take(bad.map(describeDuplicate)) };
     },
   },
   {

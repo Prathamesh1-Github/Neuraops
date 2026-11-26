@@ -5,7 +5,9 @@ import { addDays, startOfDay } from '../../common/utils/dates';
 import { PrismaService } from '../../database/prisma.service';
 import { KPIS } from './catalog/kpi-registry';
 import { REPORT_BY_KEY, REPORTS, SECTIONS } from './catalog/report-catalog';
-import { runDataQuality } from './data-quality';
+import { DATA_QUALITY_SAMPLES, ledgerItems, runDataQuality } from './data-quality';
+import { balanceDiscrepancies, type LedgerTotals, type StockLedgerFacts } from '../inventory/ledger-reconciliation';
+import { ITEM_TYPE_LABEL } from '../inventory/stock-ledger';
 import { FILTER_KEYS, resolvePeriod, type Dataset, type Filters, type ReportContext } from './engine/dataset';
 import type { ReportResult } from './engine/types';
 import { canOpen, runReport } from './reports';
@@ -100,6 +102,7 @@ export class IntelligenceService {
     const today = new Date();
     const from = addDays(startOfDay(today), -(days - 1));
     const ds = await this.load(addDays(startOfDay(today), -MAX_HISTORY_DAYS), today);
+    if (caller.can('inventory.view')) ds.stockLedger = await this.stockLedgerFacts(ds);
     const issues = runDataQuality(ds, from, caller.can);
     return {
       days,
@@ -112,6 +115,79 @@ export class IntelligenceService {
           ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(z.severity),
       ),
     };
+  }
+
+  /**
+   * A11: what the stock data-quality checks need from the stock movement ledger, scoped to the caller's
+   * company by PrismaService (and RLS). All time, not the report period: a balance is the sum of every
+   * movement. The latest movement is looked up only for the items shown as samples.
+   */
+  async stockLedgerFacts(ds: Dataset): Promise<StockLedgerFacts> {
+    const [groups, repeated] = await Promise.all([
+      this.prisma.stockMovement.groupBy({
+        by: ['itemType', 'itemId', 'movementType'],
+        _sum: { quantity: true },
+        _count: { _all: true },
+      }),
+      this.prisma.stockMovement.groupBy({
+        by: ['itemType', 'itemId', 'movementType', 'referenceType', 'referenceId'],
+        where: { referenceId: { not: null } },
+        _sum: { quantity: true },
+        _count: { _all: true },
+        _min: { referenceNumber: true },
+        having: { id: { _count: { gt: 1 } } },
+      }),
+    ]);
+    const totals = new Map<string, LedgerTotals>();
+    for (const g of groups) {
+      const type = ITEM_TYPE_LABEL[g.itemType];
+      const k = `${type}:${g.itemId}`;
+      const t = totals.get(k) ?? { type, id: g.itemId, movements: 0, sum: 0, openings: 0 };
+      t.movements += g._count._all;
+      t.sum += g._sum.quantity ?? 0;
+      if (g.movementType === 'OPENING') t.openings += g._count._all;
+      totals.set(k, t);
+    }
+    const facts: StockLedgerFacts = {
+      totals: [...totals.values()],
+      last: [],
+      duplicates: repeated.map((r) => ({
+        type: ITEM_TYPE_LABEL[r.itemType],
+        id: r.itemId,
+        movementType: r.movementType,
+        referenceType: r.referenceType,
+        referenceId: r.referenceId,
+        referenceNumber: r._min.referenceNumber,
+        times: r._count._all,
+        quantity: r._sum.quantity ?? 0,
+      })),
+    };
+    const shown = balanceDiscrepancies(ledgerItems(ds), facts).slice(0, DATA_QUALITY_SAMPLES);
+    const latest = await Promise.all(
+      shown.map(({ item }) =>
+        this.prisma.stockMovement.findFirst({
+          where: { itemType: ITEM_TYPE_OF[item.type], itemId: item.id },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { createdAt: true, movementType: true, referenceNumber: true, balanceAfter: true },
+        }),
+      ),
+    );
+    facts.last = shown.flatMap(({ item }, i) => {
+      const m = latest[i];
+      return m
+        ? [
+            {
+              type: item.type,
+              id: item.id,
+              at: m.createdAt,
+              movementType: m.movementType,
+              reference: m.referenceNumber,
+              balanceAfter: m.balanceAfter,
+            },
+          ]
+        : [];
+    });
+    return facts;
   }
 
   /** Load the records reports work on, scoped to the caller's company by PrismaService. */
@@ -418,3 +494,5 @@ function materialFields(m: {
     preferredSuppliers: m.preferredSuppliers,
   };
 }
+
+const ITEM_TYPE_OF = { raw: 'RAW_MATERIAL', packaging: 'PACKAGING', product: 'PRODUCT' } as const;
