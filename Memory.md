@@ -119,7 +119,7 @@ Moulds · purchase orders/requisitions · GRN reversal and purchase returns · m
 | D5 | Money precision | 🟥 awaiting owner | `double precision` everywhere | `numeric(14,2)` / qty `numeric(14,4)` after dry run + backup | Phase 11 |
 | D6 | Stock movement ledger | 🟩 approved | **implemented, tested**; not applied to dev DB | — | Phases 2, 6, 7 |
 | D7 | Invoice cancellation | 🟩 approved | Cancelled/Draft refused; credit note required; tested | — | — |
-| D8 | Machine vs product entry | 🟩 decided 2026-11-21 (unified run record + production orders); approach A + Q1–Q7 approved; slice 4 decisions 1–7 approved 2026-11-22; pilot exit criteria, unified behaviour and slice 5 choices 1–3 approved 2026-11-25; slices 1–7 built (not on dev DB); three slice 7 interpretations to confirm (register) | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
+| D8 | Machine vs product entry | 🟩 decided 2026-11-21 (unified run record + production orders); approach A + Q1–Q7 approved; slice 4 decisions 1–7 approved 2026-11-22; pilot exit criteria, unified behaviour and slice 5 choices 1–3 approved 2026-11-25; slice 7 interpretations approved 2026-11-26 (sign-off needs explicit readiness confirmation; migration `d8_signoff_readiness`); slices 1–7 built (not on dev DB); Stage A preflight ready (`docs/D8_STAGE_A_PREFLIGHT.md`) | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
 
 **Open questions raised 2026-11-18 (not yet in the register):** (Q1) GST: how to treat already-issued intra-state invoices when adding IGST; is HSN mandatory? (Q2) Accounting scope: full GL/GST returns or Tally export? (Q3) Multi-line sales orders and how to map history.
 
@@ -167,12 +167,15 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **Known bugs/defects:** A1 GST type and HSN missing on invoices; A8 master `PUT` accepts a stock change with a generic reason.
 - **Blockers:** owner decisions D1–D5, D8. (The dev-DB blocker is resolved, see below.)
 - **Dev DB (rebuilt 2026-11-20 at the owner's request):** the old `neuraops` DB (1 company, 2 users, orphan `process_intelligence` migration, no `stock_movements`) was backed up to `Backend/backups/neuraops-before-demo-environment-20261120-122424.dump` and replaced by a fresh DB built with `prisma migrate deploy` (3 migrations: init, multi_tenancy, stock_movements; **no orphan objects**) and loaded with `npm run demo:environment`. The empty local folder `prisma/migrations/20261115120000_process_intelligence/` (untracked; it made `migrate deploy` fail with P3015) was removed. The DB's timezone is set to UTC (see A10). Contents: Super Admin `superadmin@neuraops.example`; **Shivneri Polypack Pvt Ltd** (Pune, PET preforms/caps/bottles, all modules, 8 users, 1 pending invitation) and **Rajhans Closures & Containers LLP** (Vapi, paint containers and closures, custom role "Quality Inspector", 1 deactivated employee, finance module rejected then re-requested → PENDING for the Super Admin); 2026-08-20 → 2026-11-20 of activity: 94 orders, 233 dispatches/invoices, 125 GRNs, 559 shift entries, 2,320 stock movements, monthly finance Aug–Oct (Shivneri). Passwords were given to the owner in chat, not stored here.
-- **Next immediate task (2026-11-26):** owner review of D8 slices 4b–7. Everything after `f771b80` is local only; `origin` is at `f771b80`. Then three approvals:
-  - the slice 7 interpretations: working days, machine-made, and the Company Admin also holding `production.signoff` (register);
-  - stage A of the dev-DB rollout (6 migrations, link Shivneri, pilot) per `docs/D8_ROLLOUT_PROCEDURE.md`, and later stage B (sign-off, unified);
-  - pushing the branch.
+- **Next immediate task (2026-11-26):** the **fresh 35-capability audit** (owner request, 2026-11-26), which starts the next session (see `SESSION_HANDOFF.md`). D8 is handed over:
+  - slices 1–7 and the sign-off follow-up are committed and pushed to `origin/feature/operations-intelligence` (not merged);
+  - the Stage A preflight is `docs/D8_STAGE_A_PREFLIGHT.md`.
 
-  Mould Master only after that. Do not apply migrations, run the linker or change any company's mode on `neuraops` without the owner's explicit approval. ERP roadmap next: **GST invoice correctness**.
+  **Waiting for the owner:**
+  - explicit approval of Stage A on `neuraops` (7 migrations, link Shivneri 254, Shivneri to pilot);
+  - Stage B stays gated behind pilot completion (10 production days, all checks) and a sign-off.
+
+  Until then, do not touch `neuraops`: read-only SELECTs only, and only when needed. No Mould Master until the D8 rollout is accepted. ERP roadmap next after the audit: **GST invoice correctness**.
 
 ## 12. Technical risks and known issues
 
@@ -192,6 +195,11 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 
 ## 13. Testing status (re-run 2026-11-21; demo environment 2026-11-21)
 
+- **2026-11-26, D8 slice 7 follow-up (owner decision: sign-off conditions):**
+  - migration `20261126110000_d8_signoff_readiness`: fresh DB with all 20 migrations, no drift;
+  - e2e `production-unified-mode` 14/14: a missing readiness confirmation gives 400; the DB refuses a sign-off row without it; a Company Admin sign-off is accepted; the audit row carries the signer, role, time and confirmations;
+  - browser walkthrough 95 checks, including both confirmations in the DB and the audit row;
+  - Stage A preflight from read-only SELECTs: Shivneri `6affee05e05fdade26204698` 254 exact matches / 0 unmatched; Rajhans `6affee0c7c677471213c2e57` 305 / 0; checksums unchanged.
 - **2026-11-26, D8 slice 7 (pilot exit and unified mode):**
   - backend: unit **256/256** (+9 `pilot-readiness.rules.spec.ts`); e2e: see the commit's results line (`production-unified-mode.e2e-spec.ts` 14 tests);
   - migration `20261126100000_d8_unified_mode`: fresh scratch DB, every migration, no drift;

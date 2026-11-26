@@ -1,9 +1,9 @@
 # D8 rollout procedure (dev database `neuraops`)
 
-**Status:** prepared on 2026-11-25; rehearsed again with all six migrations on a copy on 2026-11-26. **Not executed against `neuraops`.** Every step that writes to `neuraops` needs the owner's explicit approval first.
+**Status:** prepared on 2026-11-25; the first six migrations rehearsed on a copy on 2026-11-26; the seventh (`d8_signoff_readiness`, added after the owner's 2026-11-26 decision) verified on a fresh database and the test database, and rehearsed on the copy in step 3. Preflight: [D8_STAGE_A_PREFLIGHT.md](D8_STAGE_A_PREFLIGHT.md). **Not executed against `neuraops`.** Every step that writes to `neuraops` needs the owner's explicit approval first.
 
 The rollout has two stages, each approved separately by the owner:
-- **Stage A, pilot:** apply the six pending D8 migrations, link Shivneri's history, and move Shivneri (only) to `pilot`. Rajhans stays `legacy`.
+- **Stage A, pilot:** apply the seven pending D8 migrations, link Shivneri's history, and move Shivneri (only) to `pilot`. Rajhans stays `legacy`.
 - **Stage B, unified:** at least 10 production days later, once every pilot check passes, the Production Manager signs off and the Super Admin moves Shivneri to `unified`.
 
 ## What changes
@@ -16,10 +16,11 @@ The rollout has two stages, each approved separately by the owner:
 | `20261122170000_d8_corrections` | adds `superseded_at/by` (NULL) + `production_corrections` + freeze triggers |
 | `20261125100000_d8_production_orders` | adds production orders, order history and overruns + `production_order_id` (NULL) on both run tables |
 | `20261126100000_d8_unified_mode` | adds `production_pilot_signoffs` and triggers that act only for a company in `unified` mode (none until stage B), plus the mode-move guard and the two slice 5 rules (orders for pilot/unified companies; a correction keeps the run's order) |
+| `20261126110000_d8_signoff_readiness` | adds `production_pilot_signoffs.operational_readiness` (the table is empty on `neuraops`) and requires it, with the no-critical-defects confirmation, for the move to unified |
 
-All six are additive. No existing quantity, stock level, stock movement, OEE figure, money amount or finance record changes. The only data change in the whole procedure is step 6, which sets the history link on exact one-to-one matches.
+All seven are additive. No existing quantity, stock level, stock movement, OEE figure, money amount or finance record changes. The only data change in the whole procedure is step 6, which sets the history link on exact one-to-one matches.
 
-## Rehearsal on a copy (2026-11-26, all six migrations)
+## Rehearsal on a copy (2026-11-26, the first six migrations)
 
 - A copy of `neuraops`, taken with a read-only `pg_dump` and restored into `neuraops_rollout_dryrun`, was used.
 - **Copy contents:** 13 migrations; 559 machine entries and 559 product entries; 2,320 stock movements; 233 invoices.
@@ -62,7 +63,7 @@ Run from `Backend/`. `$DEV` is the `neuraops` URL from `Backend/.env`. Stop at a
    DATABASE_URL="$DEV" npx prisma migrate deploy
    DATABASE_URL="$DEV" npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
    ```
-   - `status` must list exactly the 6 migrations above;
+   - `status` must list exactly the 7 migrations above;
    - `diff` must report no difference;
    - **never** use `migrate dev` or `migrate reset`.
 
