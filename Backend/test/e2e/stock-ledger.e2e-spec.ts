@@ -195,17 +195,23 @@ describe('Stock movement ledger (e2e)', () => {
     });
   });
 
-  it('a stock change on the master record is an adjustment too', async () => {
+  it('a stock change on the master record is refused; a second count is an adjustment (A8)', async () => {
     await t
       .api()
       .put(url(`/rawmaterial/${p.resinId}`))
       .send({ currentStockLevel: 1400 })
-      .expect(200);
+      .expect(400);
+    expect(await latest('raw', p.resinId)).toMatchObject({ movementType: 'adjustment', balanceAfter: 1440.5 });
+    await t
+      .api()
+      .post(url('/inventory/adjustments'))
+      .send({ itemType: 'raw', itemId: p.resinId, countedQuantity: 1400, reason: 'Recount, silo 2' })
+      .expect(201);
     expect(await latest('raw', p.resinId)).toMatchObject({
       movementType: 'adjustment',
       quantity: -40.5,
       balanceAfter: 1400,
-      reason: 'Changed on the master record',
+      reason: 'Recount, silo 2',
     });
   });
 

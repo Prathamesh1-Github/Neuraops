@@ -5,7 +5,7 @@ import { lockRawMaterials } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { RawMaterial } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
-import { MasterCrudService, recordOpeningStock, recordStockEdit } from '../masters/master-crud.service';
+import { MasterCrudService, recordOpeningStock } from '../masters/master-crud.service';
 import { ProductCostService } from '../products/product-cost.service';
 import type { MaterialDto } from './material.dto';
 import { materialToDraft, serializeRawMaterial, validateRawMaterial } from './material.rules';
@@ -15,11 +15,12 @@ export class RawMaterialsService extends MasterCrudService<RawMaterial, Material
   protected readonly names = { label: 'Raw material', listKey: 'rawMaterials', itemKey: 'rawMaterial' };
   protected readonly auditEntity = 'raw_material';
   protected override readonly auditIgnore = ['currentStockLevel'];
+  protected override readonly stockField = 'currentStockLevel';
 
   constructor(
     prisma: PrismaService,
     private readonly costs: ProductCostService,
-    @Optional() private readonly audit?: AuditService,
+    @Optional() audit?: AuditService,
   ) {
     super(prisma, audit);
   }
@@ -41,24 +42,6 @@ export class RawMaterialsService extends MasterCrudService<RawMaterial, Material
         unitValue: row.pricePerUnit,
       },
       row.currentStockLevel,
-    );
-  }
-
-  protected override async afterUpdate(tx: Tx, before: RawMaterial, id: string): Promise<void> {
-    const after = await tx.rawMaterial.findUniqueOrThrow({ where: { id } });
-    await recordStockEdit(
-      this.audit,
-      tx,
-      {
-        itemType: 'RAW_MATERIAL',
-        entityType: 'RawMaterial',
-        id,
-        code: after.rawMaterialCode,
-        name: after.rawMaterialName,
-        unitValue: after.pricePerUnit,
-      },
-      before.currentStockLevel,
-      after.currentStockLevel,
     );
   }
 

@@ -17,7 +17,8 @@ export class RawMaterialsController extends CrudController({
   itemKey: 'rawMaterial',
   sortedBy: 'material code',
   writeNote:
-    'Saving re-costs every product whose bill of materials uses this material. Responses include stockValue and stockStatus.',
+    'Saving re-costs every product whose bill of materials uses this material. Responses include stockValue and stockStatus. ' +
+    'An update cannot change currentStockLevel (400 STOCK_EDIT_REFUSED): use POST /inventory/adjustments.',
   deleteNote: 'Blocked (400) while a product BOM or a stock intake references the material.',
 }) {
   constructor(protected readonly service: RawMaterialsService) {
@@ -42,7 +43,9 @@ export class PackagingMaterialsController extends CrudController({
   listKey: 'materials',
   itemKey: 'material',
   sortedBy: 'material code',
-  writeNote: 'productsUsedFor maps products to how many units fit in one package; deliveries consume whole packages.',
+  writeNote:
+    'productsUsedFor maps products to how many units fit in one package; deliveries consume whole packages. ' +
+    'An update cannot change currentStockLevel (400 STOCK_EDIT_REFUSED): use POST /inventory/adjustments.',
 }) {
   constructor(protected readonly service: PackagingMaterialsService) {
     super();

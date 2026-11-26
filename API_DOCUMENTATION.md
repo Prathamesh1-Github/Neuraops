@@ -167,6 +167,8 @@ Module: `machines`.
 
 Module: `inventory`.
 
+**Stock (A8, 2026-11-26):** `PUT`/`PATCH` never change stock. A `currentStockLevel` that differs from the stored value is refused (400, code `STOCK_EDIT_REFUSED`, field error on `currentStockLevel`) and nothing in the request is saved; the unchanged value is accepted. Correct stock with a counted adjustment, `POST /inventory/adjustments` (`inventory.edit`, reason required, audited as `inventory.stock_adjusted`). Opening stock on `POST` is unchanged (an `OPENING` movement).
+
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/rawmaterial/low-stock` | Raw materials at or below their reorder point |
@@ -180,6 +182,8 @@ Module: `inventory`.
 ### Packaging materials
 
 Module: `inventory`.
+
+**Stock (A8, 2026-11-26):** `PUT`/`PATCH` never change stock. A `currentStockLevel` that differs from the stored value is refused (400, code `STOCK_EDIT_REFUSED`, field error on `currentStockLevel`) and nothing in the request is saved; the unchanged value is accepted. Correct stock with a counted adjustment, `POST /inventory/adjustments` (`inventory.edit`, reason required, audited as `inventory.stock_adjusted`). Opening stock on `POST` is unchanged (an `OPENING` movement).
 
 | Method | Path | Summary |
 |---|---|---|
@@ -232,6 +236,8 @@ Module: `products`.
 ### Products
 
 Module: `products` (`POST /product/cost-preview` needs `products.view`).
+
+**Stock (A8, 2026-11-26):** `PUT`/`PATCH` never change stock. A `currentStock` that differs from the stored value is refused (400, code `STOCK_EDIT_REFUSED`, field error on `currentStock`) and nothing in the request is saved; the unchanged value is accepted. Correct stock with a counted adjustment, `POST /inventory/adjustments` (`inventory.edit`, reason required, audited as `inventory.stock_adjusted`). Opening stock on `POST` is unchanged (an `OPENING` movement).
 
 | Method | Path | Summary |
 |---|---|---|
@@ -445,7 +451,7 @@ The company is always the signed-in user's. Available while the company is onboa
 | GET | `/company/audit-logs` | `settings.audit` | This company's audit log (paginated) |
 
 **Audited ERP events** (`action`, recorded in the same transaction as the change; `metadata` holds the record and, for edits, `changes: { field: { from, to } }`). Added 2026-11-26 (A5):
-- master data: `raw_material.*`, `packaging_material.*`, `product.*`, `machine.*`, `supplier.*`, `customer.*`, `manual_job.*`, `defect_type.*`, `downtime_reason.*` with `.created`, `.updated` (changed fields only; stock levels are audited as `inventory.stock_adjusted`), `.deleted`;
+- master data: `raw_material.*`, `packaging_material.*`, `product.*`, `machine.*`, `supplier.*`, `customer.*`, `manual_job.*`, `defect_type.*`, `downtime_reason.*` with `.created`, `.updated` (changed fields only; stock levels cannot change here since A8 and are audited as `inventory.stock_adjusted` on the stock card), `.deleted`;
 - money and documents: `order.created`, `order.delivered` (invoice number and totals), `order.payment_recorded` (also for payments entered on the sales ledger; pending before and after), `purchase_ledger.payment_recorded` (balance before and after), `purchase_ledger.created`, `grn.created` (stock and last purchase price before and after), `finance.created` / `finance.updated` / `finance.deleted`;
 - production: `production.machine_entry_updated` (changed fields, OEE before and after).
 

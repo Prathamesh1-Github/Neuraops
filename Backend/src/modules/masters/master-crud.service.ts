@@ -1,4 +1,5 @@
-import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
+import { HttpStatus } from '@nestjs/common';
+import { BadRequestError, CodedError, NotFoundError } from '../../common/errors/app-errors';
 import { mergeDefined, type JsonObject } from '../../common/serialization/json';
 import { currentCompanyId } from '../../common/context/request-context';
 import type { PrismaService, Tx } from '../../database/prisma.service';
@@ -33,6 +34,14 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
   protected abstract readonly auditEntity: string;
   /** Draft fields left out of the audited changes (stock levels are audited as stock adjustments). */
   protected readonly auditIgnore: readonly string[] = [];
+  /**
+   * Draft field holding the item's stock level, for masters that hold stock (A8). An update never
+   * changes stock: a value that differs from the stored one is refused (400 `STOCK_EDIT_REFUSED`) and
+   * the transaction rolls back. Stock moves only through controlled transactions — the stock card's
+   * counted adjustment (`POST /inventory/adjustments`), receipts, production, deliveries and
+   * corrections — each of which posts a stock movement. Opening stock on create is allowed.
+   */
+  protected readonly stockField?: string;
 
   constructor(
     protected readonly prisma: PrismaService,
@@ -105,6 +114,8 @@ export abstract class MasterCrudService<Row extends { id: string }, Draft extend
       if (!existing) throw new NotFoundError(`${this.names.label} not found`);
       const draft = await this.prepare(mergeDefined(this.toDraft(existing), input), existing, tx);
       await this.write(tx, id, draft);
+      if (this.stockField)
+        refuseStockChange(this.stockField, this.toDraft(existing), this.toDraft(await this.require(id, tx)));
       await this.afterSave(tx, id);
       await this.afterUpdate(tx, existing, id);
       const changes = changedFields(
@@ -213,43 +224,22 @@ export async function recordOpeningStock(tx: Tx, item: StockItemRef, quantity: n
   ]);
 }
 
+export const STOCK_EDIT_REFUSED = 'STOCK_EDIT_REFUSED';
+export const STOCK_EDIT_MESSAGE =
+  'Stock cannot be changed on the master record. Record a counted adjustment on the stock card.';
+export const STOCK_EDIT_FIELD = 'Change stock with a counted adjustment on the stock card';
+
 /**
- * A stock level changed directly on the master record (not by a GRN, production or delivery), e.g. a
- * correction through PUT: recorded as an ADJUSTMENT movement and audited. No-op when unchanged.
+ * A8: an update must leave the stored stock level as it was. Compared on the stored rows (before and
+ * after the write, under the row lock), so any input that would change it — a new number, `null`, a
+ * stale value echoed from an earlier read — is refused, and the rolled-back transaction leaves no
+ * movement and no audit row. Sending the unchanged value is accepted, so forms that echo it still work.
  */
-export async function recordStockEdit(
-  audit: AuditService | undefined,
-  tx: Tx,
-  item: StockItemRef,
-  from: number,
-  to: number,
-  reason = 'Changed on the master record',
-): Promise<void> {
+export function refuseStockChange(field: string, before: object, after: object): void {
+  const from = Number((before as Record<string, unknown>)[field]) || 0;
+  const to = Number((after as Record<string, unknown>)[field]) || 0;
   if (Math.abs(from - to) < 1e-9) return;
-  const change = Math.round((to - from) * 10000) / 10000;
-  await recordMovements(tx, [
-    {
-      itemType: item.itemType,
-      itemId: item.id,
-      itemCode: item.code,
-      itemName: item.name,
-      movementType: 'ADJUSTMENT',
-      quantity: change,
-      balanceAfter: to,
-      unitValue: item.unitValue,
-      reason,
-    },
-  ]);
-  await audit?.record(
-    {
-      action: 'inventory.stock_adjusted',
-      entityType: item.entityType,
-      entityId: item.id,
-      companyId: currentCompanyId() ?? null,
-      metadata: { code: item.code, name: item.name, from, to, change, reason },
-    },
-    tx,
-  );
+  throw new CodedError(HttpStatus.BAD_REQUEST, STOCK_EDIT_MESSAGE, STOCK_EDIT_REFUSED, { [field]: STOCK_EDIT_FIELD });
 }
 
 /** Turn "a, b; c" into ["a","b","c"] — forms may send arrays or comma-separated text. */

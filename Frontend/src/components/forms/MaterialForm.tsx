@@ -105,7 +105,7 @@ export function MaterialForm({ kind }: { kind: 'raw' | 'packaging' }) {
     save: async (vals) => {
       const body: Record<string, unknown> = { ...vals };
       if (!packaging) delete body.productsUsedFor;
-      if (id) delete body.currentStockLevel; // stock changes go through stock intake and production
+      if (id) delete body.currentStockLevel; // the API refuses stock changes on edit (A8): stock card count
       return (id ? api.put(`${endpoint}/${id}`, body) : api.post(endpoint, body)).then((r) => r.data);
     },
     success: () => ({ title: id ? `${packaging ? 'Packaging material' : 'Raw material'} updated` : `${packaging ? 'Packaging material' : 'Raw material'} added`, description: `${v.rawMaterialName} (${v.rawMaterialCode})` }),
@@ -182,7 +182,7 @@ export function MaterialForm({ kind }: { kind: 'raw' | 'packaging' }) {
             required
             suffix={uom}
             disabled={!!id}
-            hint={id ? 'Changes through stock intake, production and dispatch' : 'Quantity on hand today'}
+            hint={id ? 'Changes through stock intake, production and dispatch; correct it with a count on the stock card' : 'Quantity on hand today'}
           />
           <NumberField form={form} name="reorderPoint" label="Reorder point" required suffix={uom} hint="Order more when stock falls to this" />
           <NumberField form={form} name="safetyStockLevel" label="Safety stock" required suffix={uom} hint="Never plan to go below this" />

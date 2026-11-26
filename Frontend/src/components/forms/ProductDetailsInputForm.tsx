@@ -381,7 +381,7 @@ export function ProductDetailsInputForm() {
 
       <FormSection id="inventory" title="Inventory" icon={Warehouse}>
         <FieldGrid cols={4}>
-          <NumberField form={form} name="currentStock" label={id ? 'Current stock' : 'Opening stock'} suffix="units" integer disabled={!!id} hint={id ? 'Changes through production and dispatch' : undefined} />
+          <NumberField form={form} name="currentStock" label={id ? 'Current stock' : 'Opening stock'} suffix="units" integer disabled={!!id} hint={id ? 'Changes through production and dispatch; correct it with a count on the stock card' : undefined} />
           <NumberField form={form} name="minimumStockLevel" label="Minimum stock" required suffix="units" integer />
           <NumberField form={form} name="reorderPoint" label="Reorder point" required suffix="units" integer hint="Plan production at this level" />
           <NumberField form={form} name="leadTime" label="Lead time" required suffix="days" integer />

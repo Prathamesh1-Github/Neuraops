@@ -17,7 +17,8 @@ export class ProductsController extends CrudController({
   sortedBy: 'product code',
   writeNote:
     'totalMaterialCost, totalProductionCost, finalSellingPrice and cycleTime are calculated from the BOM; workflow steps are renumbered. ' +
-    'Products that use this product as a component are re-costed.',
+    'Products that use this product as a component are re-costed. ' +
+    'An update cannot change currentStock (400 STOCK_EDIT_REFUSED): use POST /inventory/adjustments.',
   deleteNote: 'Blocked (400) while orders, production entries or other products (as a component) reference it.',
 }) {
   constructor(protected readonly service: ProductsService) {

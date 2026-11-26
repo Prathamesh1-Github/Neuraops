@@ -185,18 +185,16 @@ describe('Master data (e2e)', () => {
   });
 
   it('low-stock lists materials at or below their reorder point', async () => {
-    await t
-      .api()
-      .put(url(`/rawmaterial/${p.resinId}`))
-      .send({ currentStockLevel: 250 })
-      .expect(200);
+    const count = (countedQuantity: number) =>
+      t
+        .api()
+        .post(url('/inventory/adjustments'))
+        .send({ itemType: 'raw', itemId: p.resinId, countedQuantity, reason: 'Stock count' })
+        .expect(201);
+    await count(250);
     const res = await t.api().get(url('/rawmaterial/low-stock')).expect(200);
     expect(res.body.lowStockMaterials.map((m: { rawMaterialCode: string }) => m.rawMaterialCode)).toEqual(['RM-PET']);
-    await t
-      .api()
-      .put(url(`/rawmaterial/${p.resinId}`))
-      .send({ currentStockLevel: 1000 })
-      .expect(200);
+    await count(1000);
   });
 
   it('deletes unreferenced records', async () => {

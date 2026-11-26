@@ -4,7 +4,7 @@ import type { JsonObject } from '../../common/serialization/json';
 import { lockPackagingMaterials } from '../../database/locks';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { MasterCrudService, recordOpeningStock, recordStockEdit } from '../masters/master-crud.service';
+import { MasterCrudService, recordOpeningStock } from '../masters/master-crud.service';
 import type { PackagingMaterialDto } from './material.dto';
 import { packagingToDraft, serializePackaging, validatePackaging, type PackagingRow } from './material.rules';
 
@@ -15,11 +15,9 @@ export class PackagingMaterialsService extends MasterCrudService<PackagingRow, P
   protected readonly names = { label: 'Packaging material', listKey: 'materials', itemKey: 'material' };
   protected readonly auditEntity = 'packaging_material';
   protected override readonly auditIgnore = ['currentStockLevel'];
+  protected override readonly stockField = 'currentStockLevel';
 
-  constructor(
-    prisma: PrismaService,
-    @Optional() private readonly audit?: AuditService,
-  ) {
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
     super(prisma, audit);
   }
 
@@ -40,24 +38,6 @@ export class PackagingMaterialsService extends MasterCrudService<PackagingRow, P
         unitValue: row.pricePerUnit,
       },
       row.currentStockLevel,
-    );
-  }
-
-  protected override async afterUpdate(tx: Tx, before: PackagingRow, id: string): Promise<void> {
-    const after = await tx.packagingMaterial.findUniqueOrThrow({ where: { id } });
-    await recordStockEdit(
-      this.audit,
-      tx,
-      {
-        itemType: 'PACKAGING',
-        entityType: 'PackagingMaterial',
-        id,
-        code: after.rawMaterialCode,
-        name: after.rawMaterialName,
-        unitValue: after.pricePerUnit,
-      },
-      before.currentStockLevel,
-      after.currentStockLevel,
     );
   }
 

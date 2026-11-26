@@ -292,16 +292,24 @@ describe('Integrity rules from the production-readiness audit (e2e)', () => {
       expect((await get(`/rawmaterial/${p.resinId}`)).rawMaterial.currentStockLevel).toBe(before + 80);
     });
 
-    it('a direct stock correction through the API is audited', async () => {
+    it('a stock correction (counted adjustment on the stock card) is audited', async () => {
       const id = p.resinId;
       const before = (await get(`/rawmaterial/${id}`)).rawMaterial.currentStockLevel;
       await t
         .api()
-        .put(url(`/rawmaterial/${id}`))
-        .send({ currentStockLevel: before - 5 })
-        .expect(200);
+        .post(url('/inventory/adjustments'))
+        .send({ itemType: 'raw', itemId: id, countedQuantity: before - 5, reason: 'Recount after spill' })
+        .expect(201);
       expect(await auditActions('inventory.stock_adjusted')).toEqual(
-        expect.arrayContaining([expect.objectContaining({ code: 'RM-PET', from: before, to: before - 5, change: -5 })]),
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: 'RM-PET',
+            from: before,
+            to: before - 5,
+            change: -5,
+            reason: 'Recount after spill',
+          }),
+        ]),
       );
     });
   });
