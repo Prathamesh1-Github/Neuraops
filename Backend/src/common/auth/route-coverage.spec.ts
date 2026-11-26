@@ -1,88 +1,65 @@
-import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { Controller, Get, HttpException, type ExecutionContext, type Type } from '@nestjs/common';
+import { CONTROLLER_WATERMARK } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
-import { AuthController } from '../../modules/auth/auth.controller';
-import { CompanyAdminController } from '../../modules/company-admin/company-admin.controller';
-import { CustomersController } from '../../modules/customers/customers.controller';
-import { DashboardController } from '../../modules/dashboard/dashboard.controller';
-import { EmailWebhookController } from '../../modules/email/email-webhook.controller';
-import { FinanceController } from '../../modules/finance/finance.controller';
-import { HealthController } from '../../modules/health/health.controller';
-import { LedgersController } from '../../modules/ledgers/ledgers.controller';
-import { MachinesController } from '../../modules/machines/machines.controller';
-import { ManualJobsController } from '../../modules/manual-jobs/manual-jobs.controller';
-import { PackagingMaterialsController, RawMaterialsController } from '../../modules/materials/materials.controllers';
-import { CustomerInsightsController, OrdersController } from '../../modules/orders/orders.controller';
-import { PlatformController } from '../../modules/platform/platform.controller';
-import { ProductProductionController } from '../../modules/product-production/product-production.controller';
-import { ProductionController } from '../../modules/production/production.controller';
-import { ProductsController } from '../../modules/products/products.controller';
-import { StockIntakeController } from '../../modules/stock-intake/stock-intake.controller';
-import { SuppliersController } from '../../modules/suppliers/suppliers.controller';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { AppModule } from '../../app.module';
 import { PERMISSION_KEYS } from '../../modules/access/catalog';
-import { resolveRoutePolicy } from './access.guard';
+import { AccessGuard } from './access.guard';
+import { discoverControllers, routesOf, type InventoryRoute } from './route-inventory';
 
-const CONTROLLERS = [
-  AuthController,
-  CompanyAdminController,
-  PlatformController,
-  EmailWebhookController,
-  HealthController,
-  DashboardController,
-  MachinesController,
-  RawMaterialsController,
-  PackagingMaterialsController,
-  SuppliersController,
-  CustomersController,
-  ManualJobsController,
-  ProductsController,
-  ProductionController,
-  ProductProductionController,
-  StockIntakeController,
-  OrdersController,
-  CustomerInsightsController,
-  LedgersController,
-  FinanceController,
-];
+/**
+ * Route access policies, checked over every controller registered in the application (discovered from
+ * AppModule's metadata, not a hand-kept list), so a new controller or route is covered automatically.
+ * The e2e suite `route-access.e2e-spec.ts` checks the same inventory against the running router and
+ * calls every route without the required access.
+ */
 
-interface Route {
-  route: string;
-  policy: string | undefined;
-  permission: string | undefined;
-}
-
-function routes(): Route[] {
-  const reflector = new Reflector();
-  const out: Route[] = [];
-  for (const ctrl of CONTROLLERS) {
-    const base = Reflect.getMetadata(PATH_METADATA, ctrl) as string;
-    // Walk the prototype chain: CRUD routes are declared on a generated base class.
-    const names = new Set<string>();
-    for (
-      let p = ctrl.prototype as object | null;
-      p && p !== Object.prototype;
-      p = Object.getPrototypeOf(p) as object | null
-    ) {
-      for (const n of Object.getOwnPropertyNames(p)) names.add(n);
+/** Every class in src/ decorated with @Controller (a cross-check that discovery is complete). */
+async function controllersInSource(): Promise<Type[]> {
+  const root = join(__dirname, '..', '..');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'generated' && e.name !== 'node_modules') walk(p);
+      } else if (p.endsWith('.ts') && !p.endsWith('.spec.ts') && readFileSync(p, 'utf8').includes('@Controller(')) {
+        files.push(p);
+      }
     }
-    for (const name of names) {
-      const handler = (ctrl.prototype as unknown as Record<string, unknown>)[name];
-      if (typeof handler !== 'function' || name === 'constructor') continue;
-      const path = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined;
-      if (path === undefined) continue;
-      const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number];
-      const { policy, permission } = resolveRoutePolicy(reflector, handler, ctrl, method);
-      out.push({ route: `${method} /${base}/${path}`.replace(/\/+/g, '/').replace(/\/$/, ''), policy, permission });
+  };
+  walk(root);
+  const found: Type[] = [];
+  for (const f of files) {
+    for (const exp of Object.values((await import(f)) as Record<string, unknown>)) {
+      if (typeof exp === 'function' && Reflect.getMetadata(CONTROLLER_WATERMARK, exp)) found.push(exp as Type);
     }
   }
-  return out;
+  return found;
 }
 
 describe('route access policies', () => {
-  const all = routes();
+  let controllers: Type[];
+  let all: InventoryRoute[];
 
-  it('finds the API routes', () => {
-    expect(all.length).toBeGreaterThan(150);
+  beforeAll(async () => {
+    controllers = await discoverControllers(AppModule);
+    all = routesOf(controllers);
+  });
+
+  it('discovers every controller declared in the source', async () => {
+    const missing = (await controllersInSource()).filter((c) => !controllers.includes(c)).map((c) => c.name);
+    expect(missing).toEqual([]);
+    // Including the controllers added after the original fixed list (OI, maintenance, D8, inventory).
+    for (const name of ['OperationsController', 'MaintenanceController', 'ProductionOrderController'])
+      expect(controllers.map((c) => c.name)).toContain(name);
+  });
+
+  it('finds the API routes, each once', () => {
+    expect(all.length).toBeGreaterThan(250);
+    const dupes = all.map((r) => r.route).filter((r, i, a) => a.indexOf(r) !== i);
+    expect(dupes).toEqual([]);
   });
 
   it('every route declares who may call it (deny by default)', () => {
@@ -98,12 +75,13 @@ describe('route access policies', () => {
 
   it('only authentication, webhooks and health are public', () => {
     const publicRoutes = all.filter((r) => r.policy === 'public').map((r) => r.route);
-    for (const r of publicRoutes) expect(r).toMatch(/^(GET|POST) \/(auth|webhooks|health)/);
+    expect(publicRoutes.length).toBeGreaterThan(0);
+    for (const r of publicRoutes) expect(r).toMatch(/^(GET|POST) \/(auth|webhooks|health)(\/|$)/);
   });
 
   it('platform routes are Super Admin only; company admin routes need a company session', () => {
-    for (const r of all.filter((x) => x.route.includes(' /platform'))) expect(r.policy).toBe('platform');
-    for (const r of all.filter((x) => x.route.includes(' /company'))) expect(r.policy).toBe('company');
+    for (const r of all.filter((x) => x.path.startsWith('/platform'))) expect(r.policy).toBe('platform');
+    for (const r of all.filter((x) => x.path.startsWith('/company'))) expect(r.policy).toBe('company');
   });
 
   it('ERP data routes use the expected modules', () => {
@@ -116,5 +94,46 @@ describe('route access policies', () => {
     expect(perm('POST /rawmaterialstock')).toBe('grn.create');
     expect(perm('POST /product/cost-preview')).toBe('products.view');
     expect(perm('GET /dashboard/inventory')).toBe('inventory.view');
+    // Controllers outside the original fixed list.
+    expect(perm('POST /production/:id/corrections')).toBe('production.correct');
+    expect(perm('POST /production-readiness/signoff')).toBe('production.signoff');
+    expect(perm('POST /inventory/adjustments')).toBe('inventory.edit');
+  });
+
+  it('flags a controller whose route has no policy (the check is not vacuous)', () => {
+    @Controller('undecorated')
+    class UndecoratedController {
+      @Get()
+      list() {
+        return [];
+      }
+    }
+    expect(
+      routesOf([UndecoratedController])
+        .filter((r) => !r.policy)
+        .map((r) => r.route),
+    ).toEqual(['GET /undecorated']);
+  });
+
+  it('the guard refuses a route without a policy before reading any credential', async () => {
+    @Controller('undecorated')
+    class UndecoratedController {
+      @Get()
+      list() {
+        return [];
+      }
+    }
+    const guard = new AccessGuard(new Reflector(), {} as never, {} as never, {} as never);
+    const request = { method: 'GET', headers: {} };
+    const context = {
+      getType: () => 'http',
+      getHandler: () => Object.getOwnPropertyDescriptor(UndecoratedController.prototype, 'list')!.value as object,
+      getClass: () => UndecoratedController,
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+    const error = (await guard.canActivate(context).catch((e: unknown) => e)) as HttpException;
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toMatchObject({ code: 'NO_ACCESS_POLICY' });
   });
 });
