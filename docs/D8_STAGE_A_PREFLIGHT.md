@@ -4,6 +4,17 @@
 
 **Status:** not executed. **Nothing in this report has been run against `neuraops` except read-only `SELECT`s**, in a session forced read-only (`default_transaction_read_only=on`). Every step below that writes needs the owner's separate, explicit approval.
 
+**Rehearsed in full on a restored copy on 2026-11-26 evening:** [D8_STAGE_A_REHEARSAL_REPORT.md](D8_STAGE_A_REHEARSAL_REPORT.md).
+- Checksums equal §5.
+- 7 migrations applied, no drift.
+- 78 data tables unchanged row by row.
+- 254 linked, then 0 on the second apply; Rajhans 0 and `legacy`.
+- 0 reconciliation mismatches; no A11 stock findings.
+
+**Two additions for the real run:**
+- the dev app was found running against `neuraops`: freeze it (step 1) before the backup;
+- compare restored copies in UTC.
+
 **Scope (Stage A only):**
 - apply the 7 pending D8 migrations;
 - link Shivneri's history (exact one-to-one matches);
@@ -74,6 +85,12 @@ The linker's exact-match rule, computed read-only on `neuraops`: one machine ent
 | Rajhans | 305 | 0 | **0 linked** (not in scope) |
 
 This agrees with the linker's own dry run on the 2026-11-26 copy (Shivneri 254, Rajhans 305, 0 unmatched). A second `--apply` must report 0 linked.
+
+**Columns the link changes** (rehearsal 2026-11-26 evening, observation O-1):
+- `production_id`, as intended;
+- `updated_at`, set to the link time by Prisma.
+
+The change applies to the 254 linked rows only. Every other column of all 559 product entries is unchanged. No calculation, report or screen reads `updated_at`.
 
 ## 5. Checksums (read 2026-11-26)
 
