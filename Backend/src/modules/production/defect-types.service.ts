@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { DefectType } from '../../generated/prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import { defectTypeToDraft, serializeDefectType, validateDefectType, type DefectTypeDto } from './defect-types';
 
@@ -12,9 +13,10 @@ const withCount = { _count: { select: { lines: true } } } as const;
 @Injectable()
 export class DefectTypesService extends MasterCrudService<Row, DefectTypeDto> {
   protected readonly names = { label: 'Defect type', listKey: 'defectTypes', itemKey: 'defectType' };
+  protected readonly auditEntity = 'defect_type';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   protected findAll(): Promise<Row[]> {
@@ -47,7 +49,7 @@ export class DefectTypesService extends MasterCrudService<Row, DefectTypeDto> {
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.defectType.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.defectType.delete({ where: { id } });
   }
 }

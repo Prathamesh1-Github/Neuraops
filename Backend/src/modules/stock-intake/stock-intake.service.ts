@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
 import { MaterialTypes, Uoms } from '../../common/enums';
 import { BadRequestError } from '../../common/errors/app-errors';
 import type { JsonObject } from '../../common/serialization/json';
@@ -14,6 +15,7 @@ import {
   serializePurchaseLedger,
   serializeStockIntake,
 } from '../ledgers/purchase-ledger.rules';
+import { AuditService } from '../audit/audit.service';
 import { recordMovements } from '../inventory/stock-ledger';
 import type { StockIntakeDto } from './stock-intake.dto';
 
@@ -53,7 +55,10 @@ function validateGrn(d: StockIntakeDto) {
 
 @Injectable()
 export class StockIntakeService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   /**
    * Record a goods-received note: add stock, update the last purchase price, and open a payable
@@ -154,6 +159,34 @@ export class StockIntakeService {
       },
       include: PURCHASE_LEDGER_INCLUDE,
     });
+    // A receipt adds stock, opens a payable and changes the last purchase price: audited together.
+    await this.audit?.record(
+      {
+        action: 'grn.created',
+        entityType: 'StockIntake',
+        entityId: grnId,
+        companyId: currentCompanyId() ?? null,
+        metadata: {
+          grnNumber,
+          materialCode: code,
+          materialName: material.rawMaterialName,
+          supplierName: supplier.supplierName,
+          batchNumber: grn.batchNumber,
+          dateReceived: received,
+          quantity: grn.quantityReceived,
+          pricePerUnit: grn.pricePerUnit,
+          totalCost: grnRow.totalCost,
+          taxAmount: grnRow.taxAmount,
+          grandTotal: grnRow.grandTotal,
+          stockBefore: fresh.currentStockLevel,
+          stockAfter: updated.currentStockLevel,
+          lastPurchasePriceBefore: fresh.lastPurchasePrice,
+          lastPurchasePriceAfter: grn.pricePerUnit,
+          purchaseLedgerId: ledgerId,
+        },
+      },
+      tx,
+    );
     return {
       grn: serializeStockIntake({ ...grnRow, purchaseLedger: { id: ledgerId } }),
       ledger: serializePurchaseLedger(ledger),

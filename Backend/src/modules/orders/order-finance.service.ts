@@ -295,6 +295,16 @@ export class OrderFinanceService {
     order.salesLedgerId = ledger.id;
     await this.saveOrder(tx, order, true);
     await this.saveLedger(tx, ledger, true);
+    await this.log(tx, 'order.created', order, {
+      customerId,
+      productId,
+      quantityOrdered: order.quantityOrdered,
+      sellingPrice: order.sellingPrice,
+      gstRate: order.gstRate,
+      deliveryCost: order.deliveryCost,
+      totalOrderValue: t.totalOrderValue,
+      advance: order.advance.amount,
+    });
     return { order, ledger };
   }
 
@@ -328,7 +338,29 @@ export class OrderFinanceService {
       await this.saveLedger(tx, ledger);
     }
     await this.markInvoicesPaidIfSettled(tx, order);
+    await this.log(tx, 'order.payment_recorded', order, {
+      amount,
+      mode: payment.mode,
+      date,
+      transactionId,
+      pendingBefore: pending,
+      pendingAfter: totalsOf(order).pendingAmount,
+    });
     return { order, ledger };
+  }
+
+  /** Audit an order event in the same transaction as the change. */
+  private async log(tx: Tx, action: string, order: OrderDoc, metadata: Record<string, unknown>): Promise<void> {
+    await this.audit?.record(
+      {
+        action,
+        entityType: 'Order',
+        entityId: order.id,
+        companyId: currentCompanyId() ?? null,
+        metadata: { orderNumber: order.orderNumber, ...metadata },
+      },
+      tx,
+    );
   }
 
   async addCreditNote(
@@ -536,6 +568,16 @@ export class OrderFinanceService {
     await this.saveOrder(tx, order);
     await this.syncLedger(tx, order);
     await this.markInvoicesPaidIfSettled(tx, order);
+    await this.log(tx, 'order.delivered', order, {
+      quantity: qty,
+      final: isFinal,
+      invoiceId: invoice.id,
+      invoiceNumber,
+      subtotal: totals.subtotal,
+      tax: totals.tax,
+      deliveryCost,
+      invoiceTotal: totals.totalAmount,
+    });
     const fresh = await tx.invoice.findUniqueOrThrow({ where: { id: invoice.id }, include: INVOICE_ITEMS });
     return { order, invoice: fresh };
   }

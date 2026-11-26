@@ -13,12 +13,14 @@ const INCLUDE = { productsUsedFor: { orderBy: { position: 'asc' }, include: { pr
 @Injectable()
 export class PackagingMaterialsService extends MasterCrudService<PackagingRow, PackagingMaterialDto> {
   protected readonly names = { label: 'Packaging material', listKey: 'materials', itemKey: 'material' };
+  protected readonly auditEntity = 'packaging_material';
+  protected override readonly auditIgnore = ['currentStockLevel'];
 
   constructor(
     prisma: PrismaService,
     @Optional() private readonly audit?: AuditService,
   ) {
-    super(prisma);
+    super(prisma, audit);
   }
 
   protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
@@ -105,7 +107,7 @@ export class PackagingMaterialsService extends MasterCrudService<PackagingRow, P
     return serializePackaging(row, populated);
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.packagingMaterial.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.packagingMaterial.delete({ where: { id } });
   }
 }

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
 import { PaymentModes } from '../../common/enums';
 import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
@@ -7,14 +8,26 @@ import { round2 } from '../../common/utils/math';
 import { newObjectId } from '../../common/utils/object-id';
 import { RecordValidator, validateList } from '../../common/validation/record-validator';
 import { lockPurchaseLedger } from '../../database/locks';
-import { PrismaService } from '../../database/prisma.service';
+import { PrismaService, type Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import type { PaymentDto } from '../orders/order.dto';
 import type { CreatePurchaseLedgerDto, PurchaseItemDto, PurchasePaymentDto, SupplierSnapshotDto } from './ledger.dto';
 import { PURCHASE_LEDGER_INCLUDE, purchaseLedgerTotals, serializePurchaseLedger } from './purchase-ledger.rules';
 
 @Injectable()
 export class PurchaseLedgersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
+
+  /** Audit a payable event in the same transaction as the change. */
+  private async log(tx: Tx, action: string, id: string, metadata: Record<string, unknown>): Promise<void> {
+    await this.audit?.record(
+      { action, entityType: 'PurchaseLedger', entityId: id, companyId: currentCompanyId() ?? null, metadata },
+      tx,
+    );
+  }
 
   /** Earliest due first. */
   async list(): Promise<JsonObject> {
@@ -52,20 +65,32 @@ export class PurchaseLedgersService {
           [`paidPayments.${row.paidPayments.length}.mode`]: PaymentModes.choiceMessage,
         });
       const payments = [...row.paidPayments, { amount }];
+      const date = p.date || new Date();
       await tx.purchasePayment.create({
         data: {
           purchaseLedgerId: id,
           amount,
           mode,
           transactionId: p.transactionId || '',
-          date: p.date || new Date(),
+          date,
           notes: p.notes || '',
           position: row.paidPayments.length,
         },
       });
+      const after = purchaseLedgerTotals(row.totalAmount, payments);
+      await this.log(tx, 'purchase_ledger.payment_recorded', id, {
+        purchaseRef: row.purchaseRef,
+        supplierName: row.supplierName,
+        amount,
+        mode: p.mode,
+        date,
+        transactionId: p.transactionId || '',
+        balanceBefore: balance,
+        balanceAfter: after.balance,
+      });
       return tx.purchaseLedger.update({
         where: { id },
-        data: { status: purchaseLedgerTotals(row.totalAmount, payments).status },
+        data: { status: after.status },
         include: PURCHASE_LEDGER_INCLUDE,
       });
     });
@@ -118,14 +143,25 @@ export class PurchaseLedgersService {
     }));
     v.finish();
     const row = await withUniqueGuard(data, () =>
-      this.prisma.purchaseLedger.create({
-        data: {
-          ...data,
-          status: purchaseLedgerTotals(data.totalAmount, payments).status,
-          paidPayments: { create: payments },
-          items: { create: items },
-        },
-        include: PURCHASE_LEDGER_INCLUDE,
+      this.prisma.transaction(async (tx) => {
+        const created = await tx.purchaseLedger.create({
+          data: {
+            ...data,
+            status: purchaseLedgerTotals(data.totalAmount, payments).status,
+            paidPayments: { create: payments },
+            items: { create: items },
+          },
+          include: PURCHASE_LEDGER_INCLUDE,
+        });
+        await this.log(tx, 'purchase_ledger.created', created.id, {
+          purchaseRef: data.purchaseRef,
+          supplierName: data.supplierName,
+          supplierInvoiceNumber: data.supplierInvoiceNumber,
+          totalAmount: data.totalAmount,
+          paid: round2(payments.reduce((sum, x) => sum + x.amount, 0)),
+          dueDate: data.dueDate,
+        });
+        return created;
       }),
     );
     return { success: true, ledger: serializePurchaseLedger(row) };

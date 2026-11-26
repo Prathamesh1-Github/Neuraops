@@ -14,13 +14,15 @@ import { INCLUDING_CORRECTED } from '../production/active-records';
 @Injectable()
 export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
   protected readonly names = { label: 'Product', listKey: 'products', itemKey: 'product' };
+  protected readonly auditEntity = 'product';
+  protected override readonly auditIgnore = ['currentStock'];
 
   constructor(
     prisma: PrismaService,
     private readonly costs: ProductCostService,
     @Optional() private readonly audit?: AuditService,
   ) {
-    super(prisma);
+    super(prisma, audit);
   }
 
   protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
@@ -134,8 +136,8 @@ export class ProductsService extends MasterCrudService<ProductRow, ProductDto> {
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.product.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.product.delete({ where: { id } });
   }
 
   /** POST /product/cost-preview — live cost breakdown for the product form (nothing is saved). */

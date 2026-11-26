@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { BadRequestError } from '../../common/errors/app-errors';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
 import type { DowntimeReason } from '../../generated/prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import {
   downtimeReasonToDraft,
@@ -30,9 +31,10 @@ export async function ensureStandardDowntimeReasons(db: Db): Promise<void> {
 @Injectable()
 export class DowntimeReasonsService extends MasterCrudService<Row, DowntimeReasonDto> {
   protected readonly names = { label: 'Downtime reason', listKey: 'downtimeReasons', itemKey: 'downtimeReason' };
+  protected readonly auditEntity = 'downtime_reason';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   override async list(): Promise<JsonObject> {
@@ -75,7 +77,7 @@ export class DowntimeReasonsService extends MasterCrudService<Row, DowntimeReaso
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.downtimeReason.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.downtimeReason.delete({ where: { id } });
   }
 }

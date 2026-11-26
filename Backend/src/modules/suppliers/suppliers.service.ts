@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import type { Supplier } from '../../generated/prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { SupplierDto } from './supplier.dto';
 import { serializeSupplier, supplierToDraft, validateSupplier } from './supplier.rules';
@@ -10,9 +11,10 @@ import { serializeSupplier, supplierToDraft, validateSupplier } from './supplier
 @Injectable()
 export class SuppliersService extends MasterCrudService<Supplier, SupplierDto> {
   protected readonly names = { label: 'Supplier', listKey: 'suppliers', itemKey: 'supplier' };
+  protected readonly auditEntity = 'supplier';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   protected findAll(): Promise<Supplier[]> {
@@ -50,7 +52,7 @@ export class SuppliersService extends MasterCrudService<Supplier, SupplierDto> {
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.supplier.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.supplier.delete({ where: { id } });
   }
 }

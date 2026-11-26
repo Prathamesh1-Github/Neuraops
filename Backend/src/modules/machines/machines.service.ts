@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import type { Machine } from '../../generated/prisma/client';
 import { PrismaService, type Tx } from '../../database/prisma.service';
 import { lockMachine } from '../../database/locks';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { MachineDto } from './machine.dto';
 import { machineToDraft, serializeMachine, validateMachine } from './machine.rules';
@@ -12,9 +13,10 @@ import { INCLUDING_CORRECTED } from '../production/active-records';
 @Injectable()
 export class MachinesService extends MasterCrudService<Machine, MachineDto> {
   protected readonly names = { label: 'Machine', listKey: 'machines', itemKey: 'machine' };
+  protected readonly auditEntity = 'machine';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   protected findAll(): Promise<Machine[]> {
@@ -61,7 +63,7 @@ export class MachinesService extends MasterCrudService<Machine, MachineDto> {
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.machine.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.machine.delete({ where: { id } });
   }
 }

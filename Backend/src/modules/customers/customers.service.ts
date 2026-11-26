@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { CustomerDto } from './customer.dto';
 import { customerToDraft, serializeCustomer, validateCustomer, type CustomerRow } from './customer.rules';
@@ -11,9 +12,10 @@ const INCLUDE = { productsOrdered: { orderBy: { position: 'asc' } } } as const;
 @Injectable()
 export class CustomersService extends MasterCrudService<CustomerRow, CustomerDto> {
   protected readonly names = { label: 'Customer', listKey: 'customers', itemKey: 'customer' };
+  protected readonly auditEntity = 'customer';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   protected findAll(): Promise<CustomerRow[]> {
@@ -58,7 +60,7 @@ export class CustomersService extends MasterCrudService<CustomerRow, CustomerDto
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.businessCustomer.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.businessCustomer.delete({ where: { id } });
   }
 }

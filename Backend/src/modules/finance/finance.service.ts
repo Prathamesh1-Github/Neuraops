@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { currentCompanyId } from '../../common/context/request-context';
 import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
 import { withUniqueGuard } from '../../common/errors/prisma-errors';
 import { mergeDefined, type JsonObject } from '../../common/serialization/json';
 import { addDays, DAY_MS, PERIOD_PATTERN, periodOf, periodRange, startOfDay } from '../../common/utils/dates';
 import { round2, sumBy } from '../../common/utils/math';
 import { PrismaService, type Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { changedFields } from '../audit/changes';
 import type { FinanceDto } from './finance.dto';
 import { FINANCE_INCLUDE, financeToDraft, serializeFinance, validateFinance, type FinanceRow } from './finance.rules';
 import { ACTIVE } from '../production/active-records';
@@ -13,7 +16,37 @@ const NATURAL = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
 @Injectable()
 export class FinanceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
+
+  /**
+   * Audit a monthly finance change in the same transaction (A5): `created` and `deleted` keep the whole
+   * record, `updated` the changed lines with their old and new values.
+   */
+  private async log(
+    tx: Tx,
+    what: 'created' | 'updated' | 'deleted',
+    before: FinanceRow | null,
+    after: FinanceRow | null,
+  ): Promise<void> {
+    const row = (after ?? before)!;
+    const draft = (r: FinanceRow) => financeToDraft(r) as unknown as Record<string, unknown>;
+    const detail =
+      what === 'updated' ? { changes: changedFields(draft(before!), draft(after!)) } : { record: draft(row) };
+    if (what === 'updated' && !Object.keys(detail.changes ?? {}).length) return;
+    await this.audit?.record(
+      {
+        action: `finance.${what}`,
+        entityType: 'Finance',
+        entityId: row.id,
+        companyId: currentCompanyId() ?? null,
+        metadata: { period: row.period, ...detail },
+      },
+      tx,
+    );
+  }
 
   private async withPrevious(record: FinanceRow | null): Promise<JsonObject | null> {
     if (!record) return null;
@@ -65,7 +98,9 @@ export class FinanceService {
     const { created, record } = await this.prisma.transaction(async (tx) => {
       const existing = await tx.finance.findFirst({ where: { period: body.period! }, include: FINANCE_INCLUDE });
       const draft = existing ? mergeDefined(financeToDraft(existing), body) : mergeDefined({}, body);
-      return { created: !existing, record: await this.write(tx, existing?.id ?? null, draft) };
+      const saved = await this.write(tx, existing?.id ?? null, draft);
+      await this.log(tx, existing ? 'updated' : 'created', existing, saved);
+      return { created: !existing, record: saved };
     });
     const json = serializeFinance(record);
     return {
@@ -78,15 +113,21 @@ export class FinanceService {
     const record = await this.prisma.transaction(async (tx) => {
       const existing = await tx.finance.findUnique({ where: { id }, include: FINANCE_INCLUDE });
       if (!existing) throw new NotFoundError('Finance record not found');
-      return this.write(tx, id, mergeDefined(financeToDraft(existing), body));
+      const saved = await this.write(tx, id, mergeDefined(financeToDraft(existing), body));
+      await this.log(tx, 'updated', existing, saved);
+      return saved;
     });
     const json = serializeFinance(record);
     return { message: 'Finance record updated', Finance: json, record: json };
   }
 
   async remove(id: string): Promise<JsonObject> {
-    const { count } = await this.prisma.finance.deleteMany({ where: { id } });
-    if (!count) throw new NotFoundError('Finance record not found');
+    await this.prisma.transaction(async (tx) => {
+      const existing = await tx.finance.findUnique({ where: { id }, include: FINANCE_INCLUDE });
+      if (!existing) throw new NotFoundError('Finance record not found');
+      await tx.finance.delete({ where: { id } });
+      await this.log(tx, 'deleted', existing, null);
+    });
     return { message: 'Finance record deleted' };
   }
 

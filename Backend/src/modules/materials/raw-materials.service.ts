@@ -13,13 +13,15 @@ import { materialToDraft, serializeRawMaterial, validateRawMaterial } from './ma
 @Injectable()
 export class RawMaterialsService extends MasterCrudService<RawMaterial, MaterialDto> {
   protected readonly names = { label: 'Raw material', listKey: 'rawMaterials', itemKey: 'rawMaterial' };
+  protected readonly auditEntity = 'raw_material';
+  protected override readonly auditIgnore = ['currentStockLevel'];
 
   constructor(
     prisma: PrismaService,
     private readonly costs: ProductCostService,
     @Optional() private readonly audit?: AuditService,
   ) {
-    super(prisma);
+    super(prisma, audit);
   }
 
   protected override async lockForUpdate(tx: Tx, id: string): Promise<void> {
@@ -100,8 +102,8 @@ export class RawMaterialsService extends MasterCrudService<RawMaterial, Material
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.rawMaterial.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.rawMaterial.delete({ where: { id } });
   }
 
   /** GET /rawmaterial/low-stock — materials at or below their reorder point. */

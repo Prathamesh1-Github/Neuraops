@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Tx } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { MasterCrudService } from '../masters/master-crud.service';
 import type { ManualJobDto } from './manual-job.dto';
 import { manualJobToDraft, serializeManualJob, validateManualJob, type ManualJobRow } from './manual-job.rules';
@@ -10,9 +11,10 @@ const INCLUDE = { rawMaterials: { orderBy: { position: 'asc' } } } as const;
 @Injectable()
 export class ManualJobsService extends MasterCrudService<ManualJobRow, ManualJobDto> {
   protected readonly names = { label: 'Manual job', listKey: 'jobs', itemKey: 'job' };
+  protected readonly auditEntity = 'manual_job';
 
-  constructor(prisma: PrismaService) {
-    super(prisma);
+  constructor(prisma: PrismaService, @Optional() audit?: AuditService) {
+    super(prisma, audit);
   }
 
   protected findAll(): Promise<ManualJobRow[]> {
@@ -47,7 +49,7 @@ export class ManualJobsService extends MasterCrudService<ManualJobRow, ManualJob
     );
   }
 
-  protected async deleteRow(id: string): Promise<void> {
-    await this.prisma.manualJob.delete({ where: { id } });
+  protected async deleteRow(id: string, tx: Tx): Promise<void> {
+    await tx.manualJob.delete({ where: { id } });
   }
 }

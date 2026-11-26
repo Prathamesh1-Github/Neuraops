@@ -8,6 +8,7 @@ import { mergeDefined } from '../../common/serialization/json';
 import { advisoryLock, lockProductionRun } from '../../database/locks';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
 import type { Machine, Prisma, Production, ProductionRecordedVia } from '../../generated/prisma/client';
+import { changedFields } from '../audit/changes';
 import { AuditService } from '../audit/audit.service';
 import { aggregateOee, groupBy } from './oee';
 import type { ProductionDto, ProductionQueryDto, UpdateProductionDto } from './production.dto';
@@ -457,6 +458,31 @@ export class ProductionService {
           },
           tx,
         );
+      } else {
+        // A daily machine entry edit changes production and OEE history: audited with old and new values (A5).
+        const changes = changedFields(
+          productionToDraft(existing) as unknown as Record<string, unknown>,
+          productionToDraft(saved) as unknown as Record<string, unknown>,
+        );
+        delete changes.updatedAt;
+        if (Object.keys(changes).length) {
+          await this.audit?.record(
+            {
+              action: 'production.machine_entry_updated',
+              entityType: 'Production',
+              entityId: id,
+              companyId: currentCompanyId() ?? null,
+              metadata: {
+                machineId: existing.machineId,
+                productionDate: dayKey(existing.productionDate),
+                shift: Shifts.toApi(existing.shift),
+                changes,
+                oee: { before: existing.oee, after: saved.oee },
+              },
+            },
+            tx,
+          );
+        }
       }
       return saved;
     });
