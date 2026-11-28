@@ -9,6 +9,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 - ⬜ not implemented.
 
 **Totals:**
+- **2026-11-26 evening, after the final verification and the Stage A rehearsal:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8 (unchanged: no capability was built; designs and rehearsals only);
 - **2026-11-26, after A8/A11:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8 (unchanged: #9 stays 🟧 for warehouses, batches and count sheets);
 - **2026-11-26, after stabilisation:** ✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8;
 - **2026-11-26, audit:** ✅ 13 · 🟨 3 · 🟧 11 · ⬜ 8;
@@ -18,7 +19,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 - **audit:** #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅;
 - **stabilisation:** #3 🟨→✅ and #32 🟨→✅, because all 25 implemented reports, including the executive overview, are now value-checked on PostgreSQL (`report-values.e2e`).
 
-**D8 (#13, #15) is built and tested, but not deployed on the dev DB:** its 7 migrations are pending Stage A.
+**D8 (#13, #15) is built and tested, but not deployed on the dev DB:** its 7 migrations are pending Stage A. They were rehearsed in full on a restored copy of `neuraops` on 2026-11-26: no drift, data unchanged, 254 linked ([D8_STAGE_A_REHEARSAL_REPORT.md](D8_STAGE_A_REHEARSAL_REPORT.md)).
 
 | # | Capability | Status | Where it lives / what exists | Gap |
 |---|---|---|---|---|
@@ -30,7 +31,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 | 6 | Product & SKU | ✅ | `products` | HSN (#25) |
 | 7 | BOM & recipes | ✅ | BOM lines, components, routing; cycle check, multi-level costing | versioned BOMs |
 | 8 | Material master | ✅ | raw and packaging materials | unit conversions |
-| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; in-app correction of a ledger difference (A11-R). A8 and A11 closed 2026-11-26 |
+| 9 | Inventory & warehouse | 🟧 | stock movement ledger, stock card, counted adjustment, reconciliation | warehouses/bins, batch and quarantine stock, count sheets; in-app correction of a ledger difference (A11-R: design ready, [A11R_LEDGER_CORRECTION_DESIGN.md](A11R_LEDGER_CORRECTION_DESIGN.md), awaiting R1–R9). A8 and A11 closed 2026-11-26 and checked live on a copy of the dev data |
 | 10 | Procurement & purchase orders | ⬜ | — | requisition → PO → approval → receipt against the PO |
 | 11 | Goods receipt | ✅ | `stock-intake`; payable opened, unit check, receipt movement | GRN reversal, purchase return |
 | 12 | Material inspection | ⬜ | fields only | inspection, quarantine (D3) |
@@ -46,7 +47,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 | 22 | Maintenance | ✅ | `maintenance`: jobs, approval, release, measured MTBF/MTTR | PM plans, spares, checklists; mould maintenance |
 | 23 | Sales & customers | 🟧 | `customers`, `orders` | multi-line orders (Q3), quotations, returns (D3), D2 |
 | 24 | Dispatch & delivery | ✅ | delivery with stock, packaging, invoice; review step | challan, e-way bill |
-| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, snapshot, credit-note documents (design ready: [GST_IMPLEMENTATION_DESIGN.md](GST_IMPLEMENTATION_DESIGN.md); milestone-1 contract: [GST_MILESTONE_1_CONTRACT.md](GST_MILESTONE_1_CONTRACT.md)) |
+| 25 | Invoicing | 🟧 | per-delivery invoices, numbering, status rules | **IGST, place of supply, HSN (A1)**, snapshot, credit-note documents (design ready: [GST_IMPLEMENTATION_DESIGN.md](GST_IMPLEMENTATION_DESIGN.md); milestone-1 contract: [GST_MILESTONE_1_CONTRACT.md](GST_MILESTONE_1_CONTRACT.md); sign-off sheet: [GST_APPROVAL_CHECKLIST.md](GST_APPROVAL_CHECKLIST.md)) |
 | 26 | Financial management | 🟧 | monthly P&L, finance pre-fill | GL or Tally export (Q2); D4, D5 |
 | 27 | Product costing | 🟧 | standard cost, multi-level | packaging, hour rate, average cost (D4) |
 | 28 | Supplier management | ✅ | `suppliers` | supplier rating from inspections and POs |
@@ -79,8 +80,10 @@ Customer order ✅ → Production planning 🟧 (production orders) → Material
 See [POST_D8_REMAINING_ROADMAP.md](POST_D8_REMAINING_ROADMAP.md). It is updated after the stabilisation and supersedes the ordering in the audit §8.
 
 **Next steps:**
-1. D8 Stage A approval;
-2. GST milestone 1 (GST-1 to GST-3) once G2–G7 and G9 are decided;
-3. A8 and A11: done 2026-11-26;
+1. D8 Stage A approval (rehearsed on a copy 2026-11-26; freeze the dev app first);
+2. GST milestone 1 (GST-1 to GST-3) once §1–§2 of [GST_APPROVAL_CHECKLIST.md](GST_APPROVAL_CHECKLIST.md) are signed;
+3. A11-R implementation once R1–R9 are decided (M);
 4. Stage B;
 5. Mould Master.
+
+A8 and A11 were done on 2026-11-26.

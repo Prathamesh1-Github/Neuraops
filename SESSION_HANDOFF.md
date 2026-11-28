@@ -1,6 +1,6 @@
-# Session handoff: NeuraOps — after A8, A11 and the GST milestone-1 contract
+# Session handoff: NeuraOps — after the final verification, the Stage A rehearsal, the A11-R design and the GST checklist
 
-Written 2026-11-26 for a **new session**. Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
+Written 2026-11-26/28 for a **new session**. Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
 
 **State:**
 - **D8 is complete** (slices 1–7). It is **built and tested, not deployed** on the dev DB.
@@ -13,16 +13,39 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
   - docs refreshed.
 
   Totals: **✅ 15 · 🟨 1 · 🟧 11 · ⬜ 8**.
+- **Final verification and preparation (2026-11-26 evening → 27):**
+  - **verification** (`docs/STABILISATION_VERIFICATION_REPORT.md`):
+    - full gate green (unit 272/272, e2e 379/379);
+    - A8/A11 suites 93/93;
+    - 36 live checks on a restored copy of the dev data;
+    - A11 on realistic data (clean and seeded);
+    - browser walkthrough **95/95** (2026-11-28 10:33);
+  - **Stage A rehearsed** on a restored copy of `neuraops` (`docs/D8_STAGE_A_REHEARSAL_REPORT.md`):
+    - verified backup;
+    - 7 migrations, no drift, data unchanged row by row;
+    - Shivneri 254/0 linked, then 0;
+    - Rajhans legacy and unlinked;
+    - 0 mismatches.
+
+    `neuraops` itself unchanged;
+  - **A11-R design** (`docs/A11R_LEDGER_CORRECTION_DESIGN.md`): not implemented; decisions R1–R9;
+  - **GST approval checklist** (`docs/GST_APPROVAL_CHECKLIST.md`): one sign-off sheet; nothing approved.
 - **Decision closure (later on 2026-11-26):**
   - **A8 done** (`7f7a35e`): master `PUT/PATCH` refuse stock changes; the stock card is the controlled path;
   - **A11 done** (`0f85ec6`): stock data-quality checks read the stock movement ledger, with causes and a duplicate check; report only;
   - **GST milestone-1 contract** (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md`, docs only.
-- **Branch:** `feature/operations-intelligence`. **11 commits ahead of `origin`, not pushed** (push only when the owner asks). Never merge.
-- **Dev DB `neuraops`:** untouched. 13 migrations, no D8 objects.
+- **Branch:** `feature/operations-intelligence`. **16 commits ahead of `origin`, not pushed** (push only when the owner asks). Never merge.
+- **Dev DB `neuraops`:** untouched by any session: 13 migrations, no D8 objects.
+  - One read-only `pg_dump` was taken on 2026-11-26 at the owner's request, for the rehearsal.
+  - **Your own dev app was running against it** (port 3000 + Vite 5173, signed in); stop it before Stage A.
 - **Waiting for the owner:**
-  - **Stage A** approval;
-  - GST: approval of the proposed G2–G7 and G9 rules and answers to Q-G4a…Q-CUT (`docs/GST_MILESTONE_1_CONTRACT.md` §2–§3); the CA checklist (§7); G1, G8, G10;
-  - **A11-R** (new: how to correct a confirmed ledger difference);
+  - **Stage A** approval (rehearsed; see the rehearsal report §7 for the two additions);
+  - **GST:** `docs/GST_APPROVAL_CHECKLIST.md`:
+    - §1 G2–G7 + G9;
+    - §2 Q-G4a…Q-CUT;
+    - §3 G1, G8, G10;
+    - §4 the CA's written answers;
+  - **A11-R:** R1–R9 in the design §11;
   - D1–D5, D14, Q2, Q3.
 - **Next task:** see *NEXT TASK*. There is no independent safe work left in this list; wait for the owner.
 
@@ -32,13 +55,20 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
    - `CLAUDE.md` (hard rules);
    - `Memory.md` (living state; update it after every task, with evidence labels);
    - this file;
+   - `docs/STABILISATION_VERIFICATION_REPORT.md` (latest verification) and `docs/D8_STAGE_A_REHEARSAL_REPORT.md` (Stage A evidence);
    - `docs/POST_D8_STABILISATION_REPORT.md` (what was done, the A8 plan);
+   - `docs/A11R_LEDGER_CORRECTION_DESIGN.md` and `docs/GST_APPROVAL_CHECKLIST.md` (awaiting decisions);
    - `docs/GST_MILESTONE_1_CONTRACT.md` (the contract to implement once approved), `docs/GST_IMPLEMENTATION_DESIGN.md` and `docs/GST_BUSINESS_DECISIONS.md`;
    - `docs/POST_D8_BUSINESS_DECISIONS.md` (every open decision);
    - `docs/POST_D8_REMAINING_ROADMAP.md`;
    - `docs/MODULE_COMPLETENESS_MATRIX.md`.
-2. **`git log --oneline -13`** shows, newest first:
-   - the docs commit (`Memory.md`, this file, matrix, limitations, roadmap, register: A8/A11 status, A11-R);
+2. **`git log --oneline -18`** shows, newest first:
+   - the status-docs commit (`Memory.md`, this file, matrix, roadmap, registers);
+   - the verification-report commit (`docs/STABILISATION_VERIFICATION_REPORT.md`);
+   - `89d6fe7` docs(gst): approval checklist;
+   - `0d17415` docs(inventory): A11-R design;
+   - `22a79e2` docs(d8): Stage A rehearsal report (+ preflight);
+   - `a7c46a2` the docs commit (`Memory.md`, this file, matrix, limitations, roadmap, register: A8/A11 status, A11-R);
    - `d037c2a` docs(gst): milestone 1 contract;
    - `0f85ec6` fix(intelligence): A11;
    - `7f7a35e` fix(inventory): A8;
@@ -92,21 +122,45 @@ Written 2026-11-26 for a **new session**. Read this file first, then follow *Sta
 ## NEXT TASK
 
 **1. Present the open decisions to the owner (if not yet answered):**
-- Stage A;
-- G1–G10 (with the CA's input on G1, G4, G5, G8);
-- A8;
+- Stage A, rehearsed (`docs/D8_STAGE_A_REHEARSAL_REPORT.md` §7);
+- the GST sign-off sheet (`docs/GST_APPROVAL_CHECKLIST.md`);
+- A11-R R1–R9;
 - D1–D5, D14, Q2, Q3.
 
 The registers already hold the options and recommendations; do not repeat the analysis.
 
-**2. Safe work that needs no decision:** none left (A11 done). Do not start the Mould Master or procurement.
+**2. Safe work that needs no decision:** none left. A11 is done, and A11-R is designed but needs R1–R9. Do not start the Mould Master or procurement.
+
+**2a. If Stage A is approved:**
+- follow the preflight §6, freezing the dev app first;
+- if the §5 checksums still equal the rehearsal's, the rehearsal stands for step 3; otherwise repeat it (about 15 minutes).
+
+**2b. If R1–R9 are approved:** implement A11-R as designed (M, three commits; migration after the D8 ones).
 
 **3. After G2–G7 and G9 are approved: GST milestone 1** = GST-1 (masters) + GST-2 (calculation, snapshot, immutability, legacy flag) + GST-3 (printing). Follow `docs/GST_MILESTONE_1_CONTRACT.md` (rules §2, plan §4, invariants, tests §5, migration and rollback §6), and the design's §4–§7:
 - one additive migration (after the D8 migrations; tested on `neuraops_test` and a scratch DB; never the dev DB without approval);
 - calculation in integer paise in `ledgers/gst.ts`;
 - legacy invoices flagged and printed as issued.
 
-**4. Not run this session:** the browser walkthrough (it was after 20:15). Run it at the start of the next session as a baseline (expected 95/95; A8 touched no D8 screen).
+**4. Browser walkthrough:** **95/95 on 2026-11-28 10:33 IST** (after two attempts on 2026-11-27 stopped while the Mac slept on battery). Run it awake and on the charger, between 00:00 and 20:15, e.g. `caffeinate -dims Frontend/scripts/production-run-smoke/run.sh`.
+
+## What happened in the verification session (2026-11-26 22:39 → 27)
+
+- **No code or test changed.** Docs only, five commits; nothing pushed.
+- **New documents:**
+  - `STABILISATION_VERIFICATION_REPORT.md`;
+  - `D8_STAGE_A_REHEARSAL_REPORT.md`;
+  - `A11R_LEDGER_CORRECTION_DESIGN.md`;
+  - `GST_APPROVAL_CHECKLIST.md`.
+- **Updated:** the preflight (freeze, O-1), matrix, roadmap (item 4c A11-R), registers, `Memory.md`.
+- **Backup:** `Backend/backups/neuraops-stage-a-rehearsal-20261126-224109.dump`, SHA-256 `9b8ef6d1…8d3e1`. Read-only; restores to a copy whose 79 tables are identical to the source.
+- **How the live checks were done** (reuse them for A11-R and GST):
+  - restore the copy;
+  - `migrate deploy` it;
+  - compile the backend into a scratch folder (`npx tsc -p tsconfig.build.json --outDir <dir>`; run with `NODE_PATH=Backend/node_modules`);
+  - start it on a spare port with a throw-away `JWT_ACCESS_SECRET` and `RESEND_API_KEY=`;
+  - call it with tokens signed by that secret: `{sub, scope:'company', ver: token_version}`, HS256, issuer `neuraops`. The guard rebuilds the session from the DB, so no password is needed.
+- **Scratch databases** (`neuraops_restore_check`, `neuraops_link_before`, `neuraops_stagea_rehearsal`) were all dropped.
 
 ## What changed later on 2026-11-26 (A8, A11, GST contract)
 
@@ -151,7 +205,8 @@ The registers already hold the options and recommendations; do not repeat the an
   - PostgreSQL 18.6, `localhost:5432`, time zone UTC;
   - 13 migrations;
   - checksums in `docs/D8_STAGE_A_PREFLIGHT.md` §5;
-  - latest backup `Backend/backups/neuraops-before-phase3-4-migrations-20261121-230439.dump`. Stage A takes a new one first.
+  - latest backup `Backend/backups/neuraops-stage-a-rehearsal-20261126-224109.dump` (read-only, 2026-11-26 22:41, verified). Stage A still takes a new one after the freeze;
+  - a dev backend (`nest start --watch`, port 3000) and Vite (5173) were found running against it on 2026-11-26.
 - **`neuraops_test`:** e2e only. The suite refuses names without "test" and applies migrations itself (20).
 - **`neuraops_smoke_*`:** created and dropped by each walkthrough run. None remain.
 - **`neuraops_demo_oi`, `neuraops_demo_p3`, `neuraops_tenancy_rehearsal`:** older demo or rehearsal DBs; passwords are with the owner.
@@ -162,7 +217,9 @@ The registers already hold the options and recommendations; do not repeat the an
 - **The audit log redacts keys matching `pass|token|secret|hash|authorization|cookie`.**
 - **Recording-mode lock:** every mode-dependent production write takes `production-recording-mode:<company>` shared, first. The Super Admin's switch takes it exclusively.
 - **Unified-mode DB triggers:** a new `machine_entry` row in a unified company only as a correction replacement.
-- **Browser walkthrough:** must run before 20:15. It builds the backend from `src/`, so don't edit `src/` while it runs.
+- **Browser walkthrough:** must run between 00:00 and 20:15 local time (the demo generator records today's Day shift at 20:15). It builds the backend from `src/` (and rewrites `Backend/dist`), so don't edit `src/` while it runs.
+- **Comparing restored copies:** set `PGTZ=UTC` (or `ALTER DATABASE … SET timezone TO 'UTC'`), or every `timestamptz` row hash differs.
+- **Stock movement enums are stored lowercase** (`raw`, `packaging`, `product`; `receipt`, `adjustment`, …) in raw SQL.
 - **OEE arithmetic:** while performance is not capped, availability × performance = ideal time ÷ planned time. Moving minutes between downtime and run time does not change OEE; only quality or output does.
 - **Tests that read several rows** and compare them as arrays must `orderBy` (F1).
 - **Test helpers:**

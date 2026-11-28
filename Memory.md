@@ -2,9 +2,9 @@
 
 > **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
 > Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
-> **Last updated:** 2026-11-26 (A8/A11/GST contract) · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
+> **Last updated:** 2026-11-27 (final verification incl. browser 95/95 on 2026-11-28, Stage A rehearsal, A11-R design, GST checklist) · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
 
-**Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
+**Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[DB-COPY]** checked live (API + SQL) against a restored copy of the dev DB, not on `neuraops` itself · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
 
 ---
 
@@ -65,7 +65,7 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | 6 | Product & SKU | ✅ | no HSN |
 | 7 | BOM & recipes | ✅ | cycle check, multi-level re-cost; no versions |
 | 8 | Material master | ✅ | no unit conversions |
-| 9 | Inventory & warehouse | 🟧 | ledger ✅ verified (on dev DB); A8 closed (master updates cannot change stock) and A11 closed (data-quality checks read the ledger) [TEST-PG 2026-11-26]; no warehouses/batches/count sheets |
+| 9 | Inventory & warehouse | 🟧 | ledger ✅ verified (on dev DB); A8 closed (master updates cannot change stock) and A11 closed (data-quality checks read the ledger) [TEST-PG 2026-11-26], re-checked live on a restored copy of the dev data (36/36) and A11 on realistic data; A11-R correction designed [PROPOSED]; no warehouses/batches/count sheets |
 | 10 | Procurement & POs | ⬜ | |
 | 11 | Goods receipt | ✅ | no reversal/purchase return |
 | 12 | Material inspection | ⬜ | |
@@ -81,7 +81,7 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | 22 | Maintenance | ✅ | D10 jobs, approval, release, measured MTBF/MTTR [TEST-PG] e2e 8; no PM plans/spares; module not yet approved for dev companies |
 | 23 | Sales & customers | 🟧 | **one product per order** |
 | 24 | Dispatch & delivery | ✅ | no challan/e-way bill |
-| 25 | Invoicing | 🟧 | **no IGST / place of supply / HSN** (A1, re-verified 2026-11-26); milestone-1 contract [PROPOSED] in `docs/GST_MILESTONE_1_CONTRACT.md` |
+| 25 | Invoicing | 🟧 | **no IGST / place of supply / HSN** (A1, re-verified 2026-11-26); milestone-1 contract [PROPOSED] in `docs/GST_MILESTONE_1_CONTRACT.md`; sign-off sheet `docs/GST_APPROVAL_CHECKLIST.md` |
 | 26 | Financial mgmt | 🟧 | manual monthly P&L; no GL/GST returns |
 | 27 | Product costing | 🟧 | standard cost; packaging excluded (D4) |
 | 28 | Supplier mgmt | ✅ | |
@@ -185,7 +185,7 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | 11 | Financial precision | ⬜ | **D5** |
 | — | GST invoice correctness (proposed insert) | ⬜ | Q1 |
 
-**Current roadmap (2026-11-26):** `docs/CAPABILITY_AUDIT_2026-11-26.md` §8 supersedes the phase list above for ordering: 21 items with sizes, dependencies and the blocking decisions. Recommended next steps:
+**Current roadmap:** `docs/POST_D8_REMAINING_ROADMAP.md` (updated 2026-11-26 evening: item 4c A11-R added; Stage A rehearsed). Before that, `docs/CAPABILITY_AUDIT_2026-11-26.md` §8 superseded the phase list above for ordering: 21 items with sizes, dependencies and the blocking decisions. Recommended next steps:
 1. Stage A approval;
 2. audit fixes F1–F4 + A11;
 3. report reconciliation;
@@ -243,9 +243,35 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
   **Next:** the owner's answers on:
   - Stage A;
   - G2–G7 + G9 as proposed in `docs/GST_MILESTONE_1_CONTRACT.md`, plus its open questions Q-G4a…Q-CUT; the CA checklist §7;
-  - G1, G8, G10, A11-R, D1–D5, D14, Q2, Q3.
+  - G1, G8, G10, A11-R (R1–R9), D1–D5, D14, Q2, Q3.
 
   Then GST milestone 1 (GST-1…3). Mould Master and procurement are not to be started (owner).
+- **Final verification and preparation (2026-11-26 22:39 → 2026-11-27; 5 docs commits, not pushed; no code changed):**
+  - **Verification** (`docs/STABILISATION_VERIFICATION_REPORT.md`):
+    - gate green: unit 272/272, e2e 379/379 [TEST-PG];
+    - A8/A11 suites 93/93 [TEST-PG];
+    - **36/36 live checks** on a restored copy of the dev data (stock-card count, master `PUT/PATCH` refused ×6, audit, tenant isolation, 403 without `inventory.edit`) [DB-COPY];
+    - A11 on realistic data: clean 0 findings = reconciliation; seeded defects all reported with causes [DB-COPY];
+    - browser walkthrough **95/95** [TEST-BROWSER] (2026-11-28 10:33; two 2026-11-27 attempts stopped while the Mac slept).
+  - **Stage A rehearsed** [DB-COPY] (`docs/D8_STAGE_A_REHEARSAL_REPORT.md`):
+    - read-only `pg_dump` of `neuraops` at the owner's request: `Backend/backups/neuraops-stage-a-rehearsal-20261126-224109.dump`, SHA-256 `9b8ef6d1…8d3e1`;
+    - restore verified: 79 tables identical row by row; §5 checksums equal the preflight;
+    - 7 migrations applied; `migrate diff` none; 78 data tables unchanged on their original columns;
+    - Shivneri 254 exact / 0 unmatched → 254 linked → re-run 0; Rajhans 0 linked and `legacy`; modes not changed;
+    - reconciliation 0 mismatches; A11 stock findings 0;
+    - unlink and restore rollbacks and the `legacy → unified` guard rehearsed.
+  - **New findings:**
+    - O-1: the linker also sets `updated_at` on the linked rows (harmless);
+    - O-2: the owner's dev app was running against `neuraops` (session rows only changed): freeze before the Stage A backup.
+  - **A11-R design** [PROPOSED] (`docs/A11R_LEDGER_CORRECTION_DESIGN.md`):
+    - a case workflow;
+    - a ledger-only `LEDGER_CORRECTION` movement, then the counted adjustment;
+    - four-eyes approval, reversal, snapshot concurrency, accounting/GST effects, additive migration, API/UI, tests.
+
+    Decisions R1–R9.
+  - **GST approval checklist** [PROPOSED] (`docs/GST_APPROVAL_CHECKLIST.md`): G2–G7 + G9, Q-G4a…Q-CUT, G1, G8 design, G10, CA items (16), cut-over.
+    - Demo-data sizing (read-only): 56 of 233 legacy invoices go to customers with another state's GSTIN;
+    - 8 open orders carry ₹55,500 freight.
 - **Decision closure (2026-11-26, after stabilisation; 3 commits + this docs commit, not pushed):**
   - **A8 implemented** (`7f7a35e`, owner approved option A in the 2026-11-26 brief): `PUT/PATCH` on raw material, packaging and product refuse a stock level that differs from the stored one (400 `STOCK_EDIT_REFUSED`), the whole update rolls back; unchanged value accepted; opening stock on create unchanged; stock is corrected with `POST /inventory/adjustments` (`inventory.edit`). Also closes a stale-echo race (a form echoing an old stock value could undo a concurrent GRN). `recordStockEdit` removed. Four e2e tests moved to the stock card. [TEST-PG] `stock-edit-control.e2e` 21/21; 9 fail on the previous code.
   - **A11 implemented** (`0f85ec6`): `stock-unreconciled` now compares every item's balance with Σ stock movements (all time, tenant-scoped, same tolerance as `/inventory/reconciliation`) with a cause per item; new `stock-ledger-duplicate` check (same document moving the same item twice; several openings). Report only, never repairs. Pure rules in `inventory/ledger-reconciliation.ts`. [TEST-UNIT] 13; [TEST-PG] `stock-ledger-data-quality.e2e` 9/9; 7 fail on the previous code. New open decision **A11-R** (how to correct a confirmed ledger difference).
@@ -264,7 +290,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 ## 12. Technical risks and known issues
 
 - **Compliance:** inter-state invoices printed as CGST+SGST; no HSN or place of supply (A1).
-- **Inventory:** no GRN reversal; returns never restocked (D3); single location. A8 closed 2026-11-26. No in-app way to correct a confirmed ledger ≠ balance difference (A11-R, open).
+- **Inventory:** no GRN reversal; returns never restocked (D3); single location. A8 closed 2026-11-26. No in-app way to correct a confirmed ledger ≠ balance difference (A11-R: designed in `docs/A11R_LEDGER_CORRECTION_DESIGN.md`, awaiting R1–R9). Pilot-readiness check 3 has no in-app remedy until then.
 - **Production data:** double entry (D8) can make OEE and stock disagree.
 - **Finance:** floating-point money (D5); packaging missing from product cost (D4); D2 mislabels cancelled orders.
 - **Audit:** A5 closed 2026-11-26 (price, BOM, payment, GRN, delivery, finance and machine-entry edits audited with old/new values). The audit log grows faster; there is no archiving.
@@ -277,7 +303,18 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 - **A13 — machine breakdown days have no machine entries** in the demo data, so availability during a breakdown is not visible to OEE/detection (no downtime events). Known limit, documented in the plan §7.
 - **A11 — CLOSED 2026-11-26 (`0f85ec6`)**, history: data-quality check `stock-unreconciled` ignored counted adjustments [verified 2026-11-20]: `intelligence/data-quality.ts` rebuilds history from receipts, consumption and deliveries only; after a stock count lowers a balance it can report negative history although the stock ledger reconciles exactly (Shivneri: "RM-PET-001 rebuilt stock reaches −144 Kg" while `/inventory/reconciliation` is 14/14). Its fix text still says "(planned stock ledger)". Proposed: base the check on `stock_movements`.
 
-## 13. Testing status (latest re-run 2026-11-26)
+## 13. Testing status (latest re-run 2026-11-26/27)
+
+- **2026-11-26/27, final verification** (`docs/STABILISATION_VERIFICATION_REPORT.md`):
+  - backend typecheck/lint/format clean;
+  - unit **272/272**; e2e **379/379**;
+  - A8/A11 + related suites re-run twice: **93/93**;
+  - frontend tsc clean, eslint 0 errors / 23 warnings, build OK; safety 8/8;
+  - live checks on a restored copy of the dev data **36/36**, A11 seeded **5/5** [DB-COPY];
+  - browser walkthrough **95/95** [TEST-BROWSER] (2026-11-28 10:33; two 2026-11-27 attempts stopped while the Mac slept);
+  - Stage A rehearsal all expectations met [DB-COPY].
+
+  No test or assertion changed. **Dev DB unchanged** by the session (one read-only dump).
 
 - **2026-11-26, A8 + A11 + GST contract:**
   - backend typecheck/lint/format clean;
@@ -409,6 +446,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-27 | **Final verification, Stage A rehearsal, A11-R design, GST checklist** (docs only, 5 commits; no code changed). The verification re-ran the whole gate, the A8/A11 suites, 36 live checks on a restored copy of the dev data, A11 on realistic and seeded data, and the browser walkthrough. Stage A was rehearsed on a restored copy from a verified read-only backup: checksums equal, 7 migrations with no drift, data unchanged, 254/0 linked, Rajhans legacy, 0 mismatches. New: `docs/STABILISATION_VERIFICATION_REPORT.md`, `docs/D8_STAGE_A_REHEARSAL_REPORT.md`, `docs/A11R_LEDGER_CORRECTION_DESIGN.md` (R1–R9), `docs/GST_APPROVAL_CHECKLIST.md`. Findings O-1 (linker sets `updated_at`), O-2 (dev app running against `neuraops`). Totals unchanged (✅15/🟨1/🟧11/⬜8). `neuraops` unchanged. | unit 272/272; e2e 379/379; 93/93; live 36/36 + 5/5; **95/95** [TEST-BROWSER] (2026-11-28 10:33; two 2026-11-27 attempts stopped while the Mac slept) |
 | 2026-11-26 | **A8, A11, GST milestone-1 contract.** A8 (`7f7a35e`): master `PUT/PATCH` refuse stock changes (400 `STOCK_EDIT_REFUSED`), stock card is the controlled path, closes the `products.edit` gap and a stale-echo race. A11 (`0f85ec6`): stock data-quality checks on the ledger, with causes and a duplicate-effect check; report only. GST (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md` (decision table, contract, migration/rollback, CA checklist); docs only. New decision A11-R. Capability totals unchanged (✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 272/272; e2e 379/379; A8 9/21 and A11 7/9 fail on old code; browser walkthrough not run (time) |
 | 2026-11-26 | **Post-D8 stabilisation** (`docs/POST_D8_STABILISATION_REPORT.md`). F1: deterministic order in the corrections e2e. F2: route inventory from `AppModule` metadata; the unit spec covers every controller; `route-access.e2e` calls all 267 routes without access. Report values: 15 reports hand-checked on PG (the audit's 14 was a miscount). A5: audit events for master data, orders, deliveries, payments, payables, GRNs, finance, machine-entry edits. F3: TPM partial. A8 plan, GST design and decision registers written. #3 and #32 → ✅ (totals ✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 259/259; e2e 349/349; browser 95/95 ×2; audit-trail 7/8 fail on old code |
 | 2026-11-26 | **35-capability audit after D8** (`docs/CAPABILITY_AUDIT_2026-11-26.md`). Re-rated against code and tests: ✅13 / 🟨3 / 🟧11 / ⬜8 (was 11/3/11/10); #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅; each feature counted once under its owning capability. Findings F1 (flaky e2e), F2 (route-coverage spec misses 11 controllers / 88 routes; all compliant), F3 (stale TPM text), F4 (stale docs). A1, A5, A8, A11 re-verified open. Roadmap of 21 items with sizes and blocking decisions; recommends GST correctness before the Mould Master. Matrix and §3, §5–§8, §10, §11, §13 updated. Docs only. | unit 256/256; e2e 318/319 (F1; 12/12 ×3 on re-run); browser 95/95; ad-hoc route check |

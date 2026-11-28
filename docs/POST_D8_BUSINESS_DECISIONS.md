@@ -17,9 +17,9 @@ The decisions already taken (D6–D13, D8 rollout) stay in [BUSINESS_RULE_DECISI
 |---|---|---|---|
 | G1 | Invoices already issued | (b) keep as issued + review list for inter-state ones | GST-5 |
 | G2 | HSN requirement | (b) company setting 4/6 digits from turnover; required on B2B | GST-1 |
-| G3–G10 | Other GST rules (snapshot, place of supply, freight, rounding, rate source, notes, B2C/SEZ, e-invoice) | see the GST register | GST-1…4 |
+| G3–G10 | Other GST rules (snapshot, place of supply, freight, rounding, rate source, notes, B2C/SEZ, e-invoice) | see the GST register; sign-off sheet [GST_APPROVAL_CHECKLIST.md](GST_APPROVAL_CHECKLIST.md) | GST-1…4 |
 | A8 | Stock edits through master-data `PUT/PATCH` | 🟩 **(A) approved and implemented 2026-11-26** | — |
-| A11-R | Correcting a confirmed stock-ledger difference (new) | (a) a Company Admin reconciliation movement with reason, after a count, audited | in-app correction of A11 findings |
+| A11-R | Correcting a confirmed stock-ledger difference (new) | (a), refined in [A11R_LEDGER_CORRECTION_DESIGN.md](A11R_LEDGER_CORRECTION_DESIGN.md): a ledger-only correction + mandatory count, four-eyes approval; decisions R1–R9 | in-app correction of A11 findings |
 | D1 | OEE quality and rework | (c) strict headline OEE, old one kept | quality phase |
 | D2 | Cancelled order's financial status | (b) add `Cancelled` | multi-line orders, report accuracy |
 | D3 | Sales returns | (b) quarantine → inspect → release/scrap | quality phase, returns |
@@ -58,8 +58,13 @@ Summarised in the table above. The full seven points are in [GST_BUSINESS_DECISI
 3. **Recommendation:** **(a)**. It keeps the ledger append-only and leaves a trail. A counted adjustment cannot fix it, because it moves the balance and the ledger by the same amount.
 4. **Financial/inventory impact:** no balance changes under (a); stock value history gains a correcting entry. Under (b) the balance changes.
 5. **Security/audit:** Company Admin only; audited with the finding it closes.
-6. **Blocks:** an in-app correction of A11 findings only. The new checks have not been run on the dev DB (it is untouched until Stage A); on 2026-11-20 `/inventory/reconciliation` showed 0 mismatches for both demo companies. The A11 e2e builds its discrepancies directly in the test database.
+6. **Blocks:** an in-app correction of A11 findings only, including a remedy for pilot-readiness check 3. On a restored copy of `neuraops` (2026-11-26 evening) the new checks found 0 discrepancies for both companies; with defects seeded into that copy, they reported each with its cause. The A11 e2e builds its discrepancies directly in the test database.
 7. **Independent work:** yes.
+8. **Design (2026-11-26):** [A11R_LEDGER_CORRECTION_DESIGN.md](A11R_LEDGER_CORRECTION_DESIGN.md). It covers:
+   - a two-step correction: a ledger-only `LEDGER_CORRECTION` movement, then the counted adjustment;
+   - four-eyes approval, reversal, concurrency, accounting and GST effects, schema, API, screens and tests.
+
+   It needs answers to R1–R9 (§11). Not implemented.
 
 ## A8 — outcome
 

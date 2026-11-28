@@ -24,7 +24,7 @@ What NeuraOps does not do yet, or does with a caveat.
 | One product per sales order 🟥 | One order per product | Q3 |
 | No bulk import of master data | Enter one by one, or the seed/migration tools | Roadmap |
 | Costs are standard costs 🟥 | Purchase price variance and cost leakage reports | D4 |
-| A confirmed difference between an item's balance and its stock ledger cannot be corrected in the app (a counted adjustment moves both by the same amount) 🟥 | The data-quality check and Inventory › reconciliation show it; correct outside the app with a backup | A11-R |
+| A confirmed difference between an item's balance and its stock ledger cannot be corrected in the app (a counted adjustment moves both by the same amount) 🟥 | The data-quality check and Inventory › reconciliation show it; correct outside the app with a backup. Design for the in-app correction: [A11R_LEDGER_CORRECTION_DESIGN.md](A11R_LEDGER_CORRECTION_DESIGN.md) (awaiting R1–R9) | A11-R |
 
 ## Data and accuracy
 
@@ -57,6 +57,7 @@ What NeuraOps does not do yet, or does with a caveat.
 
 | Date | Change |
 |---|---|
+| 2026-11-27 | A11-R row links the correction design (not implemented). No limitation added or removed: the final verification and the Stage A rehearsal found no new defect. |
 | 2026-11-26 | **Removed** A8 (master updates no longer change stock, `7f7a35e`) and A11 (the stock data-quality checks read the ledger, `0f85ec6`). **Added** A11-R (no in-app correction of a ledger difference). |
 | 2026-11-26 | Reviewed against the code after D8. **Removed:** "stock ledger migration not applied to the dev DB" (it was applied when the DB was rebuilt on 2026-11-20); production orders and maintenance work orders from the missing list (D8 slice 5, D10); "10 of the 20 reports are verified by fixture only" (all 25 are value-checked); "screens were not clicked through" (D8 and Operations browser checks). **Added:** GST printing and snapshot (A1, G3), freight tax (G5), A8 detail including the `products.edit` path, A11, D8 dev-DB status, production order and maintenance gaps, bundle size 571 → 901 kB. |
 | 2026-11-18 | First version (production-readiness audit). |
