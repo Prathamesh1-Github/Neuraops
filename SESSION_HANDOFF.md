@@ -1,8 +1,20 @@
-# Session handoff: NeuraOps — after the final verification, the Stage A rehearsal, the A11-R design and the GST checklist
+# Session handoff: NeuraOps — decisions consolidated, Stage A checklist final, GST and A11-R ready to build on approval
 
-Written 2026-11-26/28 for a **new session**. Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
+Written 2026-11-26/28 for a **new session**; updated 2026-11-28 by the decision-closure session (see *What happened on 2026-11-28*). Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
 
-**State:**
+**State (2026-11-28):**
+- **Every open decision is in one register:** `docs/OWNER_DECISIONS_REQUIRED.md`. For each decision it gives the options, the recommendation, the impacts and dependencies, **what an approval authorises Claude to execute**, and a sign-off sheet (§8). **Nothing is approved.**
+- **Stage A:** the operational checklist is final (`docs/D8_STAGE_A_PREFLIGHT.md` §6, with exact commands, expected output and failure handling). It was re-verified read-only on 2026-11-28 (§9):
+  - checksums identical to §5;
+  - Shivneri 254/0, Rajhans 305/0;
+  - 0 stock mismatches;
+  - code and migrations unchanged since the rehearsal.
+- **Readiness reviews:**
+  - `docs/GST_IMPLEMENTATION_READINESS.md`: the 12 items, the CA map, and new owner question **T1** (six places compute the order value);
+  - `docs/A11R_IMPLEMENTATION_READINESS.md`: API contract, state machine, locks, migration, tests. Finding: the Inventory Manager role is `all('inventory')` and must exclude the approve permission.
+- **Gate re-run 2026-11-28 at `8343f1c`:** unit 272/272, e2e 379/379, typecheck, lint and format clean.
+
+**Earlier state (2026-11-26/27):**
 - **D8 is complete** (slices 1–7). It is **built and tested, not deployed** on the dev DB.
 - **The 35-capability audit and the post-D8 stabilisation are done:**
   - F1 flaky test;
@@ -38,8 +50,13 @@ Written 2026-11-26/28 for a **new session**. Read this file first, then follow *
 - **Dev DB `neuraops`:** untouched by any session: 13 migrations, no D8 objects.
   - One read-only `pg_dump` was taken on 2026-11-26 at the owner's request, for the rehearsal.
   - **Your own dev app was running against it** (port 3000 + Vite 5173, signed in); stop it before Stage A.
-- **Waiting for the owner:**
-  - **Stage A** approval (rehearsed; see the rehearsal report §7 for the two additions);
+- **Waiting for the owner** (all in `docs/OWNER_DECISIONS_REQUIRED.md`):
+  - **Stage A** approval (D8-A) with sub-choices:
+    - A2: repeat the dry run;
+    - A3: who switches Shivneri to pilot;
+    - A4: smoke-check writes;
+    - A5: who restarts the dev app;
+  - **GST T1** (new): how an order's value is computed once its invoices are GST_V1;
   - **GST:** `docs/GST_APPROVAL_CHECKLIST.md`:
     - §1 G2–G7 + G9;
     - §2 Q-G4a…Q-CUT;
@@ -55,6 +72,7 @@ Written 2026-11-26/28 for a **new session**. Read this file first, then follow *
    - `CLAUDE.md` (hard rules);
    - `Memory.md` (living state; update it after every task, with evidence labels);
    - this file;
+   - **`docs/OWNER_DECISIONS_REQUIRED.md`** (every open decision, and what each approval authorises);
    - `docs/STABILISATION_VERIFICATION_REPORT.md` (latest verification) and `docs/D8_STAGE_A_REHEARSAL_REPORT.md` (Stage A evidence);
    - `docs/POST_D8_STABILISATION_REPORT.md` (what was done, the A8 plan);
    - `docs/A11R_LEDGER_CORRECTION_DESIGN.md` and `docs/GST_APPROVAL_CHECKLIST.md` (awaiting decisions);
@@ -121,28 +139,53 @@ Written 2026-11-26/28 for a **new session**. Read this file first, then follow *
 
 ## NEXT TASK
 
-**1. Present the open decisions to the owner (if not yet answered):**
-- Stage A, rehearsed (`docs/D8_STAGE_A_REHEARSAL_REPORT.md` §7);
-- the GST sign-off sheet (`docs/GST_APPROVAL_CHECKLIST.md`);
-- A11-R R1–R9;
-- D1–D5, D14, Q2, Q3.
+**1. Wait for the owner's answers in `docs/OWNER_DECISIONS_REQUIRED.md` §8.** Do not repeat the analysis. **Only the milestone whose decisions are recorded may start:**
+- D8-A → Stage A;
+- G2–G7 + G9 + Q-G4a…Q-CUT + T1 → the GST M1 build;
+- R1–R9 → the A11-R build.
 
-The registers already hold the options and recommendations; do not repeat the analysis.
+Each authorises exactly what the register's §0 table says.
 
 **2. Safe work that needs no decision:** none left. A11 is done, and A11-R is designed but needs R1–R9. Do not start the Mould Master or procurement.
 
 **2a. If Stage A is approved:**
-- follow the preflight §6, freezing the dev app first;
-- if the §5 checksums still equal the rehearsal's, the rehearsal stands for step 3; otherwise repeat it (about 15 minutes).
+- follow the preflight §6 checklist step by step (6.0 set-up → 6.11 close), with the owner's A2–A5 choices;
+- the step-3 dry run is skipped only if the owner waived it (A2) **and** the baseline checksums equal §5;
+- stop on any check that fails.
 
-**2b. If R1–R9 are approved:** implement A11-R as designed (M, three commits; migration after the D8 ones).
+**2b. If R1–R9 are approved:**
+- implement A11-R per `docs/A11R_IMPLEMENTATION_READINESS.md` (M, three commits; migration after the D8 ones);
+- exclude `inventory.reconcile_approve` from the Inventory Manager role.
 
-**3. After G2–G7 and G9 are approved: GST milestone 1** = GST-1 (masters) + GST-2 (calculation, snapshot, immutability, legacy flag) + GST-3 (printing). Follow `docs/GST_MILESTONE_1_CONTRACT.md` (rules §2, plan §4, invariants, tests §5, migration and rollback §6), and the design's §4–§7:
+**3. After G2–G7, G9 and T1 are decided: GST milestone 1** (see also `docs/GST_IMPLEMENTATION_READINESS.md`: move all six order-value sites to the GST module) = GST-1 (masters) + GST-2 (calculation, snapshot, immutability, legacy flag) + GST-3 (printing). Follow `docs/GST_MILESTONE_1_CONTRACT.md` (rules §2, plan §4, invariants, tests §5, migration and rollback §6), and the design's §4–§7:
 - one additive migration (after the D8 migrations; tested on `neuraops_test` and a scratch DB; never the dev DB without approval);
 - calculation in integer paise in `ledgers/gst.ts`;
 - legacy invoices flagged and printed as issued.
 
 **4. Browser walkthrough:** **95/95 on 2026-11-28 10:33 IST** (after two attempts on 2026-11-27 stopped while the Mac slept on battery). Run it awake and on the charger, between 00:00 and 20:15, e.g. `caffeinate -dims Frontend/scripts/production-run-smoke/run.sh`.
+
+## What happened on 2026-11-28 (decision closure; docs only)
+
+- **No code, test, migration or data changed.**
+  - `neuraops` was read only, with `default_transaction_read_only=on`: checksums, companies, link counts, stock reconciliation, connections, permissions, migration checksums.
+  - Nothing was pushed.
+- **New documents:**
+  - `docs/OWNER_DECISIONS_REQUIRED.md`;
+  - `docs/GST_IMPLEMENTATION_READINESS.md`;
+  - `docs/A11R_IMPLEMENTATION_READINESS.md`.
+- **Updated:**
+  - `docs/D8_STAGE_A_PREFLIGHT.md` (§6 rewritten as a checklist; §7, §8; new §9);
+  - pointers in the roadmap and `POST_D8_BUSINESS_DECISIONS.md`;
+  - `Memory.md`.
+- **Findings:**
+  - the dev app (`nest start --watch` 55914, `dist/main` 72748 on :3000, Vite 5115 on :5173) still runs against `neuraops`. It last rotated a refresh token on 2026-11-28 at 10:31 IST;
+  - it runs D8 code against the pre-D8 schema and has already synced the D8 permissions (65; `production.signoff` granted to the Company Admin and Production Manager roles);
+  - the linker writes one `production.history_linked` audit row;
+  - Prisma's migration checksum = SHA-256 of `migration.sql` (hashes in preflight §6.12);
+  - Stage B pilot days need runs on the run-entry screen, because the demo generator uses the old entries;
+  - GST T1 (six order-value sites);
+  - the GRN rate is limited to 0–28% (40% exists; outside M1);
+  - A11-R R3 vs `all('inventory')`.
 
 ## What happened in the verification session (2026-11-26 22:39 → 27)
 

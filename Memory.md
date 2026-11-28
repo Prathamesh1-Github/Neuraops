@@ -2,7 +2,7 @@
 
 > **Read this first** before working on NeuraOps. It is the single source of truth for project context across AI sessions.
 > Detailed evidence lives in `NEURAOPS_CURRENT_PROJECT_STATUS.md` (full audit, 2026-11-18).
-> **Last updated:** 2026-11-27 (final verification incl. browser 95/95 on 2026-11-28, Stage A rehearsal, A11-R design, GST checklist) · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
+> **Last updated:** 2026-11-28 (decision closure: one owner-decision register, Stage A checklist final and re-verified read-only, GST and A11-R readiness reviews; earlier: final verification, Stage A rehearsal) · **Updated by:** AI-assisted (Claude Code) · **Branch:** `feature/operations-intelligence` (from `pre-development` @ `98fe522`)
 
 **Evidence labels:** **[TEST-PG]** proven by a passing e2e test on PostgreSQL with RLS · **[TEST-UNIT]** proven by a passing unit test · **[CODE]** implemented but not tested · **[DOC]** documented, not verified in code · **[DB-COPY]** checked live (API + SQL) against a restored copy of the dev DB, not on `neuraops` itself · **[PROPOSED]** awaiting owner approval · **[MISSING]** not implemented.
 
@@ -166,7 +166,9 @@ D8 (#13, #15) is rated on code and tests: **it is not deployed on the dev DB.** 
 | D7 | Invoice cancellation | 🟩 approved | Cancelled/Draft refused; credit note required; tested | — | — |
 | D8 | Machine vs product entry | 🟩 decided 2026-11-21 (unified run record + production orders); approach A + Q1–Q7 approved; slice 4 decisions 1–7 approved 2026-11-22; pilot exit criteria, unified behaviour and slice 5 choices 1–3 approved 2026-11-25; slice 7 interpretations approved 2026-11-26 (sign-off needs explicit readiness confirmation; migration `d8_signoff_readiness`); slices 1–7 built (not on dev DB); Stage A preflight ready (`docs/D8_STAGE_A_PREFLIGHT.md`) | two separate entries, can disagree | one entry per machine/product/shift moving time + stock; link history | **Phase 4** |
 
-**Open questions raised 2026-11-18 (not yet in the register):** (Q1) GST: how to treat already-issued intra-state invoices when adding IGST; is HSN mandatory? (Q2) Accounting scope: full GL/GST returns or Tally export? (Q3) Multi-line sales orders and how to map history.
+**Single register since 2026-11-28:** `docs/OWNER_DECISIONS_REQUIRED.md` holds every open decision. That covers D8-A with the sub-choices A2–A5, D8-B, G1–G10, Q-G4a…Q-CUT, the new **T1**, CA items 1–16, R1–R9, D1–D5, D14, Q2 and Q3. For each, it says what an approval authorises; it ends with a sign-off sheet. **Nothing is approved.**
+
+**Open questions raised 2026-11-18 (now Q2 and Q3 in the register; Q1 became G1/G2):** (Q1) GST: how to treat already-issued intra-state invoices when adding IGST; is HSN mandatory? (Q2) Accounting scope: full GL/GST returns or Tally export? (Q3) Multi-line sales orders and how to map history.
 
 ## 10. Roadmap progress
 
@@ -246,6 +248,32 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
   - G1, G8, G10, A11-R (R1–R9), D1–D5, D14, Q2, Q3.
 
   Then GST milestone 1 (GST-1…3). Mould Master and procurement are not to be started (owner).
+- **Decision closure (2026-11-28; docs only, not pushed; no code, test, migration or data changed):**
+  - **Register** [PROPOSED] `docs/OWNER_DECISIONS_REQUIRED.md`: all open decisions; §0 lists the independent milestones and what each authorises; §7 lists 10 inconsistencies found; §8 is the sign-off sheet.
+  - **Stage A** (`docs/D8_STAGE_A_PREFLIGHT.md`):
+    - §6 is now an operational checklist: commands, expected output, failure handling, freeze, write sentinel, migration hashes;
+    - §9 re-verified read-only on `neuraops` [DB-RO]:
+      - checksums identical to §5;
+      - Shivneri 254 exact / 0 unmatched, Rajhans 305 / 0 (same in IST or UTC days);
+      - stock 14/1,033/0 and 15/1,287/0;
+      - 13 migrations, no D8 objects;
+      - company ids confirmed;
+      - 0 other connections at the time;
+    - code and migrations unchanged since the rehearsal (`git diff a7c46a2 HEAD -- Backend/src Backend/prisma` empty);
+    - Prisma checksum = SHA-256 of `migration.sql` (checked on the 13 applied).
+  - **Findings:**
+    - **dev app still writing:** refresh token rotated 2026-11-28 10:31 IST;
+    - it runs D8 code on the pre-D8 schema and has synced the D8 permissions (65);
+    - the linker writes 1 audit row;
+    - Stage B pilot days need runs on the run-entry screen;
+    - **GST T1:** the tax-inclusive order value is computed in 6 places (contract named 1) → new owner question;
+    - GRN rate validation 0–28% (40% exists; outside M1);
+    - **A11-R:** the Inventory Manager role is `all('inventory')`, so it must exclude `inventory.reconcile_approve` (R3).
+  - **Readiness reviews** [PROPOSED]:
+    - `docs/GST_IMPLEMENTATION_READINESS.md`: 12 items, CA map, order of work;
+    - `docs/A11R_IMPLEMENTATION_READINESS.md`: API, state machine, locks, migration, UI, audit, tests, R-alternatives.
+  - **Gate at `8343f1c`** (2026-11-28): unit 272/272 [TEST-UNIT], e2e 379/379 [TEST-PG], typecheck, lint, format.
+  - **Next:** the owner's answers. Only an approved milestone may start: D8-A → Stage A; G2–G7 + G9 + Q-G… + T1 → GST M1 build; R1–R9 → A11-R build.
 - **Final verification and preparation (2026-11-26 22:39 → 2026-11-27; 5 docs commits, not pushed; no code changed):**
   - **Verification** (`docs/STABILISATION_VERIFICATION_REPORT.md`):
     - gate green: unit 272/272, e2e 379/379 [TEST-PG];
@@ -446,6 +474,7 @@ Every phase is a vertical slice: DB → rules → API → frontend → permissio
 | 2026-11-19 | Branch `pre-development` created from `audit/production-readiness` @ `6e5dbc4`; audit docs committed on it. No code changes. | `git log pre-development` |
 | 2026-11-19 | `web-landing/` added: Napsoroq marketing site (Next.js 16, GSAP/ScrollTrigger, Lenis, React Three Fiber). 11 sections, demo-request API route with email fallback, Privacy/Terms pages. Copy limited to shipped ERP features; all figures labelled illustrative. No ERP code touched. | [CODE] `web-landing/README.md`; build + lint pass; browser checks in Chrome (no automated tests in repo) |
 | 2026-11-19 | `web-landing/` recoloured to match the ERP theme: violet/charcoal replaced by the ERP dark-mode resin teal, teal-tinted surfaces and clear-PET off-white (`app/globals.css` tokens renamed `violet*`/`lavender` → `resin*`, each annotated with its ERP source token); chart series now the ERP's validated `--series-1/2`; bright-teal buttons use dark text as in the ERP. Fonts unchanged (Geist; ERP uses Barlow). Follow-up: Statement gradient (missed by the first pass) recoloured; drei `<Html>` stack labels replaced with self-positioned DOM labels in `MouldStack.tsx` to stop React 19's "synchronously unmount a root" error. | [CODE] typecheck, lint, build pass; labels and console checked in headless Chrome; Statement colour not yet seen in a browser |
+| 2026-11-28 | **Decision closure** (docs only). New `docs/OWNER_DECISIONS_REQUIRED.md` (every open decision, with what each approval authorises, and a sign-off sheet), `docs/GST_IMPLEMENTATION_READINESS.md` (12 items; new owner question T1: the order value is computed in 6 places), `docs/A11R_IMPLEMENTATION_READINESS.md` (Inventory Manager `all('inventory')` must exclude approve). Stage A preflight §6 rewritten as an operational checklist; §9 re-verification. Found: the dev app is still writing and has already synced the D8 permissions; the linker writes 1 audit row; pilot days need run-entry use. Nothing approved; `neuraops` unchanged. | [DB-RO] checksums = §5, 254/0, 305/0, stock 0 mismatches; unit 272/272; e2e 379/379 |
 | 2026-11-27 | **Final verification, Stage A rehearsal, A11-R design, GST checklist** (docs only, 5 commits; no code changed). The verification re-ran the whole gate, the A8/A11 suites, 36 live checks on a restored copy of the dev data, A11 on realistic and seeded data, and the browser walkthrough. Stage A was rehearsed on a restored copy from a verified read-only backup: checksums equal, 7 migrations with no drift, data unchanged, 254/0 linked, Rajhans legacy, 0 mismatches. New: `docs/STABILISATION_VERIFICATION_REPORT.md`, `docs/D8_STAGE_A_REHEARSAL_REPORT.md`, `docs/A11R_LEDGER_CORRECTION_DESIGN.md` (R1–R9), `docs/GST_APPROVAL_CHECKLIST.md`. Findings O-1 (linker sets `updated_at`), O-2 (dev app running against `neuraops`). Totals unchanged (✅15/🟨1/🟧11/⬜8). `neuraops` unchanged. | unit 272/272; e2e 379/379; 93/93; live 36/36 + 5/5; **95/95** [TEST-BROWSER] (2026-11-28 10:33; two 2026-11-27 attempts stopped while the Mac slept) |
 | 2026-11-26 | **A8, A11, GST milestone-1 contract.** A8 (`7f7a35e`): master `PUT/PATCH` refuse stock changes (400 `STOCK_EDIT_REFUSED`), stock card is the controlled path, closes the `products.edit` gap and a stale-echo race. A11 (`0f85ec6`): stock data-quality checks on the ledger, with causes and a duplicate-effect check; report only. GST (`d037c2a`): `docs/GST_MILESTONE_1_CONTRACT.md` (decision table, contract, migration/rollback, CA checklist); docs only. New decision A11-R. Capability totals unchanged (✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 272/272; e2e 379/379; A8 9/21 and A11 7/9 fail on old code; browser walkthrough not run (time) |
 | 2026-11-26 | **Post-D8 stabilisation** (`docs/POST_D8_STABILISATION_REPORT.md`). F1: deterministic order in the corrections e2e. F2: route inventory from `AppModule` metadata; the unit spec covers every controller; `route-access.e2e` calls all 267 routes without access. Report values: 15 reports hand-checked on PG (the audit's 14 was a miscount). A5: audit events for master data, orders, deliveries, payments, payables, GRNs, finance, machine-entry edits. F3: TPM partial. A8 plan, GST design and decision registers written. #3 and #32 → ✅ (totals ✅15/🟨1/🟧11/⬜8). No migration; dev DB untouched. | unit 259/259; e2e 349/349; browser 95/95 ×2; audit-trail 7/8 fail on old code |
