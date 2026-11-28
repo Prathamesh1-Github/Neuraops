@@ -2,6 +2,8 @@
 
 **Status 2026-11-26: every item below is 🟥 awaiting a decision, except A8 (🟩 approved by the owner on 2026-11-26, option A, implemented in `7f7a35e`).**
 
+**To decide, use [OWNER_DECISIONS_REQUIRED.md](OWNER_DECISIONS_REQUIRED.md) (2026-11-28).** It is the single register with the sign-off sheet; this file keeps the analysis.
+
 This register gathers the open decisions in one format:
 1. question;
 2. options;

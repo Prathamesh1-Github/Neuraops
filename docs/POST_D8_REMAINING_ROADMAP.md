@@ -71,9 +71,11 @@ GST comes before the Mould Master because:
 
 ## Decisions awaiting the owner
 
-All recorded in [POST_D8_BUSINESS_DECISIONS.md](POST_D8_BUSINESS_DECISIONS.md) and [GST_BUSINESS_DECISIONS.md](GST_BUSINESS_DECISIONS.md):
-- Stage A;
-- G1–G10 (and the contract's questions Q-G4a…Q-CUT);
+**One register since 2026-11-28:** [OWNER_DECISIONS_REQUIRED.md](OWNER_DECISIONS_REQUIRED.md). It covers every item below in one format, says what each approval authorises, and has a sign-off sheet. The readiness reviews are [GST_IMPLEMENTATION_READINESS.md](GST_IMPLEMENTATION_READINESS.md) and [A11R_IMPLEMENTATION_READINESS.md](A11R_IMPLEMENTATION_READINESS.md).
+
+The detailed analysis stays in [POST_D8_BUSINESS_DECISIONS.md](POST_D8_BUSINESS_DECISIONS.md) and [GST_BUSINESS_DECISIONS.md](GST_BUSINESS_DECISIONS.md):
+- Stage A (with sub-choices A2–A5);
+- G1–G10 (and the contract's questions Q-G4a…Q-CUT, plus T1, new on 2026-11-28);
 - A11-R (R1–R9 in the design §11);
 - D1–D5;
 - D14;
