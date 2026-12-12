@@ -79,6 +79,7 @@ export function CompanyModulesPage() {
                       <div className="font-medium">{m.name}</div>
                       {m.pendingRequest && <div className="text-xs text-warning">Requested{m.pendingRequest.reason ? `: “${m.pendingRequest.reason}”` : ''}</div>}
                       {!m.isActive && <div className="text-xs text-muted-foreground">Switched off in the catalogue</div>}
+                      {m.release && !m.release.available && <div className="text-xs text-muted-foreground">Not in this release</div>}
                     </div>
                   </div>
                 </td>
@@ -90,6 +91,8 @@ export function CompanyModulesPage() {
                 <td className="px-3 py-3">
                   {m.effective ? (
                     <Pill label="Yes" tone="good" />
+                  ) : m.release && !m.release.available ? (
+                    <Pill label="Not in this release" tone="muted" />
                   ) : m.status === 'APPROVED' ? (
                     <span className="text-xs text-warning">Blocked by {m.blockedBy.map(name).join(', ') || 'company status'}</span>
                   ) : (

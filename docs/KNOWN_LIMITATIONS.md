@@ -37,7 +37,8 @@ What NeuraOps does not do yet, or does with a caveat.
 
 ## Operations
 
-- **The dev DB `neuraops` has 13 of the 20 migrations.** It has the stock ledger and the Operations Intelligence, downtime, changeover, maintenance and 5S tables. The **7 D8 migrations are pending Stage A**, which needs the owner's approval (`docs/D8_STAGE_A_PREFLIGHT.md`). There are no down-migrations, so rollback after pilot use is a backup restore.
+- **The dev DB `neuraops` has all 20 migrations** since D8 Stage A on 2026-11-28 ([D8_STAGE_A_PREFLIGHT.md](D8_STAGE_A_PREFLIGHT.md) §10). Shivneri's history is linked (254), and both companies stay `legacy` until the owner starts Shivneri's pilot. There are no down-migrations, so rollback after pilot use is a backup restore.
+- **Release scope** ([RELEASE_SCOPE.md](RELEASE_SCOPE.md)): Invoicing is held back in this release (GST, A1). Goods receipt is released with its limitations (REL-1). Planned reports are hidden.
 - Renaming a machine code fails for runs that are linked to their stock record.
 - The browser walkthrough (`Frontend/scripts/production-run-smoke/run.sh`) must run before 20:15 local time.
 - Docker images were built in CI but not run locally. CI is disabled on GitHub at the owner's request.
@@ -57,6 +58,7 @@ What NeuraOps does not do yet, or does with a caveat.
 
 | Date | Change |
 |---|---|
+| 2026-11-28 | Dev DB now 20/20 migrations (Stage A executed). Release-scope line added (Invoicing held, GRN released with limitations). |
 | 2026-11-27 | A11-R row links the correction design (not implemented). No limitation added or removed: the final verification and the Stage A rehearsal found no new defect. |
 | 2026-11-26 | **Removed** A8 (master updates no longer change stock, `7f7a35e`) and A11 (the stock data-quality checks read the ledger, `0f85ec6`). **Added** A11-R (no in-app correction of a ledger difference). |
 | 2026-11-26 | Reviewed against the code after D8. **Removed:** "stock ledger migration not applied to the dev DB" (it was applied when the DB was rebuilt on 2026-11-20); production orders and maintenance work orders from the missing list (D8 slice 5, D10); "10 of the 20 reports are verified by fixture only" (all 25 are value-checked); "screens were not clicked through" (D8 and Operations browser checks). **Added:** GST printing and snapshot (A1, G3), freight tax (G5), A8 detail including the `products.edit` path, A11, D8 dev-DB status, production order and maintenance gaps, bundle size 571 → 901 kB. |

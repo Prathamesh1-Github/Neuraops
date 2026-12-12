@@ -115,7 +115,8 @@ export function ModulesPage({ embedded, onRequested }: { embedded?: boolean; onR
             <h2 id={`cat-${cat}`} className="mb-2 text-sm font-medium text-muted-foreground">{cat}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {list.filter((m) => m.category === cat).map((m) => {
-                const requestable = REQUESTABLE.has(m.status) && m.isActive;
+                const released = m.release?.available !== false;
+                const requestable = REQUESTABLE.has(m.status) && m.isActive && released;
                 const checked = selected.has(m.key);
                 return (
                   <div
@@ -128,13 +129,18 @@ export function ModulesPage({ embedded, onRequested }: { embedded?: boolean; onR
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-medium">{m.name}</h3>
-                        <Pill label={m.effective || m.status !== 'APPROVED' ? STATUS_LABEL[m.status] : 'Blocked'} tone={m.effective || m.status !== 'APPROVED' ? STATUS_TONE[m.status] : 'warn'} />
+                        {released ? (
+                          <Pill label={m.effective || m.status !== 'APPROVED' ? STATUS_LABEL[m.status] : 'Blocked'} tone={m.effective || m.status !== 'APPROVED' ? STATUS_TONE[m.status] : 'warn'} />
+                        ) : (
+                          <Pill label="Under construction" tone="muted" />
+                        )}
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>
                       {m.dependsOn.length > 0 && (
                         <p className="mt-1.5 text-xs text-muted-foreground">Needs: {m.dependsOn.map(name).join(', ')}</p>
                       )}
-                      {m.status === 'APPROVED' && m.blockedBy.length > 0 && (
+                      {!released && <p className="mt-1.5 text-xs text-muted-foreground">Not available in the current release of NeuraOps.</p>}
+                      {released && m.status === 'APPROVED' && m.blockedBy.length > 0 && (
                         <p className="mt-1.5 text-xs font-medium text-warning">Unavailable until {m.blockedBy.map(name).join(', ')} is usable again.</p>
                       )}
                       {!m.isActive && <p className="mt-1.5 text-xs font-medium text-warning">Temporarily unavailable on NeuraOps.</p>}

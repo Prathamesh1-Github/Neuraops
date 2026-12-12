@@ -138,7 +138,7 @@ export function OrderDetailPage() {
                 <tbody>
                   {invoices.map((i) => (
                     <tr key={i._id} className="border-b last:border-0">
-                      <td className="px-4 py-2.5"><Link to={`/invoicedetails/${i._id}`} className="font-medium text-primary hover:underline">{i.invoiceNumber}</Link><div className="text-xs text-muted-foreground">{i.type}</div></td>
+                      <td className="px-4 py-2.5">{can('invoicing.view') ? <Link to={`/invoicedetails/${i._id}`} className="font-medium text-primary hover:underline">{i.invoiceNumber}</Link> : <span className="font-medium">{i.invoiceNumber}</span>}<div className="text-xs text-muted-foreground">{i.type}</div></td>
                       <td className="px-3 py-2.5">{date(i.issueDate)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{num(i.items.reduce((s, x) => s + x.quantity, 0))}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{inr2(i.totalAmount)}</td>

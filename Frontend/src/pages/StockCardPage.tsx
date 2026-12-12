@@ -38,10 +38,10 @@ interface StockCard {
 
 const TYPE_LABEL = { raw: 'Raw material', packaging: 'Packaging', product: 'Product' } as const;
 
-/** Where a movement's source document can be opened. */
-function referenceLink(m: Movement): string | null {
-  if (m.referenceType === 'Invoice' && m.referenceId) return `/invoicedetails/${m.referenceId}`;
-  if (m.referenceType === 'GRN') return '/stock-intake';
+/** Where a movement's source document can be opened (only screens the user can open in this release). */
+function referenceLink(m: Movement, can: (permission: string) => boolean): string | null {
+  if (m.referenceType === 'Invoice' && m.referenceId) return can('invoicing.view') ? `/invoicedetails/${m.referenceId}` : null;
+  if (m.referenceType === 'GRN') return can('grn.view') ? '/stock-intake' : null;
   if (m.referenceType === 'ProductProduction') return '/production';
   return null;
 }
@@ -96,7 +96,7 @@ export default function StockCardPage() {
     {
       key: 'ref', header: 'Reference', value: (m) => `${m.referenceNumber ?? ''} ${m.reason ?? ''}`,
       cell: (m) => {
-        const to = referenceLink(m);
+        const to = referenceLink(m, can);
         return (
           <div className="min-w-[160px]">
             {m.referenceNumber && (to ? <Link to={to} className="font-medium text-primary hover:underline">{m.referenceNumber}</Link> : <span className="font-medium">{m.referenceNumber}</span>)}

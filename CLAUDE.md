@@ -37,7 +37,7 @@ All of these must pass before committing.
 
 ## Database
 
-- The local dev DB (`neuraops`) has an orphan applied migration (`20261115120000_process_intelligence`) whose folder is empty. **Do not run `prisma migrate dev` / reset against it** without a `pg_dump` backup and the owner's approval: it will offer to wipe the demo data.
+- The local dev DB (`neuraops`) has 13 of the 20 migrations applied, with checksums matching the repo (verified 2026-11-28; the old orphan `20261115120000_process_intelligence` went with the 2026-11-20 rebuild). The 7 pending D8 migrations are **D8 Stage A** and are applied only by the approved procedure in `docs/D8_STAGE_A_PREFLIGHT.md` §6 (backup, then `prisma migrate deploy`). **Never run `prisma migrate dev` / reset against it.** `npm run db:migrate` refuses on `neuraops` (`scripts/migrate-dev.cjs`); use `npx prisma migrate status` to inspect.
 - Never run destructive migrations or delete user data.
 - Money is `double precision` (legacy parity); round with `round2` and use the ₹0.50 settle tolerance already in the code.
 

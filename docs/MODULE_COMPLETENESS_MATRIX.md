@@ -19,7 +19,7 @@ Assessed against the code on `feature/operations-intelligence` at `c2949a9` (202
 - **audit:** #13 ⬜→🟧, #15 🟧→✅, #22 ⬜→✅;
 - **stabilisation:** #3 🟨→✅ and #32 🟨→✅, because all 25 implemented reports, including the executive overview, are now value-checked on PostgreSQL (`report-values.e2e`).
 
-**D8 (#13, #15) is built and tested, but not deployed on the dev DB:** its 7 migrations are pending Stage A. They were rehearsed in full on a restored copy of `neuraops` on 2026-11-26: no drift, data unchanged, 254 linked ([D8_STAGE_A_REHEARSAL_REPORT.md](D8_STAGE_A_REHEARSAL_REPORT.md)).
+**Release scope (2026-11-28):** what is offered in the first release, and what is held back, is in [RELEASE_SCOPE.md](RELEASE_SCOPE.md). **D8 Stage A was executed on 2026-11-28** ([D8_STAGE_A_PREFLIGHT.md](D8_STAGE_A_PREFLIGHT.md) §10): `neuraops` has all 20 migrations and Shivneri's history is linked; the pilot is the owner's next step. Before that, D8 (#13, #15) was built and tested but not deployed on the dev DB: its 7 migrations are pending Stage A. They were rehearsed in full on a restored copy of `neuraops` on 2026-11-26: no drift, data unchanged, 254 linked ([D8_STAGE_A_REHEARSAL_REPORT.md](D8_STAGE_A_REHEARSAL_REPORT.md)).
 
 | # | Capability | Status | Where it lives / what exists | Gap |
 |---|---|---|---|---|

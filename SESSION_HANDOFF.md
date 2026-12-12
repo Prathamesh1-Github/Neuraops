@@ -2,7 +2,20 @@
 
 Written 2026-11-26/28 for a **new session**; updated 2026-11-28 by the decision-closure session (see *What happened on 2026-11-28*). Read this file first, then follow *Start here*. `session.md` at the repo root has an older short version (pre-audit).
 
-**State (2026-11-28):**
+**Latest (2026-11-28, afternoon): release scope + D8 Stage A.**
+- **Release gate built** (uncommitted): `docs/RELEASE_SCOPE.md`.
+  - Invoicing is held (GST); Goods receipt is released with limitations (REL-1, `RELEASE_APPROVED_MODULES=grn` in `Backend/.env`).
+  - Unit 281/281, e2e 388/388, browser walkthrough **103/103** (`EXPECTED_CHECKS` = 103).
+- **D8 Stage A executed** on `neuraops` through step 7 (`docs/D8_STAGE_A_PREFLIGHT.md` §10): 20/20 migrations, Shivneri linked 254, 0 mismatches. Backups are in `Backend/backups/stage-a-20261128-122310/`.
+- **Owner next:**
+  - restart the dev app (A5);
+  - step 7.3 UI checks;
+  - step 8: move Shivneri to pilot (A3);
+  - then Claude's read-only smoke check (A4) and read-only verification of step 8;
+  - Stage B stays gated.
+- `npm run db:migrate` now refuses on `neuraops`. Use `npx prisma migrate status` to inspect, and `migrate deploy` only inside an approved procedure.
+
+**Earlier state (2026-11-28, morning):**
 - **Every open decision is in one register:** `docs/OWNER_DECISIONS_REQUIRED.md`. For each decision it gives the options, the recommendation, the impacts and dependencies, **what an approval authorises Claude to execute**, and a sign-off sheet (§8). **Nothing is approved.**
 - **Stage A:** the operational checklist is final (`docs/D8_STAGE_A_PREFLIGHT.md` §6, with exact commands, expected output and failure handling). It was re-verified read-only on 2026-11-28 (§9):
   - checksums identical to §5;

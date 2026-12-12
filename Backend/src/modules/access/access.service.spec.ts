@@ -13,6 +13,7 @@ const catalog: CatalogModule[] = MODULES.map((m, i) => ({
   isImplemented: true,
   isCore: m.core,
   dependsOn: m.dependsOn,
+  release: { status: 'RELEASE_READY' as const, available: true, approved: false, planned: null },
 }));
 
 const approved = (...keys: string[]) =>

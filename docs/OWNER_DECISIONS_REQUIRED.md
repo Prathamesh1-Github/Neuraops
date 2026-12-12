@@ -2,7 +2,7 @@
 
 **Prepared:** 2026-11-28, on `feature/operations-intelligence` at `8343f1c`.
 
-**Status:** nothing in this file is approved. Every decision below is open until the owner records an answer in §8 (or in writing in the session). No decision has been taken silently, and none is assumed.
+**Status (updated 2026-11-28):** **D8-A approved and executed through step 7, and REL-1 decided** (§8). Everything else is still open. Before that update, nothing in this file was approved. Every decision below is open until the owner records an answer in §8 (or in writing in the session). No decision has been taken silently, and none is assumed.
 
 **What this file is:** every outstanding decision in one place, in one format, with what each answer **authorises Claude to execute**. The detailed analysis stays in the source documents; this register does not change any recommendation in them.
 
@@ -616,7 +616,8 @@ Write the decision, a change, or "later". An empty row means **not approved**.
 
 | Item | Decision | Owner | Date |
 |---|---|---|---|
-| D8-A Stage A | ☐ approve ☐ later ☐ reject · A2 dry run: ☐ run ☐ waive · A3 pilot switch: ☐ owner ☐ Claude · A4 smoke writes: ☐ yes ☐ read-only · A5 restart: ☐ owner ☐ Claude | | |
+| D8-A Stage A | **☑ approve** · A2 dry run: **☑ run** · A3 pilot switch: **☑ owner** · A4 smoke writes: **☑ read-only** · A5 restart: **☑ owner**. Executed 2026-11-28 through step 7 ([D8_STAGE_A_PREFLIGHT.md](D8_STAGE_A_PREFLIGHT.md) §10); steps 7.3, 8, 9 and the restart are the owner's | Owner (in session) | 2026-11-28 |
+| REL-1 Release scope | **☑ (b) Goods receipt released with limitations; Invoicing held** ([RELEASE_SCOPE.md](RELEASE_SCOPE.md) §5) | Owner (in session) | 2026-11-28 |
 | D8-B Stage B | (only when the conditions are met) · pilot days from: ☐ manual runs ☐ generator change | | |
 | G2, G3, G4, G5, G6, G7, G9 | ☐ approved as in the contract ☐ approved with changes: ____ | | |
 | Q-G4a, Q-G4b, Q-G5a, Q-G6a, Q-G7a, Q-G7b, Q-G9a, Q-G9b, Q-CUT, T1 | answers: ____ | | |

@@ -13,6 +13,7 @@ import {
   MinLength,
   validateSync,
 } from 'class-validator';
+import { RELEASE_APPROVAL_ENV, parseReleaseApprovals } from '../modules/access/release';
 
 /** Environment variables the API reads. Validated once at startup; the app refuses to boot on errors. */
 class EnvironmentVariables {
@@ -112,6 +113,11 @@ class EnvironmentVariables {
   @Min(1)
   @Max(30)
   INVITATION_TTL_DAYS?: number;
+
+  /** Owner approval of modules released with limitations (docs/RELEASE_SCOPE.md), e.g. `invoicing,grn`. */
+  @IsOptional()
+  @IsString()
+  RELEASE_APPROVED_MODULES?: string;
 }
 
 /** Variables that must be set in production (development and test have safe fallbacks). */
@@ -121,6 +127,9 @@ export function validateEnv(raw: Record<string, unknown>): Record<string, unknow
   const env = plainToInstance(EnvironmentVariables, raw, { enableImplicitConversion: true });
   const errors = validateSync(env, { skipMissingProperties: false, whitelist: false });
   const lines = errors.flatMap((e) => Object.values(e.constraints ?? {}).map((m) => `  - ${e.property}: ${m}`));
+  for (const e of parseReleaseApprovals(raw[RELEASE_APPROVAL_ENV] as string | undefined).errors) {
+    lines.push(`  - ${RELEASE_APPROVAL_ENV}: ${e}`);
+  }
   if (raw.NODE_ENV === 'production') {
     for (const key of REQUIRED_IN_PRODUCTION) if (!raw[key]) lines.push(`  - ${key}: required in production`);
     if (raw.CORS_ORIGIN === '*') lines.push('  - CORS_ORIGIN: must name the frontend origin(s) in production, not *');

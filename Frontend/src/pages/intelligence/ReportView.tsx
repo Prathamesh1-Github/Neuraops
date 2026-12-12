@@ -16,6 +16,8 @@ import { DataTable, type Column as TableColumn } from '@/components/common/DataT
 import { ErrorState, LoadingState, Panel } from '@/components/common/ui';
 import { ReportChart } from './ReportChart';
 import { BasisTag, formatValue, SectionTitle, SeverityIcon, StatusLabel, TrendLabel } from './shared';
+import { unreleasedModulesOf } from '@/lib/release';
+import { UnderConstruction } from '@/components/common/UnderConstruction';
 import type { Unit, Catalog, FilterKey, Finding, KpiDefinition, KpiValue, ReportDefinition, ReportResult, Row, TableSection } from './types';
 
 const ALL = '__all';
@@ -75,7 +77,7 @@ const FILTER_LABEL: Record<FilterKey, string> = { machine: 'Machine', product: '
 
 export default function ReportView() {
   const { key = '' } = useParams();
-  const { can } = useAuth();
+  const { can, module } = useAuth();
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const catalog = useFetch<Catalog>('/intelligence/catalog');
@@ -85,7 +87,7 @@ export default function ReportView() {
     [catalog.data, key],
   );
   const query = params.toString();
-  const report = useFetch<ReportResult>(key ? `/intelligence/reports/${key}${query ? `?${query}` : ''}` : null);
+  const report = useFetch<ReportResult>(key && def?.implemented !== false ? `/intelligence/reports/${key}${query ? `?${query}` : ''}` : null);
   const options = useFilterOptions(def?.filters ?? []);
   const [exporting, setExporting] = useState(false);
 
@@ -114,6 +116,17 @@ export default function ReportView() {
       setExporting(false);
     }
   };
+
+  // Not built yet, or needs a module the current release does not offer: the API refuses it; explain instead.
+  const notInRelease = def ? unreleasedModulesOf(def, module) : [];
+  if (def && (!def.implemented || notInRelease.length)) {
+    return (
+      <UnderConstruction
+        name={def.title}
+        planned={`${def.objective}${notInRelease.length ? ` It needs ${notInRelease.map((m) => m.name).join(', ')}.` : ''}`}
+      />
+    );
+  }
 
   const r = report.data;
   const from = params.get('from') ?? r?.period.from ?? '';

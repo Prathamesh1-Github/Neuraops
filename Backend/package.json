@@ -18,7 +18,7 @@
     "format": "prettier --write \"{src,test,tools,prisma}/**/*.ts\"",
     "format:check": "prettier --check \"{src,test,tools,prisma}/**/*.ts\"",
     "prisma:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
+    "db:migrate": "node scripts/migrate-dev.cjs",
     "db:deploy": "prisma migrate deploy",
     "seed": "tsx prisma/seed.ts",
     "demo:environment": "tsx prisma/demo-environment.ts",

@@ -1,5 +1,8 @@
+import { Link } from 'react-router-dom';
 import { Link2 } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
+import { useRecordingMode } from '@/hooks/useRecordingMode';
+import { Button } from '@/components/ui/button';
 import { num } from '@/lib/format';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from '@/components/common/ui';
@@ -19,6 +22,25 @@ interface Review {
 
 /** D8: how historical machine and product entries are linked into runs, and what needs review. */
 export default function RunLinksPage() {
+  const mode = useRecordingMode();
+  if (mode === null) return <LoadingState />;
+  // D8 is awaiting its rollout approval: companies on the daily entries see the same answer as the run entry page.
+  if (mode === 'legacy')
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title="Run links" icon={Link2} />
+        <EmptyState
+          icon={Link2}
+          title="Not enabled for this company"
+          description="Run links come with the production run entry. Production is recorded with the machine daily entry and the product daily entry."
+          action={<Button asChild variant="outline"><Link to="/production">Production records</Link></Button>}
+        />
+      </div>
+    );
+  return <RunLinks />;
+}
+
+function RunLinks() {
   const { data: r, loading, error, reload } = useFetch<Review>('/production/history-links');
   return (
     <div className="mx-auto max-w-6xl">

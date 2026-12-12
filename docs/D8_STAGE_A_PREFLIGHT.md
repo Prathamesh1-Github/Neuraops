@@ -462,3 +462,31 @@ There are no down-migrations. Prisma migrations run forward only.
 - It has already synced the D8 permissions into `neuraops`: `production.signoff` is granted to the Company Admin and Production Manager roles of both companies.
 - No ERP data changed, so this harms nothing.
 - Screens that read D8 columns are expected to fail on the dev app until Stage A (not tested).
+
+## 10. Execution record: Stage A on `neuraops`, 2026-11-28 (owner approval D8-A)
+
+**Approval:** the owner approved D8-A on 2026-11-28 with the recommended sub-choices: A2 run the dry run, A3 the owner moves Shivneri to pilot, A4 read-only smoke checks, A5 the owner restarts the dev app.
+
+**How it was run:**
+- Claude ran every step from a clean `git worktree` at `69eb1fa`, the rehearsed code (P1: no change to `Backend/src`, `Backend/prisma` or `package.json` since `a7c46a2`). The release-scope work was uncommitted in the main tree, so a worktree kept P1 exact.
+- The worktree was removed afterwards. Evidence and backups are in `Backend/backups/stage-a-20261128-122310/` (git-ignored).
+
+| Step | Result |
+|---|---|
+| P1–P4 | Code unchanged; the 7 migration hashes equal §6.12; exactly the 7 D8 migrations pending; 138 GB free |
+| 1 Freeze | The owner's dev app (`nest start --watch` 28019, `dist/main` 30159 on :3000, Vite 30916 on :5173, all restarted at 12:08–12:16 that day) stopped with SIGINT; ports free; 0 other connections |
+| 2 Baseline and backup | Checksums **equal §5** (no data change since 2026-11-26). `neuraops-before-d8-20261128-122310.dump`, SHA-256 `45cc3dbd065f28b643a1915692a90beca6af34430512846fe715488db5c8153b`; restores IDENTICAL with 13 migrations; sentinel unchanged |
+| 3 Dry run (A2) | Deploy OK; "No difference detected." (exit 0); checksums IDENTICAL twice; dry run 305/0 and 254/0; link 254 then 0; links and reconciliation as expected; copies dropped |
+| 4 Last check | Sentinel unchanged, checksums IDENTICAL, 7 pending |
+| 5 Migrate | `prisma migrate deploy`: "All migrations have been successfully applied."; "No difference detected."; "Database schema is up to date!"; 7 rows `\|t\|t` with the §6.12 checksums; data IDENTICAL; both companies legacy, 0 linked |
+| 6 Link Shivneri | Dry run 305/0, 254/0. Second backup `neuraops-before-d8-link-20261128-122310.dump`, SHA-256 `ee3c8ead297d07604cb613fba3f5aad84b22b834a5f1c3c7cb7fe68553c67121`. Linked 254, then 0. Shivneri `legacy \| 254 \| 254 \| 254`; Rajhans `legacy \| 305 \| 0 \| 0`; 1 `production.history_linked` audit row; checksums IDENTICAL; 254 rows with `updated_at` = link time (O-1) |
+| 7 Reconcile | SQL: Rajhans 15 items / 1,287 movements / 0 mismatches; Shivneri 14 / 1,033 / 0. The rehearsed backend booted on `neuraops`: no "Granted" or error lines; 65 permissions before and after. **[owner] UI checks (7.3) are open** |
+| 8 Shivneri to pilot | **[owner, A3] open.** Shivneri is still `legacy` |
+| 9 Smoke check | **A4 read-only; after step 8** |
+| 10 Close | After-state files written (`after-*.txt`: checksums = baseline). **[owner, A5] restart the dev app** |
+
+**What `neuraops` now holds:** 20/20 migrations, Shivneri's history linked, both companies `legacy`. The dev app's "column `product_productions.production_id` does not exist" error is fixed by step 5.
+
+**Rollback (§7):**
+- before pilot use, restore `neuraops-before-d8-link-…` (undo the link) or `neuraops-before-d8-…` (undo the migrations);
+- after pilot use, rollback is a backup restore and loses the pilot data.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BarChart3, Lock, Search, ShieldCheck, Sigma } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
@@ -7,15 +7,21 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ErrorState, LoadingState } from '@/components/common/ui';
+import { useAuth } from '@/lib/auth';
+import { StatusBadge } from '@/components/common/ui';
+import { unreleasedModulesOf } from '@/lib/release';
 import { AVAILABILITY, AvailabilityBadge } from './shared';
 import type { Availability, Catalog, ReportDefinition } from './types';
 
-type View = 'all' | 'ready' | 'planned';
+/** Available reports open the page; planned ones (not built, or needing a module this release does not offer) are one click away. */
+type View = 'ready' | 'planned';
 
 export default function ReportsHome() {
   const catalog = useFetch<Catalog>('/intelligence/catalog');
+  const { module } = useAuth();
   const [q, setQ] = useState('');
-  const [view, setView] = useState<View>('all');
+  const [view, setView] = useState<View>('ready');
+  const inRelease = useCallback((r: ReportDefinition) => r.implemented && !unreleasedModulesOf(r, module).length, [module]);
 
   const sections = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -24,15 +30,16 @@ export default function ReportsHome() {
         ...s,
         reports: s.reports.filter(
           (r) =>
-            (view === 'all' || (view === 'ready' ? r.implemented : !r.implemented)) &&
+            (view === 'ready' ? inRelease(r) : !inRelease(r)) &&
             (!term || `${r.id} ${r.title} ${r.objective} ${r.missingInputs.join(' ')}`.toLowerCase().includes(term)),
         ),
       }))
       .filter((s) => s.reports.length);
-  }, [catalog.data, q, view]);
+  }, [catalog.data, q, view, inRelease]);
 
-  const s = catalog.data?.summary;
-  const openable = catalog.data?.sections.flatMap((x) => x.reports).filter((r) => r.canOpen).length ?? 0;
+  const all = catalog.data?.sections.flatMap((x) => x.reports) ?? [];
+  const openable = all.filter((r) => r.canOpen).length;
+  const available = all.filter(inRelease).length;
 
   return (
     <div>
@@ -54,14 +61,10 @@ export default function ReportsHome() {
         <ErrorState message={catalog.error} onRetry={catalog.reload} />
       ) : (
         <>
-          {s && (
-            <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Summary label="Reports you can open" value={openable} />
-              <Summary label="Built on existing data" value={s.implemented} sub={`of ${s.total} in the catalogue`} />
-              <Summary label="Need new inputs" value={(s.byAvailability.input ?? 0)} sub="production orders, downtime reasons, moulds…" />
-              <Summary label="Need machine / external data" value={(s.byAvailability.sensor ?? 0) + (s.byAvailability.external ?? 0)} sub="meters, process parameters, emission factors" />
-            </div>
-          )}
+          <div className="mb-6 grid grid-cols-2 gap-3 md:max-w-md">
+            <Summary label="Reports you can open" value={openable} />
+            <Summary label="Available in this release" value={available} />
+          </div>
 
           <div className="mb-6 flex flex-wrap items-center gap-3">
             <div className="relative w-full max-w-sm">
@@ -69,7 +72,7 @@ export default function ReportsHome() {
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reports, e.g. OEE, supplier, margin" className="pl-8" aria-label="Search reports" />
             </div>
             <div className="inline-flex rounded-md border bg-card p-0.5" role="tablist">
-              {([['all', 'All'], ['ready', 'Ready now'], ['planned', 'Planned']] as const).map(([k, l]) => (
+              {([['ready', 'Available'], ['planned', 'Planned']] as const).map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} className={cn('rounded px-3 py-1 text-sm', view === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
                   {l}
                 </button>
@@ -81,17 +84,20 @@ export default function ReportsHome() {
             <section key={sec.key} className="mb-8">
               <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{sec.title}</h2>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {sec.reports.map((r) => <ReportCard key={r.key} r={r} />)}
+                {sec.reports.map((r) => <ReportCard key={r.key} r={r} notInRelease={unreleasedModulesOf(r, module).map((m) => m.name)} />)}
               </div>
             </section>
           ))}
           {!sections.length && <p className="text-sm text-muted-foreground">No report matches.</p>}
 
-          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-xs text-muted-foreground">
-            {(Object.keys(AVAILABILITY) as Availability[]).map((a) => (
-              <span key={a} className="inline-flex items-center gap-2"><AvailabilityBadge availability={a} /> {AVAILABILITY[a].description}</span>
-            ))}
-          </div>
+          {view === 'planned' && (
+            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-t pt-4 text-xs text-muted-foreground">
+              <span>Planned reports are not available in the current release of NeuraOps.</span>
+              {(Object.keys(AVAILABILITY) as Availability[]).filter((a) => a !== 'now' && a !== 'now-partial').map((a) => (
+                <span key={a} className="inline-flex items-center gap-2"><AvailabilityBadge availability={a} /> {AVAILABILITY[a].description}</span>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -110,7 +116,7 @@ function Summary({ label, value, sub }: { label: string; value: number; sub?: st
 
 const PERMISSION_LABEL = (p: string) => (p === 'reports.financial' ? 'Financial figures' : `${p.split('.')[0]} (view)`);
 
-function ReportCard({ r }: { r: ReportDefinition }) {
+function ReportCard({ r, notInRelease }: { r: ReportDefinition; notInRelease: string[] }) {
   const body = (
     <div className={cn('flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm transition-colors', r.canOpen && 'hover:border-primary/50', !r.implemented && 'bg-card/60')}>
       <div className="flex items-start justify-between gap-2">
@@ -118,12 +124,14 @@ function ReportCard({ r }: { r: ReportDefinition }) {
           <div className="text-xs text-muted-foreground">{[r.id, ...(r.covers ?? [])].join(' · ')}</div>
           <div className="font-medium leading-snug">{r.title}</div>
         </div>
-        <AvailabilityBadge availability={r.availability} />
+        {notInRelease.length ? <StatusBadge status="Under construction" tone="muted" className="shrink-0" /> : <AvailabilityBadge availability={r.availability} />}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{r.objective}</p>
       <div className="mt-auto pt-3 text-xs">
         {r.canOpen ? (
           <span className="inline-flex items-center gap-1 font-medium text-primary">Open report <ArrowRight className="h-3.5 w-3.5" /></span>
+        ) : notInRelease.length ? (
+          <span className="text-muted-foreground">Needs {notInRelease.join(', ')}, which the current release does not include.</span>
         ) : r.implemented ? (
           <span className="inline-flex items-center gap-1 text-muted-foreground"><Lock className="h-3.5 w-3.5" /> Your role needs: {r.blockedBy.map(PERMISSION_LABEL).join(', ')}</span>
         ) : r.missingInputs.length ? (

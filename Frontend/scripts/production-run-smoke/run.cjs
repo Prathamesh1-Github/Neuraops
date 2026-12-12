@@ -6,7 +6,7 @@
 //    the demo environment with random passwords.
 // 3. Builds and starts its own backend and frontend on that database, and proves the backend is on it (the
 //    random password only exists there).
-// 4. Runs the 95-check browser walkthrough (walkthrough.cjs).
+// 4. Runs the 103-check browser walkthrough (walkthrough.cjs).
 // 5. Stops the servers it started and drops the database it created (only if it carries this run's marker).
 //    Screenshots, logs and results stay in the artifacts folder in every case.
 'use strict';
@@ -270,7 +270,9 @@ async function main() {
   log(`→ Start backend on ${apiPort}`);
   const backend = startServer('backend', process.execPath, ['dist/main'], {
     cwd: BACKEND,
-    env: childEnv({ DATABASE_URL: prismaUrl, NODE_ENV: 'development', PORT: String(apiPort), APP_URL: appUrl, CORS_ORIGIN: appUrl, JWT_ACCESS_SECRET: jwtSecret, RESEND_API_KEY: '' }),
+    env: childEnv({ DATABASE_URL: prismaUrl, NODE_ENV: 'development', PORT: String(apiPort), APP_URL: appUrl, CORS_ORIGIN: appUrl, JWT_ACCESS_SECRET: jwtSecret, RESEND_API_KEY: '',
+      // The release default (docs/RELEASE_SCOPE.md), whatever Backend/.env approves: the walkthrough checks it.
+      RELEASE_APPROVED_MODULES: '' }),
   });
   await waitForHttp(`${apiUrl}/health`, backend, 90_000);
   // Proof the backend is on the new database: these random passwords exist nowhere else.

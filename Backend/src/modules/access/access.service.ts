@@ -3,6 +3,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { ensureSystemRoles } from './roles';
 import type { CompanyStatus, EntitlementStatus } from '../../generated/prisma/client';
 import { MODULES, PERMISSIONS, SYSTEM_ROLES, moduleOfPermission, type ModuleKey } from './catalog';
+import { currentReleaseApprovals, moduleRelease, type ModuleReleaseView } from './release';
 
 export interface CatalogModule {
   key: ModuleKey;
@@ -16,6 +17,8 @@ export interface CatalogModule {
   isImplemented: boolean;
   isCore: boolean;
   dependsOn: ModuleKey[];
+  /** Whether this release offers the module (release.ts), independent of any company or permission. */
+  release: ModuleReleaseView;
 }
 
 export interface ModuleAccessView {
@@ -33,7 +36,9 @@ export interface ModuleAccessView {
   dependsOn: ModuleKey[];
   /** Dependencies that are not usable right now (so this module is not usable either). */
   blockedBy: ModuleKey[];
-  /** ACTIVE company + active module + APPROVED entitlement + every dependency usable. */
+  /** Release availability (release.ts): an unreleased module is unusable whatever the entitlement. */
+  release: ModuleReleaseView;
+  /** Offered in this release + ACTIVE company + active module + APPROVED entitlement + every dependency usable. */
   effective: boolean;
 }
 
@@ -153,6 +158,7 @@ export class AccessService implements OnModuleInit {
   async catalogModules(): Promise<CatalogModule[]> {
     if (this.catalog && Date.now() - this.catalog.at < CATALOG_TTL_MS) return this.catalog.modules;
     const rows = await this.prisma.module.findMany({ include: { dependsOn: true }, orderBy: { displayOrder: 'asc' } });
+    const approvals = currentReleaseApprovals();
     const modules = rows.map((r) => ({
       key: r.key as ModuleKey,
       name: r.name,
@@ -165,6 +171,7 @@ export class AccessService implements OnModuleInit {
       isImplemented: r.isImplemented,
       isCore: r.isCore,
       dependsOn: r.dependsOn.map((d) => d.dependsOnKey as ModuleKey),
+      release: moduleRelease(r.key, approvals),
     }));
     this.catalog = { at: Date.now(), modules };
     return modules;
@@ -225,6 +232,7 @@ export function computeModuleAccess(
     if (!m || seen.has(key)) return false;
     seen.add(key);
     const ok =
+      m.release.available &&
       m.isActive &&
       m.isImplemented &&
       companyUsable(m) &&
@@ -248,6 +256,7 @@ export function computeModuleAccess(
       statusReason: m.isCore ? null : (ent.get(m.key)?.statusReason ?? null),
       dependsOn: m.dependsOn,
       blockedBy: m.dependsOn.filter((d) => !usable(d, new Set())),
+      release: m.release,
       effective: usable(m.key, new Set()),
     });
   }

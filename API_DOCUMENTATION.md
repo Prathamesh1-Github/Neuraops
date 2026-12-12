@@ -51,10 +51,12 @@ Browsers must call the API from an origin listed in `CORS_ORIGIN` with credentia
 
 Authentication and access errors also carry a machine-readable `code`, for example `{ "message": "Finance & P&L is not enabled for your company.", "code": "MODULE_NOT_ENABLED" }`.
 
+**Release scope** ([docs/RELEASE_SCOPE.md](docs/RELEASE_SCOPE.md)): a module this release does not offer is refused with `403 MODULE_NOT_RELEASED` ("Invoicing is not available in this release of NeuraOps.") for every company and role, before entitlement and permission are checked. In this release that is Invoicing and Goods receipt, until the owner approves them with `RELEASE_APPROVED_MODULES`. `GET /auth/me`, `GET /company/modules` and the platform module endpoints give each module a `release` object: `{ status, available, approved, planned }`.
+
 | Status | `code` values |
 |---|---|
 | 401 | `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `INVALID_CREDENTIALS` |
-| 403 | `MODULE_NOT_ENABLED`, `PERMISSION_DENIED`, `PLATFORM_ONLY`, `COMPANY_ONLY`, `COMPANY_ONBOARDING`, `COMPANY_SUSPENDED`, `COMPANY_ARCHIVED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED`, `EMAIL_NOT_VERIFIED`, `PRIVILEGE_ESCALATION`, `SELF_CHANGE`, `CSRF` |
+| 403 | `MODULE_NOT_RELEASED`, `MODULE_NOT_ENABLED`, `PERMISSION_DENIED`, `PLATFORM_ONLY`, `COMPANY_ONLY`, `COMPANY_ONBOARDING`, `COMPANY_SUSPENDED`, `COMPANY_ARCHIVED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED`, `EMAIL_NOT_VERIFIED`, `PRIVILEGE_ESCALATION`, `SELF_CHANGE`, `CSRF` |
 | 404 / 410 | Links from emails: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_USED`, `INVITATION_INVALID`, `INVITATION_EXPIRED`, `INVITATION_REVOKED`, `INVITATION_ACCEPTED` |
 | 400 / 409 | Workflows: `DEPENDENCY_MISSING`, `INVALID_TRANSITION`, `LAST_ADMIN`, `ONBOARDING_INCOMPLETE` |
 

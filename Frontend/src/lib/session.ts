@@ -7,6 +7,19 @@ export type ModuleKey =
 export type EntitlementStatus = 'NOT_REQUESTED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REVOKED';
 export type CompanyStatus = 'INVITED' | 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 
+/** Whether this release of NeuraOps offers a module at all (server: src/modules/access/release.ts). */
+export type ReleaseStatus =
+  | 'RELEASE_READY' | 'RELEASE_READY_WITH_LIMITATIONS' | 'UNDER_CONSTRUCTION' | 'NOT_AVAILABLE' | 'BLOCKED_PENDING_APPROVAL';
+
+export interface ModuleRelease {
+  status: ReleaseStatus;
+  /** Offered in this release (release-ready, or released with limitations and approved by the owner). */
+  available: boolean;
+  approved: boolean;
+  /** What the finished module will do; set for modules this release does not offer. */
+  planned: string | null;
+}
+
 export interface ModuleView {
   key: ModuleKey;
   name: string;
@@ -19,6 +32,7 @@ export interface ModuleView {
   statusReason: string | null;
   dependsOn: ModuleKey[];
   blockedBy: ModuleKey[];
+  release: ModuleRelease;
   effective: boolean;
   description?: string;
   pendingRequest?: { id: string; createdAt: string; reason: string | null } | null;

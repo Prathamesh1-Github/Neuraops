@@ -103,6 +103,10 @@ export class AccessGuard implements CanActivate {
     const moduleKey = moduleOfPermission(permission);
     const mod = company.modules.get(moduleKey);
     const moduleName = MODULE_BY_KEY.get(moduleKey)?.name ?? moduleKey;
+    // Release availability comes first: no entitlement or permission makes an unreleased module usable.
+    if (mod && !mod.release.available) {
+      throw new ForbiddenError(`${moduleName} is not available in this release of NeuraOps.`, 'MODULE_NOT_RELEASED');
+    }
     if (!mod?.effective) {
       const why =
         mod && !mod.isActive

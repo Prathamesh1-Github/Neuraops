@@ -45,6 +45,8 @@ services:
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:?set RESEND_FROM_EMAIL in deploy.env}
       RESEND_FROM_NAME: ${RESEND_FROM_NAME:-NeuraOps}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      # Owner approval of modules released with limitations (docs/RELEASE_SCOPE.md). Empty = none offered.
+      RELEASE_APPROVED_MODULES: ${RELEASE_APPROVED_MODULES:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
     ports:

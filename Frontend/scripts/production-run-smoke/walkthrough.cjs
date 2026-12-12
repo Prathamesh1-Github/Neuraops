@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const EXPECTED_CHECKS = 95;
+const EXPECTED_CHECKS = 103;
 
 /**
  * @param {object} o
@@ -110,6 +110,56 @@ async function runWalkthrough({ appUrl: APP, apiUrl: API, dbUrl: DB, userPasswor
       await page.waitForSelector('text=Not enabled for this company');
       check('legacy: run entry page says not enabled', true);
       await shot(page, '02-legacy-rajhans-run-entry-not-enabled');
+
+      // 1b. Release scope (docs/RELEASE_SCOPE.md): this run starts the API without RELEASE_APPROVED_MODULES, so Invoicing
+      // and Goods receipt are held back for every company although both demo companies have them approved.
+      // Same session as step 1 (an extra sign-in would hit the 10-per-minute login limit). The API checks reuse the
+      // bearer token the web app itself sends.
+      let bearer = '';
+      page.on('request', (r) => { const h = r.headers().authorization; if (h && !bearer) bearer = h; });
+      await page.goto(`${APP}/dashboard`);
+      await page.waitForSelector('nav[aria-label=Main]');
+      const relNav = await navText(page);
+      check(
+        'release: the menu offers no held-back or D8 screen (Invoices, Stock intake, Intake history, Run links)',
+        !/Invoices|Stock intake|Intake history|Run links/.test(relNav) && relNav.includes('Ledgers') && relNav.includes('Stock overview'),
+      );
+      const uc = page.locator('[data-testid=under-construction]');
+      await page.goto(`${APP}/invoices`);
+      await uc.waitFor();
+      const ucText = await uc.innerText();
+      check(
+        'release: a typed URL to Invoicing shows the Under Construction page (name, status, planned, not in this release, Back to Dashboard)',
+        /GST & Invoicing/.test(ucText) && /Under construction/i.test(ucText) && /IGST/.test(ucText) && /not available in the current release/.test(ucText) && (await uc.getByRole('link', { name: 'Back to Dashboard' }).count()) === 1,
+        ucText.replace(/\s+/g, ' ').slice(0, 160),
+      );
+      await shot(page, '01b-release-invoicing-under-construction');
+      await page.goto(`${APP}/rawmaterialstock-entry`);
+      await uc.waitFor();
+      check('release: the goods receipt form is not reachable by URL (Under Construction page, no form)', /Goods Receipt/.test(await uc.innerText()) && (await page.locator('form').count()) === 0);
+      await uc.getByRole('link', { name: 'Back to Dashboard' }).click();
+      await page.waitForURL((u) => u.pathname === '/dashboard');
+      check('release: Back to Dashboard returns to the dashboard', true);
+      await page.goto(`${APP}/run-links`);
+      await page.waitForSelector('text=Not enabled for this company');
+      check('release: Run links (D8) says not enabled for a legacy company', true);
+      await page.goto(`${APP}/reports`);
+      await page.waitForSelector('[role=tab][aria-selected=true]');
+      const tab = await page.locator('[role=tab][aria-selected=true]').innerText();
+      const listed = await page.locator('main').innerText();
+      check(
+        'release: Reports opens on available reports only (no planned or GRN-based report listed)',
+        tab === 'Available' && !/Needs new inputs|Planned ·|Procurement spend analysis|Supplier scorecard/.test(listed) && /Open report/.test(listed),
+        tab,
+      );
+      const auth = { headers: { authorization: bearer } };
+      const catalog = await (await fetch(`${API}/intelligence/catalog`, auth)).json();
+      const planned = catalog.sections.flatMap((x) => x.reports).find((r) => !r.implemented);
+      await page.goto(`${APP}/reports/${planned.key}`);
+      await uc.waitFor();
+      check('release: a typed URL to a planned report shows the Under Construction page', (await uc.innerText()).includes(planned.title), planned.key);
+      const refused = await fetch(`${API}/financial/invoice`, auth);
+      check('release: the API refuses Invoicing (403 MODULE_NOT_RELEASED)', refused.status === 403 && (await refused.json()).code === 'MODULE_NOT_RELEASED');
       await ctx.close();
     }
 

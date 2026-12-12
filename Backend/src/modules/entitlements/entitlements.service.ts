@@ -109,6 +109,8 @@ export class EntitlementsService {
         throw new CodedError(HttpStatus.CONFLICT, `${m.name} is not available at the moment.`, 'MODULE_UNAVAILABLE');
       }
       if (c.action === 'request' && !m.isVisible) throw new NotFoundError(`Module "${c.moduleKey}" does not exist`);
+      // Release availability (release.ts) is deliberately not checked here: an entitlement may be requested and
+      // approved in advance, and the access guard keeps the module unusable until this release offers it.
       if (c.action === 'reject' && !c.note?.trim())
         throw new BadRequestError('Give a reason for the rejection', { decisionNote: 'Reason is required' });
       next.set(c.moduleKey, t.to);

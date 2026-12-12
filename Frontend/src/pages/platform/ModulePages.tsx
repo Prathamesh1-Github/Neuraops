@@ -14,7 +14,7 @@ import { ModuleIcon } from '@/pages/settings/ModulesPage';
 import { useFetch } from '@/hooks/useFetch';
 import { api } from '@/lib/api';
 import { dateTime } from '@/lib/format';
-import { titleCase } from '@/lib/session';
+import { titleCase, type ModuleRelease } from '@/lib/session';
 
 interface CatalogModule {
   key: string;
@@ -26,6 +26,7 @@ interface CatalogModule {
   isVisible: boolean;
   isCore: boolean;
   dependsOn: string[];
+  release: ModuleRelease;
   companies: Record<string, number>;
 }
 
@@ -63,8 +64,17 @@ export function ModuleCatalogPage() {
                 <h3 className="font-medium">{m.name}</h3>
                 <span className="text-xs text-muted-foreground">{m.category}</span>
                 {m.isCore && <Pill label="Included for all" tone="info" />}
+                {m.release && !m.release.available && <Pill label="Not in this release" tone="muted" />}
+                {m.release?.approved && <Pill label="Released with limitations" tone="warn" />}
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>
+              {m.release && !m.release.available && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {m.release.status === 'RELEASE_READY_WITH_LIMITATIONS'
+                    ? 'Built, but held back until the owner approves its release with limitations (docs/RELEASE_SCOPE.md). Companies see it as under construction; their entitlements are kept.'
+                    : 'Not offered in this release. Companies see it as under construction; their entitlements are kept.'}
+                </p>
+              )}
               {m.dependsOn.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Needs: {m.dependsOn.map(nameOf).join(', ')}</p>}
               <p className="mt-2 text-xs text-muted-foreground">
                 {m.companies.APPROVED ?? 0} approved · {m.companies.PENDING ?? 0} pending · {m.companies.SUSPENDED ?? 0} suspended

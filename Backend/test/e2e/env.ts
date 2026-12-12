@@ -28,6 +28,10 @@ process.env.CORS_ORIGIN = 'http://app.test';
 // Emails go to the in-memory transport (tests read links from it); never to Resend. Set to empty rather
 // than deleted: ConfigModule re-reads .env and would restore a deleted key from a developer's .env.
 process.env.RESEND_API_KEY = '';
+// The functional suites exercise every built module, including those released only with the owner's approval
+// (src/modules/access/release.ts). The release default — nothing approved — is tested in
+// release-availability.e2e-spec.ts, which overrides this before it boots its app.
+process.env.RELEASE_APPROVED_MODULES = 'invoicing,grn';
 // Known webhook secret so tests can sign Resend (Svix) webhook payloads.
 export const WEBHOOK_SECRET = `whsec_${Buffer.from('neuraops-e2e-webhook-secret-32b!').toString('base64')}`;
 process.env.RESEND_WEBHOOK_SECRET = WEBHOOK_SECRET;

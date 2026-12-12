@@ -314,6 +314,7 @@ function ProductionTab({ s, machines, overall, orders }: { s: Filled; machines: 
 /* ------------------------------------------------------------------ */
 
 function InventoryTab({ s, rows, loading }: { s: Filled; rows: InventoryRow[]; loading: boolean }) {
+  const { can } = useAuth();
   const attention = rows.filter((r) => r.status !== 'Healthy').sort((a, b) => (a.status === 'Critical' ? -1 : 1) - (b.status === 'Critical' ? -1 : 1));
   const cover = rows.filter((r) => r.daysOfCover !== null).sort((a, b) => (a.daysOfCover ?? 0) - (b.daysOfCover ?? 0)).slice(0, 6);
   const eoq = rows.filter((r) => r.type !== 'product' && r.eoq).sort((a, b) => (a.daysOfCover ?? 999) - (b.daysOfCover ?? 999)).slice(0, 5);
@@ -347,7 +348,7 @@ function InventoryTab({ s, rows, loading }: { s: Filled; rows: InventoryRow[]; l
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusBadge status={r.status} />
-                  <Button asChild size="sm" variant="ghost" className="h-7 px-2"><Link to={r.type === 'product' ? '/productproduction-entry' : '/rawmaterialstock-entry'}>{r.type === 'product' ? 'Produce' : 'Order'}</Link></Button>
+                  {can(r.type === 'product' ? 'production.create' : 'grn.create') && <Button asChild size="sm" variant="ghost" className="h-7 px-2"><Link to={r.type === 'product' ? '/productproduction-entry' : '/rawmaterialstock-entry'}>{r.type === 'product' ? 'Produce' : 'Order'}</Link></Button>}
                 </div>
               </li>
             ))}
@@ -392,6 +393,7 @@ function InventoryTab({ s, rows, loading }: { s: Filled; rows: InventoryRow[]; l
 /* ------------------------------------------------------------------ */
 
 function SalesTab({ s, orders, byCustomer }: { s: Filled; orders: Order[]; byCustomer: { customerName: string; productName: string; totalQuantity: number; totalRevenue: number }[] }) {
+  const { can } = useAuth();
   const upcoming = orders.slice().sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate)).slice(0, 6);
   const customers = useMemo(() => {
     const m: Record<string, number> = {};
@@ -401,7 +403,7 @@ function SalesTab({ s, orders, byCustomer }: { s: Filled; orders: Order[]; byCus
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiTile label="Invoiced this month" value={inrCompact(s.sales.monthRevenue)} footer="Ex-GST" to="/invoices" />
+        <KpiTile label="Invoiced this month" value={inrCompact(s.sales.monthRevenue)} footer="Ex-GST" to={can('invoicing.view') ? '/invoices' : undefined} />
         <KpiTile label="Open orders" value={num(s.sales.openOrders)} footer={`${inrCompact(s.sales.openOrderValue)} still to deliver`} to="/in-progressorders" />
         <KpiTile label="Late deliveries" value={num(s.sales.delayedOrders)} footer="Past the promised date" to="/orderupdate" />
         <KpiTile label="Receivable" value={inrCompact(s.sales.receivable)} footer="Invoiced, not yet paid" to="/ledgermanagement" />

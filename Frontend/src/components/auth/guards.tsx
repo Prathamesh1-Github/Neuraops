@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Ban, Loader2, LockKeyhole, PackageX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/common/ui';
+import { UnderConstruction } from '@/components/common/UnderConstruction';
 import { denialReason, firstAllowedPath, useAuth } from '@/lib/auth';
 import { ALL_PAGES } from '@/lib/navigation';
 import { moduleOf } from '@/lib/session';
@@ -103,6 +104,8 @@ export function Allowed({ permission, children }: { permission: string; children
   if (!reason) return <>{children}</>;
   if (auth.company?.company.status === 'ONBOARDING') return <Navigate to="/onboarding" replace />;
   const m = auth.module(moduleOf(permission));
+  // Not offered by this release: the same answer for every company and role (the API refuses MODULE_NOT_RELEASED).
+  if (m && m.release && !m.release.available) return <UnderConstruction name={m.name} planned={m.release.planned} />;
   if (reason === 'module') {
     const why =
       m?.status === 'SUSPENDED'
