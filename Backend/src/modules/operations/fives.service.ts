@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { BadRequestError, NotFoundError } from '../../common/errors/app-errors';
+import { ignoreDuplicates } from '../../common/errors/prisma-errors';
 import { dayKey, startOfDay } from '../../common/utils/dates';
 import { PrismaService, type Db } from '../../database/prisma.service';
 import { nextNumber } from '../../database/numbering';
@@ -60,14 +61,15 @@ export class FiveSAuditDto {
 const toPillar = (p: Pillar) => p.toUpperCase() as FiveSPillar;
 const fromPillar = (p: FiveSPillar) => p.toLowerCase() as Pillar;
 
-/** Creates the company's missing standard items (idempotent), inside its own RLS context. */
+/** Creates the company's missing standard items (idempotent), inside its own request context. */
 export async function ensureStandardFiveSItems(db: Db): Promise<void> {
   const have = new Set(
     (await db.fiveSItem.findMany({ where: { standard: true }, select: { code: true } })).map((r) => r.code),
   );
   const missing = STANDARD_ITEMS.map((s, i) => ({ ...s, position: i })).filter((s) => !have.has(s.code));
-  if (missing.length)
-    await db.fiveSItem.createMany({
+  if (!missing.length) return;
+  await ignoreDuplicates(
+    db.fiveSItem.createMany({
       data: missing.map((s) => ({
         code: s.code,
         pillar: toPillar(s.pillar),
@@ -75,8 +77,8 @@ export async function ensureStandardFiveSItems(db: Db): Promise<void> {
         standard: true,
         position: s.position,
       })),
-      skipDuplicates: true,
-    });
+    }),
+  );
 }
 
 /** 5S checklist and audits (owner decision D13); scoring in fives.ts. */

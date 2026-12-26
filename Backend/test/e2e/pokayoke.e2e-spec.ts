@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * Poka-Yoke proposals (owner decision OI-10) on PostgreSQL with row-level security: proposal → trial →
+ * Poka-Yoke proposals (owner decision OI-10) on MongoDB with company scoping: proposal → trial →
  * verified only by an approver with evidence (enforced in the API and in the database), rejection with a
  * reason, effectiveness evidence from defect lines, audit, permissions and tenant isolation.
  */

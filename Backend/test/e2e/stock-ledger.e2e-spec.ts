@@ -216,8 +216,8 @@ describe('Stock movement ledger (e2e)', () => {
   });
 
   it('movements cannot be changed or deleted, even by the database owner', async () => {
-    await expect(t.owner.$executeRaw`UPDATE stock_movements SET quantity = 0`).rejects.toThrow(/append-only/);
-    await expect(t.owner.$executeRaw`DELETE FROM stock_movements`).rejects.toThrow(/append-only/);
+    await expect(t.owner.stockMovement.updateMany({ data: { quantity: 0 } })).rejects.toThrow(/append-only/);
+    await expect(t.owner.stockMovement.deleteMany()).rejects.toThrow(/append-only/);
   });
 
   it('validates the stock-card query', async () => {

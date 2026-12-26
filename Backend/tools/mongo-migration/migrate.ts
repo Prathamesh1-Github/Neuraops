@@ -55,7 +55,7 @@ const reasonOf = (e: unknown): string => {
   return (lines[lines.length - 1] ?? msg).slice(0, 500);
 };
 
-/** Ids/codes present in PostgreSQL (or, for a dry run, in the source) used to resolve references. */
+/** Ids/codes present in the new database (or, for a dry run, in the source) used to resolve references. */
 async function loadRefs(prisma: PrismaClient): Promise<RefIndex> {
   const ids = async (rows: Promise<Array<{ id: string }>>) => new Set((await rows).map((r) => r.id));
   const [rawMaterials, machines] = await Promise.all([

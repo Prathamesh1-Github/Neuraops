@@ -29,11 +29,11 @@ export function renderReport(
         ? 'NOT PASSED — see the sections below'
         : 'NOT VERIFIED — verification was skipped';
 
-  out.push('# MongoDB → PostgreSQL Migration Report', '');
+  out.push('# Legacy Data Import Report', '');
   out.push(`**Status: ${status}**`, '');
   out.push('| | |', '|---|---|');
-  out.push(`| Source (MongoDB) | \`${meta.source}\` (read-only; not modified) |`);
-  out.push(`| Target (PostgreSQL) | \`${meta.target}\` |`);
+  out.push(`| Source (legacy database) | \`${meta.source}\` (read-only; not modified) |`);
+  out.push(`| Target (new database) | \`${meta.target}\` |`);
   out.push(`| Started | ${meta.startedAt.toISOString()} |`);
   out.push(`| Finished | ${meta.finishedAt.toISOString()} |`);
   out.push(
@@ -63,7 +63,7 @@ export function renderReport(
       '',
     );
     out.push(
-      '| Collection | Source docs | Rows in PostgreSQL | Missing | Field mismatches | Child-count mismatches | Rows not from source | OK |',
+      '| Collection | Source docs | Records in the new database | Missing | Field mismatches | Child-count mismatches | Rows not from source | OK |',
       '|---|---:|---:|---:|---:|---:|---:|:-:|',
     );
     for (const v of verification.collections) {
@@ -105,7 +105,7 @@ export function renderReport(
 
     out.push('## 3. Relationship validation', '');
     out.push(
-      'Foreign keys, unique constraints and NOT NULL rules are enforced by PostgreSQL, so an orphaned or duplicate row cannot be stored (a violation fails that document and is listed in §5). Cyclic references that MongoDB stored on both sides are stored once in PostgreSQL; they are checked here against the source:',
+      'References and unique keys are checked on every write, so an orphaned or duplicate row cannot be stored (a violation fails that document and is listed in §5). Cyclic references that the legacy database stored on both sides are stored once; they are checked here against the source:',
       '',
     );
     out.push('| Check | Checked | Problems | OK |', '|---|---:|---:|:-:|');
@@ -115,7 +115,7 @@ export function renderReport(
     out.push('');
 
     out.push('## 4. Business totals (computed independently in each database)', '');
-    out.push('| Metric | MongoDB | PostgreSQL | OK |', '|---|---:|---:|:-:|');
+    out.push('| Metric | Legacy | New | OK |', '|---|---:|---:|:-:|');
     for (const t of verification.totals)
       out.push(`| ${t.metric} | ${fmt(t.source)} | ${fmt(t.target)} | ${yes(t.ok)} |`);
     out.push('');

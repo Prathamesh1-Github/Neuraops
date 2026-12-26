@@ -10,7 +10,7 @@ import {
 } from './app';
 
 /**
- * 5S audits (owner decision D13) on PostgreSQL with row-level security: the standard checklist per company,
+ * 5S audits (owner decision D13) on MongoDB with company scoping: the standard checklist per company,
  * company items with a consistent scoring structure, complete append-only audits stored with the scoring
  * version, trend per area, permissions and isolation.
  */

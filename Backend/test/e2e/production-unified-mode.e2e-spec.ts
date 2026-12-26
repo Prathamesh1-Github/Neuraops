@@ -1,3 +1,5 @@
+import { runAsCompany } from '../../src/common/context/request-context';
+import { recordingModeLock } from '../../src/database/locks';
 import {
   createCompany,
   createTestApp,
@@ -11,7 +13,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 7 on PostgreSQL with row-level security (owner decisions 2026-11-25): the pilot exit verification, the
+ * D8 slice 7 on MongoDB with company scoping (owner decisions 2026-11-25): the pilot exit verification, the
  * Production Manager's sign-off, the Super Admin's move to unified (re-verified under the exclusive mode lock), what
  * unified mode refuses (API and database) and keeps (history, reports, runs, corrections, machine-less product
  * entries), the slice 5 choices enforced in the database, and tenant isolation.
@@ -92,13 +94,25 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     ).rejects.toThrow(/legacy ⇄ pilot ⇄ unified/);
     expect(await companyMode()).toBe('LEGACY');
     // Decision 2, choice 2, in the database: no production order for a legacy company.
+    const { id: productId } = await t.owner.product.create({
+      data: {
+        companyId: other.companyId,
+        productId: 'X1',
+        productName: 'X1',
+        productCategory: 'Test',
+        productSKU: 'X1',
+      },
+    });
     await expect(
-      t.owner.$executeRawUnsafe(
-        `INSERT INTO production_orders (company_id, number, product_id, quantity, planned_quantity, updated_at)
-         VALUES ($1, 'PO-X-0001', $2, 10, 10, now())`,
-        other.companyId,
-        p.preformId,
-      ),
+      t.owner.productionOrder.create({
+        data: {
+          companyId: other.companyId,
+          number: 'PO-X-0001',
+          productId,
+          quantity: 10,
+          plannedQuantity: 10,
+        },
+      }),
     ).rejects.toThrow(/only to companies in pilot or unified/);
   });
 
@@ -205,28 +219,28 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     expect(meta.checks.every((c) => c.ok === true)).toBe(true); // a real boolean, never redacted
     // The database refuses a sign-off without the readiness confirmation, whatever the path.
     await expect(
-      t.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.company_id', ${tenant.companyId}, true)`;
-        await tx.$executeRaw`INSERT INTO production_pilot_signoffs (pilot_started_at, note, operational_readiness, no_critical_defects, report)
-          VALUES (now(), 'x', false, true, '[]')`;
-      }),
+      runAsCompany(tenant.companyId, () =>
+        t.prisma.productionPilotSignoff.create({
+          data: {
+            pilotStartedAt: new Date(),
+            note: 'x',
+            operationalReadiness: false,
+            noCriticalDefects: true,
+            report: [],
+          },
+        }),
+      ),
     ).rejects.toThrow(/production_pilot_signoffs_readiness/);
     // A Company Admin may sign off too (owner decision 2026-11-26), on the same conditions.
     const ca = await signoff({ note: 'Admin review of the pilot report', ...ok }, tenant.adminToken).expect(201);
     expect(ca.body).toMatchObject({ by: tenant.adminEmail, role: 'COMPANY_ADMIN', confirmations: ok });
     expect((await readiness(pm)).signoffs).toHaveLength(2);
     await expect(
-      t.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.company_id', ${tenant.companyId}, true)`;
-        await tx.$executeRaw`UPDATE production_pilot_signoffs SET note = 'changed'`;
-      }),
-    ).rejects.toThrow(/permission denied/);
-    await expect(
-      t.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.company_id', ${tenant.companyId}, true)`;
-        await tx.$executeRaw`DELETE FROM production_pilot_signoffs`;
-      }),
-    ).rejects.toThrow(/permission denied/);
+      runAsCompany(tenant.companyId, () => t.prisma.productionPilotSignoff.updateMany({ data: { note: 'changed' } })),
+    ).rejects.toThrow(/append-only/);
+    await expect(runAsCompany(tenant.companyId, () => t.prisma.productionPilotSignoff.deleteMany())).rejects.toThrow(
+      /append-only/,
+    );
   });
 
   it('keeps sign-offs and readiness per company', async () => {
@@ -251,7 +265,7 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     const isLocked = new Promise<void>((r) => (locked = r));
     const writer = t.owner.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${`production-recording-mode:${tenant.companyId}`}))::text`;
+        await recordingModeLock(tx, tenant.companyId);
         locked();
         await held;
       },
@@ -347,13 +361,20 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
   it('refuses the same writes in the database, as the last line of defence', async () => {
     const before = await t.owner.production.count({ where: { companyId: tenant.companyId } });
     await expect(
-      t.owner.$executeRawUnsafe(
-        `INSERT INTO productions (company_id, machine_code, product_id, available_machine_time, planned_production_time,
-           total_downtime, changeover_time, ideal_cycle_time, total_units_produced, scrap_units, updated_at)
-         VALUES ($1, 'IMM-1', $2, 720, 600, 0, 0, 0.25, 10, 0, now())`,
-        tenant.companyId,
-        p.preformId,
-      ),
+      t.owner.production.create({
+        data: {
+          companyId: tenant.companyId,
+          machineId: 'IMM-1',
+          productId: p.preformId,
+          availableMachineTime: 720,
+          plannedProductionTime: 600,
+          totalDowntime: 0,
+          changeoverTime: 0,
+          idealCycleTime: 0.25,
+          totalUnitsProduced: 10,
+          scrapUnits: 0,
+        },
+      }),
     ).rejects.toThrow(/production run entry only \(unified\)/);
     expect(await t.owner.production.count({ where: { companyId: tenant.companyId } })).toBe(before);
     await expect(
@@ -361,12 +382,9 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     ).rejects.toThrow(/kept as history/);
     await expect(t.owner.production.delete({ where: { id: legacyMachineId } })).rejects.toThrow(/kept as history/);
     await expect(
-      t.owner.$executeRawUnsafe(
-        `INSERT INTO product_productions (company_id, product_id, total_units_produced, updated_at)
-         VALUES ($1, $2, 10, now())`,
-        tenant.companyId,
-        p.preformId,
-      ),
+      t.owner.productProduction.create({
+        data: { companyId: tenant.companyId, productId: p.preformId, totalUnitsProduced: 10 },
+      }),
     ).rejects.toThrow(/recorded with the production run entry/);
     await expect(t.owner.productProduction.delete({ where: { id: legacyEntryId } })).rejects.toThrow(/kept as history/);
     // Unified goes back only to pilot.
@@ -419,17 +437,21 @@ describe('Pilot exit and unified mode (D8 slice 7, e2e)', () => {
     const withOrder = pairs.find((x) => x.productionOrderId)!;
     const without = pairs.find((x) => !x.productionOrderId)!;
     await expect(
-      t.owner.$executeRawUnsafe(
-        `INSERT INTO production_corrections (company_id, original_production_id, original_product_entry_id,
-           replacement_production_id, replacement_product_entry_id, reason, before, after, stock_effect,
-           original_period, replacement_period)
-         VALUES ($1, $2, $3, $4, $5, 'test', '{}', '{}', '{}', '2026-11', '2026-11')`,
-        tenant.companyId,
-        withOrder.productionId,
-        withOrder.id,
-        without.productionId,
-        without.id,
-      ),
+      t.owner.productionCorrection.create({
+        data: {
+          companyId: tenant.companyId,
+          originalProductionId: withOrder.productionId!,
+          originalProductEntryId: withOrder.id,
+          replacementProductionId: without.productionId!,
+          replacementProductEntryId: without.id,
+          reason: 'test',
+          before: {},
+          after: {},
+          stockEffect: {},
+          originalPeriod: '2026-11',
+          replacementPeriod: '2026-11',
+        },
+      }),
     ).rejects.toThrow(/keeps the run's production order/);
   });
 

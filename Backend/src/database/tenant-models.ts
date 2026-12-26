@@ -1,8 +1,8 @@
 import type { Prisma } from '../generated/prisma/client';
 
 /**
- * Prisma models owned by a company: they have company_id, row-level security, and can only be
- * queried with a company in the request context. Everything else is a platform table.
+ * Prisma models owned by a company: they have company_id and can only be queried with a
+ * company in the request context. Everything else is a platform collection.
  */
 export const TENANT_MODELS = [
   'Supplier',
@@ -71,5 +71,6 @@ export const TENANT_MODELS = [
   'FiveSAuditScore',
 ] as const satisfies ReadonlyArray<Prisma.ModelName>;
 
-/** Property names on the client, e.g. `stockIntake`. */
-export const TENANT_MODEL_DELEGATES = new Set<string>(TENANT_MODELS.map((m) => m[0].toLowerCase() + m.slice(1)));
+const NAMES: ReadonlySet<string> = new Set(TENANT_MODELS);
+
+export const isTenantModel = (model: string): boolean => NAMES.has(model);

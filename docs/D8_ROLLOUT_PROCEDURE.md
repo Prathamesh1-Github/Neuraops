@@ -1,5 +1,7 @@
 # D8 rollout procedure (dev database `neuraops`)
 
+> **History.** The application now runs on MongoDB again: see [docs/MONGODB.md](MONGODB.md). Commands and database details below describe the PostgreSQL version.
+
 **Status:** prepared on 2026-11-25; the first six migrations rehearsed on a copy on 2026-11-26; the seventh (`d8_signoff_readiness`, added after the owner's 2026-11-26 decision) verified on a fresh database and the test database, and rehearsed on the copy in step 3. Preflight: [D8_STAGE_A_PREFLIGHT.md](D8_STAGE_A_PREFLIGHT.md). **Not executed against `neuraops`.** Every step that writes to `neuraops` needs the owner's explicit approval first.
 
 The rollout has two stages, each approved separately by the owner:

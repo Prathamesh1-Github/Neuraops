@@ -371,7 +371,7 @@ export class DashboardService {
 
   /** Open, planned, overdue and over-produced production orders; null for legacy companies (no orders). */
   private async productionOrders(today: Date) {
-    // companies is a platform table (no row-level security): select this company explicitly.
+    // companies is a platform collection (not scoped to the request's company): select this company explicitly.
     const companyId = currentCompanyId();
     if (!companyId) return null;
     const company = await this.prisma.company.findUnique({

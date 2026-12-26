@@ -1,5 +1,7 @@
 # Migration Plan — Express + MongoDB → NestJS + TypeScript + Prisma + PostgreSQL
 
+> **History.** The application now runs on MongoDB again: see [docs/MONGODB.md](docs/MONGODB.md). Commands and database details below describe the PostgreSQL version.
+
 Branch: `feat/best-practices` (created from `feature/erp-overhaul` @ `c9b432f`, clean tree).
 Status: written **before** implementation (phase results added at the end of §10–11), from a full read of `Backend/` and the frontend API layer, plus captured responses from the running legacy server against a copy of the database (`neuraop_regression`).
 

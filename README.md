@@ -8,16 +8,16 @@ Many manufacturing companies share one NeuraOps. Each company has its own users,
 
 ## Run it locally
 
-Requires Node.js ≥ 20.19 and PostgreSQL 16.
+Requires Node.js ≥ 20.19 and MongoDB 7 running as a replica set (one node is enough; a standalone server is not). [docs/MONGODB.md](docs/MONGODB.md) shows how.
 
 ```bash
-# 1. Backend — NestJS + Prisma + PostgreSQL (port 3000)
+# 1. Backend — NestJS + Prisma + MongoDB (port 3000)
 cd Backend
 cp .env.example .env        # set DATABASE_URL and JWT_ACCESS_SECRET (openssl rand -base64 48)
 npm install
-npm run db:migrate          # create the database schema
+npm run db:setup            # create collections, indexes and validators
 npm run seed -- --yes       # optional: demo company with 45 days of plant activity
-# or, on an EMPTY migrated database, a full test environment: Super Admin + 2 companies, 16 employees, ~3 months of activity
+# or, on an EMPTY database after db:setup, a full test environment: Super Admin + 2 companies, 16 employees, ~3 months of activity
 # (including weekly Operations Intelligence detection runs, triage and 5 improvement projects at different stages)
 npm run demo:environment -- --yes --password '<employees>' --super-admin-password '<super admin>'
 npm run tenancy:bootstrap -- --super-admin-email you@example.com --super-admin-name "Your Name"
@@ -38,7 +38,7 @@ Without `RESEND_API_KEY`, emails (invitations, password resets, confirmations) a
 
 `npm run seed` replaces the ERP data of one company only (the demo company, or `--company <id>`). It asks for `--yes`.
 
-Upgrading a database that already has data? See *Upgrading an existing database to multi-tenancy* in [Backend/README.md](Backend/README.md): the existing data becomes the company "NeuraOps Plastics". The verified result is in [MULTI_TENANCY_DATA_MIGRATION_REPORT.md](MULTI_TENANCY_DATA_MIGRATION_REPORT.md). Coming from the MongoDB version? `npm run migrate:mongo` — see [MIGRATION.md](MIGRATION.md).
+Coming from the first NeuraOps version, which also used MongoDB? `npm run migrate:mongo`: see [Backend/README.md](Backend/README.md).
 
 ## Test it
 
@@ -46,28 +46,26 @@ Upgrading a database that already has data? See *Upgrading an existing database 
 cd Backend
 npm run typecheck && npm run lint && npm run format:check
 npm test                    # unit tests
-npm run test:e2e            # end-to-end against a separate neuraops_test database (migrated automatically)
-# If migrate deploy fails on neuraops_test with an old 20261115120000_process_intelligence migration,
-# recreate the test DB only: see docs/LEFTOVER_TABLES_IMPACT_ASSESSMENT.md (never on dev/production DBs).
+npm run test:e2e            # end-to-end against a separate neuraops_test database (set up automatically)
 
 cd ../Frontend
 npx eslint . && npm run build
 ```
 
-The e2e suite runs the real application against PostgreSQL with row-level security on. It refuses any database whose name doesn't contain `test`; set `TEST_DATABASE_URL` to point it elsewhere. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above on every push and pull request, and builds the Docker images.
+The e2e suite runs the real application against MongoDB. It refuses any database whose name doesn't contain `test`; set `TEST_DATABASE_URL` to point it elsewhere. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above on every push and pull request, and builds the Docker images.
 
 ## Deploy it
 
-A single-host deployment with Docker Compose: PostgreSQL, a one-off migration job, the API and the web app.
+A single-host deployment with Docker Compose: MongoDB, a one-off database setup job, the API and the web app.
 
 ```bash
 cp deploy.env.example deploy.env      # fill in the secrets — deploy.env is git-ignored
 docker compose --env-file deploy.env up -d --build
 ```
 
-- `migrate` applies pending migrations and exits; the API starts only if it succeeded.
+- `migrate` creates or updates collections, indexes and validators and exits; the API starts only if it succeeded.
 - The API image runs as a non-root user. The web image is static files behind unprivileged nginx (port 8080) with client-side routing.
-- In production the API refuses to start without `JWT_ACCESS_SECRET`, `APP_URL`, `RESEND_API_KEY` and a sender address, or if its database role bypasses row-level security.
+- In production the API refuses to start without `JWT_ACCESS_SECRET`, `APP_URL`, `RESEND_API_KEY` and a sender address. In every environment it refuses a MongoDB without a replica set or a database that `db:setup` has not prepared.
 
 **Before every upgrade, take a backup.**
 
@@ -78,10 +76,10 @@ docker compose --env-file deploy.env up -d --build
 | **Liveness** | `GET /api/v1/health`: the process is up (no database call). |
 | **Readiness** | `GET /api/v1/health/ready`: answers 503 when the database is unreachable. Point load balancers here. |
 | **Backups** | `DATABASE_URL=… Backend/scripts/backup.sh [dir]` writes a verified, compressed dump and keeps the newest 14 (`KEEP=` to change). Schedule it and copy the dumps off the machine. |
-| **Restore** | `TARGET_DATABASE_URL=… Backend/scripts/restore.sh <dump>` restores into an **empty** database (it refuses one that has tables) and re-applies the API role's privileges. Check the result, then point `DATABASE_URL` at it. |
+| **Restore** | `TARGET_DATABASE_URL=… Backend/scripts/restore.sh <dump>` restores into an **empty** database (it refuses one that has collections). Check the result, then point `DATABASE_URL` at it. |
 | **Logs** | Written to stdout. Every response carries an `X-Request-Id` (a caller's own id is kept if it is safe). Server errors are logged with that id, the user and the company, and the id is returned in the error body so a user can quote it. |
 | **Email** | Sent through Resend and recorded with its delivery status (Super Admin › Emails). Set `RESEND_WEBHOOK_SECRET` to receive delivery, bounce and complaint events. |
-| **Audit trail** | Settings › Audit log (company) and Super Admin › Audit log (platform). It is append-only at the database level. |
+| **Audit trail** | Settings › Audit log (company) and Super Admin › Audit log (platform). It is append-only: the database layer refuses changes and deletions. |
 
 ## Who can do what
 
@@ -113,7 +111,7 @@ Someone can use a module only when **the company is active**, **the module is ac
 
 **Receivable** means money invoiced and not yet paid. Money received before delivery is shown separately as **customer advances**, and the undelivered part of open orders as **unbilled order value**.
 
-Every calculation lives on the server (`Backend/src/modules`); forms show the same formulas live so users can check numbers before saving. Every multi-step update runs in a single PostgreSQL transaction, and stock rows are locked while they move, so two users can't oversell the same units and an edit can't undo a receipt saved at the same moment. Codes, SKUs and document numbers are per company.
+Every calculation lives on the server (`Backend/src/modules`); forms show the same formulas live so users can check numbers before saving. Every multi-step update runs in a single MongoDB transaction, and stock rows are locked while they move, so two users can't oversell the same units and an edit can't undo a receipt saved at the same moment. Codes, SKUs and document numbers are per company.
 
 ## Forms
 
@@ -134,7 +132,8 @@ Every ERP form saves a draft in the browser as you type. Leave, refresh or close
 | [MANUFACTURING_INTELLIGENCE.md](MANUFACTURING_INTELLIGENCE.md) | Reports, KPI definitions and data audit behind them. |
 | [docs/OPERATIONS_INTELLIGENCE_PLAN.md](docs/OPERATIONS_INTELLIGENCE_PLAN.md) | Operations Intelligence: ERP assessment, readiness of the 26 frameworks, architecture and phases. |
 | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | Every endpoint, with examples. Live Swagger UI at `/api/docs` outside production. |
-| [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md) | How companies are isolated (application filter, row-level security, composite keys, triggers). |
-| [MIGRATION.md](MIGRATION.md) | MongoDB → PostgreSQL migration and compatibility notes. |
+| [MULTI_TENANCY_PLAN.md](MULTI_TENANCY_PLAN.md) | How companies are isolated (written for PostgreSQL; [docs/MONGODB.md](docs/MONGODB.md) says what replaced row-level security and triggers). |
+| [docs/MONGODB.md](docs/MONGODB.md) | Running MongoDB, and how the database layer protects the data. |
+| [MIGRATION.md](MIGRATION.md) | History: the earlier MongoDB → PostgreSQL migration. |
 | [Backend/README.md](Backend/README.md) | Backend internals and upgrading existing databases. |
 | [CLAUDE.md](CLAUDE.md) | Rules for AI-assisted changes to this repository. |

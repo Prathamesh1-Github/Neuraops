@@ -7,7 +7,7 @@
  *     [--super-admin-email superadmin@neuraops.example] [--super-admin-name "NeuraOps Admin"]
  *
  * Refuses to run on a database that already has users or companies — create a fresh database, apply the
- * migrations (`npx prisma migrate deploy`) and point DATABASE_URL at it. No emails are sent.
+ * migrations (`npm run db:setup`) and point DATABASE_URL at it. No emails are sent.
  *
  * Companies:
  *   Shivneri Polypack Pvt Ltd (Pune)            PET preforms, caps and bottles; all modules
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   const saPassword = values['super-admin-password'] ?? '';
   if (!values.yes || !password || !saPassword) {
     log('Usage: npm run demo:environment -- --yes --password <pw> --super-admin-password <pw>');
-    log('Runs only on an empty, migrated database. See the header of prisma/demo-environment.ts.');
+    log('Runs only on an empty database prepared with db:setup. See the header of prisma/demo-environment.ts.');
     process.exitCode = 2;
     return;
   }
@@ -62,7 +62,6 @@ async function main(): Promise<void> {
   const prisma = new PrismaService(
     new ConfigService({
       databaseUrl: process.env.DATABASE_URL,
-      databaseAppRole: process.env.DATABASE_APP_ROLE ?? 'neuraops_app',
     }),
   );
   await prisma.$connect();

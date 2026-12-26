@@ -58,12 +58,7 @@ const at = (offset: number, hour = 10) => {
 const START = -44; // first simulated day (offset from today)
 
 // ── wiring (explicit; no DI container needed) ──
-const prisma = new PrismaService(
-  new ConfigService({
-    databaseUrl: process.env.DATABASE_URL,
-    databaseAppRole: process.env.DATABASE_APP_ROLE ?? 'neuraops_app',
-  }),
-);
+const prisma = new PrismaService(new ConfigService({ databaseUrl: process.env.DATABASE_URL }));
 const costs = new ProductCostService();
 const svc = {
   suppliers: new SuppliersService(prisma),
@@ -81,51 +76,44 @@ const svc = {
 const tx = <T>(fn: (t: Tx) => Promise<T>) => prisma.transaction(fn);
 const idOf = (res: Record<string, unknown>, key: string) => (res[key] as { _id: string })._id;
 
-/** ERP tables (the migration archive and bookkeeping tables are kept). */
-const ERP_TABLES = [
-  'finance_cost_reductions',
-  'finance_upcoming_payments',
-  'finances',
-  'invoice_items',
-  'order_deliveries',
-  'invoices',
-  'sales_ledger_adjustments',
-  'sales_ledger_payments',
-  'sales_ledgers',
-  'order_credit_notes',
-  'order_payments',
-  'orders',
-  'purchase_ledger_items',
-  'purchase_payments',
-  'purchase_ledgers',
-  'stock_intakes',
-  'product_production_components',
-  'product_production_materials',
-  'product_productions',
-  'productions',
-  'customer_products',
-  'business_customers',
-  'packaging_product_usages',
-  'product_workflow_steps',
-  'product_manual_jobs',
-  'product_machines',
-  'product_components',
-  'product_raw_materials',
-  'products',
-  'manual_job_raw_materials',
-  'manual_jobs',
-  'machines',
-  'packaging_materials',
-  'raw_materials',
-  'suppliers',
-];
-
-/** Delete the target company's ERP rows only (children first). Row-level security limits it to that company. */
+/** Delete the target company's ERP records only (children first). Request-scoped, so no other company is touched. */
 async function wipe(): Promise<void> {
   await tx(async (t) => {
-    for (const table of ERP_TABLES) {
-      await t.$executeRawUnsafe(`DELETE FROM "${table}" WHERE company_id = current_company_id()`);
-    }
+    await t.financeCostReduction.deleteMany();
+    await t.financeUpcomingPayment.deleteMany();
+    await t.finance.deleteMany();
+    await t.invoiceItem.deleteMany();
+    await t.orderDelivery.deleteMany();
+    await t.invoice.deleteMany();
+    await t.salesLedgerAdjustment.deleteMany();
+    await t.salesLedgerPayment.deleteMany();
+    await t.salesLedger.deleteMany();
+    await t.orderCreditNote.deleteMany();
+    await t.orderPayment.deleteMany();
+    await t.order.deleteMany();
+    await t.purchaseLedgerItem.deleteMany();
+    await t.purchasePayment.deleteMany();
+    await t.purchaseLedger.deleteMany();
+    await t.stockIntake.deleteMany();
+    await t.productProductionComponent.deleteMany();
+    await t.productProductionMaterial.deleteMany();
+    await t.productProduction.deleteMany();
+    await t.production.deleteMany();
+    await t.customerProduct.deleteMany();
+    await t.businessCustomer.deleteMany();
+    await t.packagingProductUsage.deleteMany();
+    await t.productWorkflowStep.deleteMany();
+    await t.productManualJob.deleteMany();
+    await t.productMachine.deleteMany();
+    await t.productComponent.deleteMany();
+    await t.productRawMaterial.deleteMany();
+    await t.product.deleteMany();
+    await t.manualJobRawMaterial.deleteMany();
+    await t.manualJob.deleteMany();
+    await t.machine.deleteMany();
+    await t.packagingMaterial.deleteMany();
+    await t.rawMaterial.deleteMany();
+    await t.supplier.deleteMany();
   });
 }
 

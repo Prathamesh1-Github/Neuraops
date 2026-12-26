@@ -1,3 +1,4 @@
+import { runAsCompany } from '../../src/common/context/request-context';
 import {
   createCompany,
   createTestApp,
@@ -11,7 +12,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 5 on PostgreSQL with row-level security: production orders (plan decisions Q4, Q5; approach A
+ * D8 slice 5 on MongoDB with company scoping: production orders (plan decisions Q4, Q5; approach A
  * condition 6). Lifecycle validated on the server; runs saved against released orders; progress from active runs
  * only (a corrected run counts once); producing more than ordered needs production.override and a reason, under a
  * lock that concurrent saves cannot bypass; history is never assigned to an order; tenant isolation.
@@ -474,20 +475,17 @@ describe('Production orders (D8 slice 5, e2e)', () => {
       t.owner.production.update({ where: { id: legacy.id }, data: { productionOrderId: id } }),
     ).rejects.toThrow(/never changed/);
     const draft = (await create({ productId: p.preformId, quantity: 10 }).expect(201)).body.id as string;
-    const asApp = (sql: string, ...args: unknown[]) =>
-      t.owner.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe('SET LOCAL ROLE neuraops_app');
-        await tx.$executeRawUnsafe(`SELECT set_config('app.company_id', $1, true)`, tenant.companyId);
-        return tx.$executeRawUnsafe(sql, ...args);
-      });
-    await expect(asApp(`DELETE FROM production_orders WHERE id = $1`, draft)).rejects.toThrow(/permission denied/);
-    await expect(asApp(`UPDATE production_order_events SET note = 'x' WHERE order_id = $1`, id)).rejects.toThrow(
-      /permission denied/,
+    const asApi = <T>(fn: () => Promise<T>) => runAsCompany(tenant.companyId, fn);
+    await expect(asApi(() => t.prisma.productionOrder.delete({ where: { id: draft } }))).rejects.toThrow(
+      /not permitted/,
     );
-    await expect(asApp(`DELETE FROM production_order_overruns`)).rejects.toThrow(/permission denied/);
-    await expect(asApp(`UPDATE production_orders SET status = 'cancelled' WHERE id = $1`, draft)).rejects.toThrow(
-      /production_orders_status_facts/,
-    );
+    await expect(
+      asApi(() => t.prisma.productionOrderEvent.updateMany({ where: { orderId: id }, data: { note: 'x' } })),
+    ).rejects.toThrow(/append-only/);
+    await expect(asApi(() => t.prisma.productionOrderOverrun.deleteMany())).rejects.toThrow(/append-only/);
+    await expect(
+      asApi(() => t.prisma.productionOrder.update({ where: { id: draft }, data: { status: 'CANCELLED' } })),
+    ).rejects.toThrow(/production_orders_status_facts/);
   });
 
   it('isolates tenants: another company cannot see, change or run against an order', async () => {

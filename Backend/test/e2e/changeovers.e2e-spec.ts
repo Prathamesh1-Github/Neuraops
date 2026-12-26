@@ -2,7 +2,7 @@ import { createCompany, createTestApp, createUser, resetDatabase, signIn, url, t
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * Changeover detail (owner decision D11) on PostgreSQL with row-level security: from/to product, internal
+ * Changeover detail (owner decision D11) on MongoDB with company scoping: from/to product, internal
  * and external minutes with activities, consistent totals (API and database), SMED analysis, permissions
  * and isolation.
  */

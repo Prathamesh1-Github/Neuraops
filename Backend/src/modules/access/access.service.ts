@@ -70,9 +70,23 @@ export class AccessService implements OnModuleInit {
     await this.syncCatalog();
   }
 
+  /**
+   * Writes only what differs. Usually that is nothing, so a start costs a few reads however far away the database is,
+   * and two instances starting together do not conflict.
+   */
   async syncCatalog(): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const storedModules = new Map((await tx.module.findMany()).map((m) => [m.key, m]));
       for (const [i, m] of MODULES.entries()) {
+        const stored = storedModules.get(m.key);
+        if (
+          stored?.isImplemented &&
+          stored.name === m.name &&
+          stored.category === m.category &&
+          stored.icon === m.icon &&
+          stored.isCore === m.core
+        )
+          continue;
         await tx.module.upsert({
           where: { key: m.key },
           create: {
@@ -87,12 +101,24 @@ export class AccessService implements OnModuleInit {
           update: { name: m.name, category: m.category, icon: m.icon, isCore: m.core, isImplemented: true },
         });
       }
-      await tx.moduleDependency.deleteMany({});
-      await tx.moduleDependency.createMany({
-        data: MODULES.flatMap((m) => m.dependsOn.map((d) => ({ moduleKey: m.key, dependsOnKey: d }))),
-      });
-      const known = new Set((await tx.permission.findMany({ select: { key: true } })).map((p) => p.key));
+      const dependencies = MODULES.flatMap((m) => m.dependsOn.map((d) => ({ moduleKey: m.key, dependsOnKey: d })));
+      const pair = (d: { moduleKey: string; dependsOnKey: string }) => `${d.moduleKey}:${d.dependsOnKey}`;
+      const storedPairs = new Set((await tx.moduleDependency.findMany()).map(pair));
+      if (storedPairs.size !== dependencies.length || !dependencies.every((d) => storedPairs.has(pair(d)))) {
+        await tx.moduleDependency.deleteMany({});
+        await tx.moduleDependency.createMany({ data: dependencies });
+      }
+      const known = new Map((await tx.permission.findMany()).map((p) => [p.key, p]));
       for (const p of PERMISSIONS) {
+        const stored = known.get(p.key);
+        if (
+          stored?.moduleKey === p.moduleKey &&
+          stored.action === p.action &&
+          stored.name === p.name &&
+          stored.description === p.description &&
+          stored.position === p.position
+        )
+          continue;
         await tx.permission.upsert({
           where: { key: p.key },
           create: p,
@@ -114,10 +140,14 @@ export class AccessService implements OnModuleInit {
           if (!grant.length) continue;
           const roles = await tx.role.findMany({ where: { key: def.key }, select: { id: true } });
           if (!roles.length) continue;
-          const { count } = await tx.rolePermission.createMany({
-            data: roles.flatMap((r) => grant.map((permissionKey) => ({ roleId: r.id, permissionKey }))),
-            skipDuplicates: true,
+          const held = await tx.rolePermission.findMany({
+            where: { roleId: { in: roles.map((r) => r.id) }, permissionKey: { in: grant } },
           });
+          const has = new Set(held.map((h) => `${h.roleId}:${h.permissionKey}`));
+          const missing = roles
+            .flatMap((r) => grant.map((permissionKey) => ({ roleId: r.id, permissionKey })))
+            .filter((g) => !has.has(`${g.roleId}:${g.permissionKey}`));
+          const count = missing.length ? (await tx.rolePermission.createMany({ data: missing })).count : 0;
           if (count) this.logger.log(`Granted ${grant.join(', ')} to ${roles.length} existing ${def.name} role(s)`);
         }
       }
@@ -136,12 +166,15 @@ export class AccessService implements OnModuleInit {
         created += SYSTEM_ROLES.filter((r) => !have.has(r.key)).length;
       }
       if (created) this.logger.log(`Created ${created} new system role(s) in existing companies`);
-      const removed = await tx.permission.deleteMany({ where: { key: { notIn: PERMISSIONS.map((p) => p.key) } } });
-      if (removed.count) this.logger.warn(`Removed ${removed.count} permission(s) no longer in the catalogue`);
-      await tx.module.updateMany({
-        where: { key: { notIn: MODULES.map((m) => m.key) } },
-        data: { isImplemented: false },
-      });
+      const current = new Set<string>(PERMISSIONS.map((p) => p.key));
+      if ([...known.keys()].some((key) => !current.has(key))) {
+        const removed = await tx.permission.deleteMany({ where: { key: { notIn: [...current] } } });
+        this.logger.warn(`Removed ${removed.count} permission(s) no longer in the catalogue`);
+      }
+      const implemented = new Set<string>(MODULES.map((m) => m.key));
+      if ([...storedModules.values()].some((m) => m.isImplemented && !implemented.has(m.key))) {
+        await tx.module.updateMany({ where: { key: { notIn: [...implemented] } }, data: { isImplemented: false } });
+      }
     });
     this.invalidateCatalog();
   }

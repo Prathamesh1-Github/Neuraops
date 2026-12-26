@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BadRequestError } from '../../common/errors/app-errors';
-import { withUniqueGuard } from '../../common/errors/prisma-errors';
+import { ignoreDuplicates, withUniqueGuard } from '../../common/errors/prisma-errors';
 import type { JsonObject } from '../../common/serialization/json';
 import { PrismaService, type Db, type Tx } from '../../database/prisma.service';
 import type { DowntimeReason } from '../../generated/prisma/client';
@@ -18,13 +18,13 @@ const withCount = { _count: { select: { lines: true } } } as const;
 
 /**
  * Creates the company's missing standard reasons (idempotent: unique company + code). Runs inside the
- * company's own request context, so row-level security applies as for any other write.
+ * company's own request context, like any other write.
  */
 export async function ensureStandardDowntimeReasons(db: Db): Promise<void> {
   const have = new Set((await db.downtimeReason.findMany({ select: { code: true } })).map((r) => r.code));
   const missing = STANDARD_DOWNTIME_REASONS.filter((r) => !have.has(r.code));
   if (missing.length)
-    await db.downtimeReason.createMany({ data: missing.map((r) => ({ ...r, standard: true })), skipDuplicates: true });
+    await ignoreDuplicates(db.downtimeReason.createMany({ data: missing.map((r) => ({ ...r, standard: true })) }));
 }
 
 @Injectable()

@@ -2,12 +2,12 @@
  * D8 slice 1 — link historical product entries to machine entries of the same run (exact matches only).
  *
  *   npm run production:link-history                       # dry run: report only, changes nothing
- *   npm run production:link-history -- --apply --backup <path-to-pg_dump>   # link exact matches
+ *   npm run production:link-history -- --apply --backup <path-to-backup>   # link exact matches
  *   ... [--company <companyId>]                            # one company only
  *
  * Owner decision D8, condition 3: only exact one-to-one matches are linked; quantities are never changed;
  * everything else is listed for review (also in the app: GET /production/history-links). Each company runs
- * in its own transaction and row-level-security context. --apply requires an existing backup file.
+ * in its own transaction and company context. --apply requires an existing backup file.
  */
 import 'dotenv/config';
 import { existsSync, statSync } from 'node:fs';
@@ -32,7 +32,6 @@ async function main() {
   const prisma = new PrismaService(
     new ConfigService({
       databaseUrl: process.env.DATABASE_URL,
-      databaseAppRole: process.env.DATABASE_APP_ROLE ?? 'neuraops_app',
     }),
   );
   await prisma.$connect();

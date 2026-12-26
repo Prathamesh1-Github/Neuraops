@@ -30,7 +30,7 @@ export class HealthController {
   @ApiServiceUnavailableResponse({ description: 'Database unreachable' })
   async ready(): Promise<{ ok: true; database: 'up'; time: string }> {
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
+      await this.prisma.ping();
     } catch {
       throw new ServiceUnavailableException({ ok: false, database: 'down', message: 'Database unreachable' });
     }

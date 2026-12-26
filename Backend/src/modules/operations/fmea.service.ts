@@ -211,7 +211,7 @@ export class FmeaService {
     };
   }
 
-  /** Links must exist in this company (RLS hides others, so a foreign id is "not found"). */
+  /** Links must exist in this company (company scoping hides others, so a foreign id is "not found"). */
   private async checkLinks(tx: Tx, dto: FmeaItemDto) {
     const fields: Record<string, string> = {};
     if (dto.problemId && !(await tx.oiProblem.count({ where: { id: dto.problemId } }))) fields.problemId = 'Not found';

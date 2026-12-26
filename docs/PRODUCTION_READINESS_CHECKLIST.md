@@ -9,11 +9,11 @@
 | ✅ | Automated tests pass | 117 unit, 186 e2e; CI runs them on every push |
 | ✅ | Typecheck, lint, format | Backend and frontend; CI |
 | ✅ | Tenant isolation proven | 19 e2e tests incl. DB-level checks |
-| ✅ | Config validated at boot | Refuses missing secrets, wildcard CORS, RLS-bypassing role in production |
+| ✅ | Config validated at boot | Refuses missing secrets, wildcard CORS; a MongoDB without replica set or setup |
 | 🟨 | Docker images | Multi-stage, non-root, healthchecks; built in CI, not run locally |
 | 🟨 | Compose deployment | `docker-compose.yml`, `deploy.env.example` |
 | ✅ | Backups | `backup.sh`: verified dump, retention; round-trip tested |
-| ✅ | Restore | `restore.sh`: empty target only, re-applies grants; RLS policies and triggers restored |
+| ✅ | Restore | `restore.sh`: empty target only; indexes and validators restored |
 | ⬜ | Schedule backups and copy them off the host | cron / systemd timer; test a restore monthly |
 | ✅ | Health checks | `/api/v1/health` (liveness), `/api/v1/health/ready` (DB) |
 | ✅ | Graceful shutdown | SIGTERM closes the server and pool |

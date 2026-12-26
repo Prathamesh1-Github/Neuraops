@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 3 on PostgreSQL with row-level security: unified runs are marked `run_entry` (immutable), can't be
+ * D8 slice 3 on MongoDB with company scoping: unified runs are marked `run_entry` (immutable), can't be
  * deleted through any path while history-linked and legacy entries keep their behaviour; a unified run's times
  * change only with a reason and an audited before/after (Q6), legacy edits unchanged; the read-only preview
  * matches what the save then does to stock and writes nothing; errors name the run; the Super Admin sees the

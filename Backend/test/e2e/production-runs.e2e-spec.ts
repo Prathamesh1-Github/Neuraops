@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 2 on PostgreSQL with row-level security: the unified run save writes the machine entry and the
+ * D8 slice 2 on MongoDB with company scoping: the unified run save writes the machine entry and the
  * stock record with the same quantities, linked, atomically; rollout mode is changed only by a Super Admin,
  * with a reason, audited; retries are idempotent; no double posting across legacy and unified paths; one
  * lock order under concurrency; reports, OEE and stock agree; tenant isolation.

@@ -1,0 +1,32 @@
+# The API on Render (Dashboard → New → Blueprint). The web app is on Vercel: Frontend/vercel.mjs. Guide: docs/HOSTING.md.
+services:
+  - type: web
+    name: neuraops-api
+    runtime: node
+    plan: free
+    region: singapore # the closest to the database (Atlas, Mumbai); cannot be changed later
+    rootDir: Backend
+    # Dev dependencies are needed to build and to run db:setup, which only adds what the database is missing.
+    buildCommand: npm ci --include=dev && npm run build && npm run db:setup
+    startCommand: node dist/main
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: RESEND_FROM_NAME
+        value: NeuraOps
+      # Asked for when the service is created.
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false

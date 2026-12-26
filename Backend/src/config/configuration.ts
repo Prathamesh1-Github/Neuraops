@@ -28,13 +28,10 @@ class EnvironmentVariables {
   PORT?: number;
 
   @IsString()
-  @Matches(/^postgres(ql)?:\/\//, { message: 'DATABASE_URL must be a postgresql:// connection string' })
+  @Matches(/^mongodb(\+srv)?:\/\/[^/]+\/[^/?]+/, {
+    message: 'DATABASE_URL must be a mongodb:// or mongodb+srv:// connection string that names the database',
+  })
   DATABASE_URL!: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^[a-z_][a-z0-9_]*$|^$/, { message: 'DATABASE_APP_ROLE must be a plain PostgreSQL role name' })
-  DATABASE_APP_ROLE?: string;
 
   @IsOptional()
   @IsString()
@@ -136,8 +133,6 @@ export interface AppConfig {
   isProduction: boolean;
   port: number;
   databaseUrl: string;
-  /** Role every pooled connection switches to (`SET ROLE`); empty = connect-as role is used as is. */
-  databaseAppRole: string;
   /** Allowed browser origins. Credentials (the refresh cookie) require explicit origins. */
   corsOrigins: string[];
   rateLimit: { ttlMs: number; limit: number };
@@ -174,7 +169,6 @@ export function configuration(): AppConfig {
     isProduction,
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL ?? '',
-    databaseAppRole: env.DATABASE_APP_ROLE ?? 'neuraops_app',
     corsOrigins: origins.length ? origins : [appUrl],
     rateLimit: {
       ttlMs: (Number(env.RATE_LIMIT_TTL_SECONDS) || 60) * 1000,

@@ -285,7 +285,7 @@ export async function verify(
     collections.push(v);
   }
 
-  // ── Cross-references stored on one side only in PostgreSQL ──
+  // ── Cross-references stored on one side only in the new database ──
   const relationships: VerificationResult['relationships'] = [];
   {
     const grns = (await mongo

@@ -4,7 +4,7 @@ import type { AuthSession } from '../../common/auth/session';
 import { CodedError, ConflictError, ForbiddenError, NotFoundError } from '../../common/errors/app-errors';
 import { paging, type Page } from '../../common/pagination';
 import { PrismaService } from '../../database/prisma.service';
-import type { Prisma, ProductionRecordingMode } from '../../generated/prisma/client';
+import { CompanyStatus, type Prisma, type ProductionRecordingMode } from '../../generated/prisma/client';
 import { requestContext, runWithContext } from '../../common/context/request-context';
 import { recordingModeLock } from '../../database/locks';
 import { PilotReadinessService, type Readiness } from '../production/pilot-readiness.service';
@@ -50,6 +50,15 @@ function profileData(dto: CompanyProfileFieldsDto & { name?: string; email?: str
  * Super Admin services. Platform analytics use counts on platform tables only; a Super Admin session
  * has no tenant, so company operational data (orders, stock, finance…) is not reachable from here.
  */
+const monthOf = (d: Date): string => d.toISOString().slice(0, 7);
+
+/** The last `n` months (UTC, "YYYY-MM"), oldest first, including the current one. */
+function lastMonths(n: number, now = new Date()): string[] {
+  return Array.from({ length: n }, (_, i) =>
+    monthOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (n - 1 - i), 1))),
+  );
+}
+
 @Injectable()
 export class PlatformService {
   constructor(
@@ -106,29 +115,39 @@ export class PlatformService {
     const count = (s: string) => (byStatus[s] as number | undefined) ?? 0;
 
     // Last 12 months, every month present even when zero.
-    const companiesByMonth = await this.prisma.$queryRaw<Array<{ month: string; created: bigint }>>`
-      SELECT to_char(m, 'YYYY-MM') AS month, COUNT(c.id) AS created
-        FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m
-        LEFT JOIN companies c ON date_trunc('month', c.created_at) = m
-       GROUP BY m ORDER BY m`;
-    const usersByMonth = await this.prisma.$queryRaw<Array<{ month: string; created: bigint }>>`
-      SELECT to_char(m, 'YYYY-MM') AS month, COUNT(u.id) AS created
-        FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m
-        LEFT JOIN users u ON date_trunc('month', u.created_at) = m AND NOT u.is_super_admin
-       GROUP BY m ORDER BY m`;
-    const decisionsByMonth = await this.prisma.$queryRaw<Array<{ month: string; approved: bigint; rejected: bigint }>>`
-      SELECT to_char(m, 'YYYY-MM') AS month,
-             COUNT(r.id) FILTER (WHERE r.status = 'APPROVED') AS approved,
-             COUNT(r.id) FILTER (WHERE r.status = 'REJECTED') AS rejected
-        FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m
-        LEFT JOIN module_requests r ON date_trunc('month', r.decided_at) = m
-       GROUP BY m ORDER BY m`;
-    const [companiesBefore, usersBefore] = await Promise.all([
-      this.prisma.company.count({
-        where: { createdAt: { lt: new Date(`${companiesByMonth[0].month}-01T00:00:00Z`) } },
+    const months = lastMonths(12);
+    const since = new Date(`${months[0]}-01T00:00:00Z`);
+    const [newCompanies, newUsers, decisions] = await Promise.all([
+      this.prisma.company.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
+      this.prisma.user.findMany({
+        where: { isSuperAdmin: false, createdAt: { gte: since } },
+        select: { createdAt: true },
       }),
+      this.prisma.moduleRequest.findMany({
+        where: { decidedAt: { gte: since }, status: { in: ['APPROVED', 'REJECTED'] } },
+        select: { decidedAt: true, status: true },
+      }),
+    ]);
+    const perMonth = (dates: Array<Date | null>) => {
+      const counts = new Map<string, number>();
+      for (const d of dates) if (d) counts.set(monthOf(d), (counts.get(monthOf(d)) ?? 0) + 1);
+      return (month: string) => counts.get(month) ?? 0;
+    };
+    const companiesIn = perMonth(newCompanies.map((c) => c.createdAt));
+    const usersIn = perMonth(newUsers.map((u) => u.createdAt));
+    const approvedIn = perMonth(decisions.filter((d) => d.status === 'APPROVED').map((d) => d.decidedAt));
+    const rejectedIn = perMonth(decisions.filter((d) => d.status === 'REJECTED').map((d) => d.decidedAt));
+    const companiesByMonth = months.map((month) => ({ month, created: companiesIn(month) }));
+    const usersByMonth = months.map((month) => ({ month, created: usersIn(month) }));
+    const decisionsByMonth = months.map((month) => ({
+      month,
+      approved: approvedIn(month),
+      rejected: rejectedIn(month),
+    }));
+    const [companiesBefore, usersBefore] = await Promise.all([
+      this.prisma.company.count({ where: { createdAt: { lt: since } } }),
       this.prisma.user.count({
-        where: { isSuperAdmin: false, createdAt: { lt: new Date(`${usersByMonth[0].month}-01T00:00:00Z`) } },
+        where: { isSuperAdmin: false, createdAt: { lt: since } },
       }),
     ]);
     let companyTotal = companiesBefore;
@@ -188,6 +207,20 @@ export class PlatformService {
 
   // ───────────── Companies ─────────────
 
+  private async companyIdsByStatus(where: Prisma.CompanyWhereInput, order: 'asc' | 'desc', skip: number, take: number) {
+    const lifecycle = Object.values(CompanyStatus);
+    const all = await this.prisma.company.findMany({
+      where,
+      orderBy: { id: 'asc' },
+      select: { id: true, status: true },
+    });
+    const direction = order === 'asc' ? 1 : -1;
+    return all
+      .sort((a, b) => direction * (lifecycle.indexOf(a.status) - lifecycle.indexOf(b.status)))
+      .slice(skip, skip + take)
+      .map((c) => c.id);
+  }
+
   async companies(q: CompanyListQueryDto): Promise<Page<unknown>> {
     const { skip, take, page, pageSize } = paging(q);
     const where: Prisma.CompanyWhereInput = {
@@ -205,12 +238,15 @@ export class PlatformService {
         : {}),
     };
     const sort = q.sort ?? 'createdAt';
-    const [rows, total] = await Promise.all([
+    const order = q.order ?? (sort === 'createdAt' ? 'desc' : 'asc');
+    // Statuses sort by lifecycle (invited → archived), not by name, so that page is chosen here.
+    const byStatus = sort === 'status' ? await this.companyIdsByStatus(where, order, skip, take) : null;
+    const range: Pick<Prisma.CompanyFindManyArgs, 'where' | 'orderBy' | 'skip' | 'take'> = byStatus
+      ? { where: { id: { in: byStatus } } }
+      : { where, orderBy: [{ [sort]: order }, { id: 'asc' }], skip, take };
+    const [found, total] = await Promise.all([
       this.prisma.company.findMany({
-        where,
-        orderBy: [{ [sort]: q.order ?? (sort === 'createdAt' ? 'desc' : 'asc') }, { id: 'asc' }],
-        skip,
-        take,
+        ...range,
         select: {
           id: true,
           name: true,
@@ -235,6 +271,7 @@ export class PlatformService {
       }),
       this.prisma.company.count({ where }),
     ]);
+    const rows = byStatus ? found.sort((a, b) => byStatus.indexOf(a.id) - byStatus.indexOf(b.id)) : found;
     const items = rows.map(({ _count, ...c }) => ({
       ...c,
       employees: _count.memberships,

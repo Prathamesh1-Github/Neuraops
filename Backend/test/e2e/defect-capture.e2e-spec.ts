@@ -11,8 +11,8 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * Operations Intelligence phase 3, defect capture and quality views, on PostgreSQL with row-level
- * security: the defect-type master, optional defect lines on the machine entry (never more than the
+ * Operations Intelligence phase 3, defect capture and quality views, on MongoDB with company
+ * scoping: the defect-type master, optional defect lines on the machine entry (never more than the
  * entry's scrap / rework), the check sheet, the defect Pareto and the scrap p-chart computed from them.
  */
 describe('Defect capture and quality views (e2e)', () => {
@@ -125,7 +125,7 @@ describe('Defect capture and quality views (e2e)', () => {
       .expect(400);
     expect(twice.body.fields['defects.1.defectTypeId']).toBe('SHORT is listed twice as Scrap');
 
-    // Another company's defect type is invisible here (RLS), so it "does not exist".
+    // Another company's defect type is invisible here (company scoping), so it "does not exist".
     const other = await createCompany(t, { name: 'Other Plant' });
     const foreign = await t
       .api(other.adminToken)

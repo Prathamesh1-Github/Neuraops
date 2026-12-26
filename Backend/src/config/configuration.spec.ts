@@ -5,21 +5,22 @@ const SECRET = 'x'.repeat(32);
 describe('environment validation', () => {
   it('fails early with a readable message when DATABASE_URL is missing or wrong', () => {
     expect(() => validateEnv({})).toThrow(/DATABASE_URL/);
-    expect(() => validateEnv({ DATABASE_URL: 'mongodb://x' })).toThrow(/postgresql:\/\//);
-    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db', PORT: 'abc', JWT_ACCESS_SECRET: SECRET })).toThrow(
+    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db' })).toThrow(/mongodb:\/\//);
+    expect(() => validateEnv({ DATABASE_URL: 'mongodb://u@h/?replicaSet=rs0' })).toThrow(/names the database/);
+    expect(() => validateEnv({ DATABASE_URL: 'mongodb://u@h/db', PORT: 'abc', JWT_ACCESS_SECRET: SECRET })).toThrow(
       /PORT/,
     );
   });
 
   it('requires a long JWT secret', () => {
-    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db' })).toThrow(/JWT_ACCESS_SECRET/);
-    expect(() => validateEnv({ DATABASE_URL: 'postgresql://u@h/db', JWT_ACCESS_SECRET: 'short' })).toThrow(
+    expect(() => validateEnv({ DATABASE_URL: 'mongodb://u@h/db' })).toThrow(/JWT_ACCESS_SECRET/);
+    expect(() => validateEnv({ DATABASE_URL: 'mongodb://u@h/db', JWT_ACCESS_SECRET: 'short' })).toThrow(
       /32 characters/,
     );
   });
 
   it('requires email, app URL and explicit CORS origins in production', () => {
-    const base = { DATABASE_URL: 'postgresql://u@h/db', JWT_ACCESS_SECRET: SECRET, NODE_ENV: 'production' };
+    const base = { DATABASE_URL: 'mongodb://u@h/db', JWT_ACCESS_SECRET: SECRET, NODE_ENV: 'production' };
     expect(() => validateEnv(base)).toThrow(/RESEND_API_KEY: required in production/);
     expect(() =>
       validateEnv({
@@ -35,7 +36,7 @@ describe('environment validation', () => {
   it('accepts a valid configuration', () => {
     expect(() =>
       validateEnv({
-        DATABASE_URL: 'postgresql://u@h/db',
+        DATABASE_URL: 'mongodb://u@h/db',
         PORT: '3000',
         NODE_ENV: 'production',
         JWT_ACCESS_SECRET: SECRET,

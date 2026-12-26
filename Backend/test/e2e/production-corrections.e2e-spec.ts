@@ -1,3 +1,4 @@
+import { runAsCompany } from '../../src/common/context/request-context';
 import {
   createCompany,
   createTestApp,
@@ -11,7 +12,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 4a on PostgreSQL with row-level security: authorised corrections of linked runs (owner decisions Q1/Q2,
+ * D8 slice 4a on MongoDB with company scoping: authorised corrections of linked runs (owner decisions Q1/Q2,
  * slice 4 decisions 1–7). Originals kept, superseded and frozen; replacement pairs with the same recording source;
  * stock checked on the net effect; previous-period confirmation; corrected runs not deletable through any path;
  * permission, tenant isolation; one transaction (no partial writes); concurrent corrections and saves.
@@ -308,18 +309,14 @@ describe('Production corrections (D8 slice 4a, e2e)', () => {
       }),
     ).rejects.toThrow(/only by its correction/);
 
-    // Correction records are append-only for the application role (slice 4 verification, 2026-11-25).
+    // Correction records are append-only for the API (slice 4 verification, 2026-11-25).
     const [record] = await t.owner.productionCorrection.findMany({ where: { companyId: tenant.companyId }, take: 1 });
-    const asApp = (sql: string) =>
-      t.owner.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe('SET LOCAL ROLE neuraops_app');
-        await tx.$executeRawUnsafe(`SELECT set_config('app.company_id', $1, true)`, tenant.companyId);
-        return tx.$executeRawUnsafe(sql, record.id);
-      });
-    await expect(asApp(`UPDATE production_corrections SET reason = 'changed' WHERE id = $1`)).rejects.toThrow(
-      /permission denied/,
-    );
-    await expect(asApp(`DELETE FROM production_corrections WHERE id = $1`)).rejects.toThrow(/permission denied/);
+    const asApi = <T>(fn: () => Promise<T>) => runAsCompany(tenant.companyId, fn);
+    const where = { id: record.id };
+    await expect(
+      asApi(() => t.prisma.productionCorrection.update({ where, data: { reason: 'changed' } })),
+    ).rejects.toThrow(/append-only/);
+    await expect(asApi(() => t.prisma.productionCorrection.delete({ where }))).rejects.toThrow(/append-only/);
     expect((await t.owner.productionCorrection.findUniqueOrThrow({ where: { id: record.id } })).reason).toBe(
       record.reason,
     );

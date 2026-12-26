@@ -4,7 +4,7 @@ import { createCompany, createTestApp, resetDatabase, url, type TenantFixture, t
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * D8 slice 1 on PostgreSQL with row-level security: historical machine and product entries are linked
+ * D8 slice 1 on MongoDB with company scoping: historical machine and product entries are linked
  * only on exact one-to-one matches; everything else is listed for review; quantities never change; a
  * linked run cannot drift (service guard and database triggers); tenant isolation.
  */

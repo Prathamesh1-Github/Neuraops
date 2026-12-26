@@ -1,5 +1,7 @@
 # NeuraOps multi-tenancy plan
 
+> **History.** The application now runs on MongoDB again: see [docs/MONGODB.md](docs/MONGODB.md). Commands and database details below describe the PostgreSQL version.
+
 Branch `feat/multi-tenancy`, created from `feat/best-practices` at `9c0c8c1`.
 
 This document is the Phase 1 audit and the design that the later phases implement. It describes the code as it is on the base branch, then what changes. Where the implementation differs from the first draft of this plan, the section says so (marked **As built**).

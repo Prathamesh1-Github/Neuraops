@@ -225,8 +225,9 @@ export class OperationsService {
       projects,
     });
     const now = new Date();
-    const result = { signals: signals.length, created: 0, updated: 0, suppressed: 0, recurrences: 0 };
-    await this.prisma.transaction(async (tx) => {
+    const result = await this.prisma.transaction(async (tx) => {
+      // Inside: the transaction may run again after a write conflict, and must count from zero.
+      const result = { signals: signals.length, created: 0, updated: 0, suppressed: 0, recurrences: 0 };
       const existing = await tx.oiProblem.findMany({
         where: { dedupeKey: { in: signals.map((s) => s.dedupeKey) } },
         orderBy: { createdAt: 'desc' },
@@ -296,6 +297,7 @@ export class OperationsService {
         },
         tx,
       );
+      return result;
     });
     return { ...result, ranAt: now.toISOString(), message: scanMessage(result) };
   }
@@ -661,7 +663,7 @@ export class OperationsService {
   // ── Overview ──
 
   async overview(caller: Caller) {
-    const [problemsRes, projects, actions, dataQuality, targets] = await Promise.all([
+    const [problemsRes, projects, openActions, dataQuality, targets] = await Promise.all([
       this.problems({}, caller),
       this.prisma.oiProject.findMany({
         include: { measurements: { orderBy: { createdAt: 'asc' } } },
@@ -675,6 +677,8 @@ export class OperationsService {
       caller.can('reports.view') ? this.intelligence.dataQuality('30', { can: caller.can, companyName: '' }) : null,
       this.targets(caller),
     ]);
+    // MongoDB sorts missing dates first; actions without a due date belong at the end.
+    const actions = [...openActions.filter((a) => a.dueDate), ...openActions.filter((a) => !a.dueDate)];
     const items = problemsRes.items;
     const byLevel = [1, 2, 3, 4].map((l) => ({
       level: l,

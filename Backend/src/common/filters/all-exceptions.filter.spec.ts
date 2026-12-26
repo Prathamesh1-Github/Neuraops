@@ -43,12 +43,9 @@ describe('AllExceptionsFilter', () => {
   });
 
   it('maps Prisma unique violations to the legacy 409 body', () => {
-    const r = run(
-      prismaError('P2002', {
-        driverAdapterError: { cause: { table: 'suppliers', constraint: { index: 'suppliers_email_key' } } },
-      }),
-      { body: { email: 'a@b.example' } },
-    );
+    const r = run(prismaError('P2002', { modelName: 'Supplier', target: 'suppliers_email_key' }), {
+      body: { email: 'a@b.example' },
+    });
     expect(r.statusCode).toBe(409);
     expect(r.body).toEqual({
       message: 'A record with email "a@b.example" already exists',

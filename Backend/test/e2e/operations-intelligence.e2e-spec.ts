@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * Operations Intelligence end to end, on PostgreSQL with row-level security: deterministic detection on
+ * Operations Intelligence end to end, on MongoDB with company scoping: deterministic detection on
  * real entries, deduplication and suppression, the improvement lifecycle with its gates and approvals,
  * append-only baselines, consistency with the reports, permissions and tenant isolation. No AI anywhere.
  */
@@ -173,8 +173,8 @@ describe('Operations Intelligence (e2e)', () => {
       .send({ kind: 'baseline', from: ymd(-50), to, reason: 'Exclude the commissioning weeks' })
       .expect(201);
     expect(again.body.baselineHistory).toBe(2);
-    await expect(t.owner.$executeRaw`UPDATE oi_project_measurements SET value = 0`).rejects.toThrow(/append-only/);
-    await expect(t.owner.$executeRaw`DELETE FROM oi_project_events`).rejects.toThrow(/append-only/);
+    await expect(t.owner.oiProjectMeasurement.updateMany({ data: { value: 0 } })).rejects.toThrow(/append-only/);
+    await expect(t.owner.oiProjectEvent.deleteMany()).rejects.toThrow(/append-only/);
   });
 
   it('runs the plan with manager and approver permissions kept apart', async () => {
@@ -350,7 +350,7 @@ describe('Operations Intelligence (e2e)', () => {
       met: false,
     });
     expect(set.body.targets[0].value).toBeGreaterThan(5);
-    await expect(t.owner.$executeRaw`UPDATE oi_kpi_targets SET target = 1`).rejects.toThrow(/append-only/);
+    await expect(t.owner.oiKpiTarget.updateMany({ data: { target: 1 } })).rejects.toThrow(/append-only/);
 
     const scan = await t.api().post(url('/operations/problems/scan')).expect(200);
     expect(scan.body.created).toBeGreaterThanOrEqual(1);

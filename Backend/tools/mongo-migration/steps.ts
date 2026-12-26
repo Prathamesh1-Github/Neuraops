@@ -46,7 +46,7 @@ import {
   type Doc,
 } from './convert';
 
-/** Lookup of ids/codes already present in PostgreSQL, used to resolve references. */
+/** Lookup of ids/codes already present in the new database, used to resolve references. */
 export interface RefIndex {
   products: Set<string>;
   rawMaterialIds: Set<string>;

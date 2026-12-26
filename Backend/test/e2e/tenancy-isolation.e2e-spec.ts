@@ -1,10 +1,13 @@
+import { runAsCompany } from '../../src/common/context/request-context';
+import { isTenantModel } from '../../src/database/tenant-models';
+import { MODELS } from '../../src/generated/prisma-metadata';
 import { createCompany, createTestApp, resetDatabase, url, type TenantFixture, type TestApp } from './app';
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
  * Two companies run the same plant (same codes, SKUs, GST numbers). Company A then tries to reach
  * Company B's records every way the API allows: ids in URLs, ids nested in bodies, lists, numbering —
- * and the database is checked directly for composite keys, triggers and row-level security.
+ * and the database is checked directly for references, validators and company scoping.
  */
 describe('Tenant isolation (e2e)', () => {
   let t: TestApp;
@@ -347,106 +350,94 @@ describe('Tenant isolation (e2e)', () => {
     });
   });
 
-  describe('the database enforces isolation on its own', () => {
-    it('a composite foreign key rejects an order pointing at another company’s customer', async () => {
+  describe('the database layer enforces isolation on its own', () => {
+    it('a reference check rejects an order pointing at another company’s customer', async () => {
       await expect(
-        t.owner.$executeRawUnsafe(
-          `INSERT INTO orders (company_id, customer_id, product_id, quantity_ordered, delivery_date, selling_price, updated_at)
-           VALUES ($1, $2, $3, 1, now(), 1, now())`,
-          A.companyId,
-          plant.B.customerId,
-          plant.A.bottleId,
-        ),
+        t.owner.order.create({
+          data: {
+            companyId: A.companyId,
+            customerId: plant.B.customerId,
+            productId: plant.A.bottleId,
+            quantityOrdered: 1,
+            deliveryDate: new Date(),
+            sellingPrice: 1,
+          },
+        }),
       ).rejects.toThrow(/foreign key/i);
     });
 
-    it('the same-company trigger rejects an optional reference to another company', async () => {
+    it('the same check rejects an optional reference to another company', async () => {
       await expect(
-        t.owner.$executeRawUnsafe(
-          `UPDATE productions SET product_id = $1 WHERE id = $2`,
-          plant.B.preformId,
-          ids.A.production,
-        ),
+        t.owner.production.update({ where: { id: ids.A.production }, data: { productId: plant.B.preformId } }),
       ).rejects.toThrow(/another company/);
     });
 
-    it('row-level security as the application role: nothing without a company, only its own rows with one', async () => {
-      const counts = await t.owner.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe('SET LOCAL ROLE neuraops_app');
-        const none = await tx.$queryRawUnsafe<Array<{ n: bigint }>>('SELECT COUNT(*) AS n FROM orders');
-        await tx.$executeRawUnsafe(`SELECT set_config('app.company_id', $1, true)`, A.companyId);
-        const own = await tx.$queryRawUnsafe<Array<{ n: bigint; companies: bigint }>>(
-          'SELECT COUNT(*) AS n, COUNT(DISTINCT company_id) AS companies FROM orders',
-        );
-        const hidden = await tx.$queryRawUnsafe<Array<{ n: bigint }>>(
-          `SELECT COUNT(*) AS n FROM orders WHERE id = $1`,
-          ids.B.order,
-        );
-        return {
-          none: Number(none[0].n),
-          own: Number(own[0].n),
-          companies: Number(own[0].companies),
-          hidden: Number(hidden[0].n),
-        };
+    it('shows nothing without a company, and only its own rows with one', async () => {
+      await expect(t.prisma.transaction((tx) => tx.order.count())).rejects.toThrow(/No company in the request context/);
+      await runAsCompany(A.companyId, async () => {
+        const own = await t.prisma.order.findMany();
+        expect(own.map((o) => o.companyId)).toEqual([A.companyId]);
+        expect(await t.prisma.order.findUnique({ where: { id: ids.B.order } })).toBeNull();
+        expect(await t.prisma.order.count({ where: { companyId: B.companyId } })).toBe(1); // the filter is replaced
+        expect(await t.prisma.transaction((tx) => tx.order.findFirst({ where: { id: ids.B.order } }))).toBeNull();
       });
-      expect(counts).toEqual({ none: 0, own: 1, companies: 1, hidden: 0 });
     });
 
-    it('row-level security rejects writing a row for another company', async () => {
-      await expect(
-        t.owner.$transaction(async (tx) => {
-          await tx.$executeRawUnsafe('SET LOCAL ROLE neuraops_app');
-          await tx.$executeRawUnsafe(`SELECT set_config('app.company_id', $1, true)`, A.companyId);
-          await tx.$executeRawUnsafe(`UPDATE finances SET labor_cost = 0 WHERE id = $1`, ids.B.finance);
-          const moved = await tx.$executeRawUnsafe(
-            `UPDATE finances SET company_id = $1 WHERE id = $2`,
-            B.companyId,
-            ids.A.finance,
-          );
-          return moved;
-        }),
-      ).rejects.toThrow(/row-level security/i);
-      const b = await t.owner.finance.findUniqueOrThrow({ where: { id: ids.B.finance } });
+    it('rejects changing, deleting or adding a row of another company, and moving one there', async () => {
+      const where = { id: ids.B.finance };
+      await runAsCompany(A.companyId, async () => {
+        await expect(t.prisma.finance.update({ where, data: { laborCost: 0 } })).rejects.toMatchObject({
+          code: 'P2025',
+        });
+        expect(await t.prisma.finance.updateMany({ where, data: { laborCost: 0 } })).toEqual({ count: 0 });
+        expect(await t.prisma.finance.deleteMany({ where })).toEqual({ count: 0 });
+        await expect(
+          t.prisma.finance.update({ where: { id: ids.A.finance }, data: { companyId: B.companyId } }),
+        ).rejects.toThrow(/another company/);
+        await expect(t.prisma.finance.create({ data: { companyId: B.companyId, period: '2020-01' } })).rejects.toThrow(
+          /another company/,
+        );
+      });
+      const b = await t.owner.finance.findUniqueOrThrow({ where });
       expect(b.laborCost).toBe(222);
     });
 
-    it('every company table except the platform tables has forced row-level security and a tenant policy', async () => {
-      // Platform tables: company-related, but read and written by platform code (no company context).
+    it('every model with a company is a tenant model or a known platform model', () => {
+      // Platform models: company-related, but read and written by platform code (no company context).
       const platform = [
-        'audit_logs',
-        'company_memberships',
-        'company_modules',
-        'email_messages',
-        'invitations',
-        'module_entitlement_events',
-        'module_requests',
-        'roles',
+        'AuditLog',
+        'CompanyMembership',
+        'CompanyModule',
+        'EmailMessage',
+        'Invitation',
+        'ModuleEntitlementEvent',
+        'ModuleRequest',
+        'Role',
       ];
-      const rows = await t.owner.$queryRaw<Array<{ name: string; rls: boolean; forced: boolean; policies: bigint }>>`
-        SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
-               (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
-          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'public' AND c.relkind = 'r'
-           AND EXISTS (SELECT 1 FROM information_schema.columns k
-                        WHERE k.table_schema = 'public' AND k.table_name = c.relname AND k.column_name = 'company_id')`;
-      const unprotected = rows
-        .filter((r) => !platform.includes(r.name) && !(r.rls && r.forced && Number(r.policies) > 0))
-        .map((r) => r.name);
-      expect(rows.length).toBeGreaterThan(40);
+      const models = Object.entries(MODELS).filter(([, m]) => m.fields.companyId);
+      expect(models.length).toBeGreaterThan(40);
+      const unprotected = models.map(([name]) => name).filter((n) => !platform.includes(n) && !isTenantModel(n));
       expect(unprotected).toEqual([]);
     });
 
-    it('the API role cannot bypass row-level security', async () => {
-      const [role] = await t.prisma.$queryRaw<Array<{ name: string; bypass: boolean }>>`
-        SELECT current_user::text AS name, (rolsuper OR rolbypassrls) AS bypass FROM pg_roles WHERE rolname = current_user`;
-      expect(role).toEqual({ name: 'neuraops_app', bypass: false });
+    it('MongoDB itself refuses an ERP document without a company, whatever writes it', async () => {
+      const insert = (doc: object) =>
+        t.owner.$runCommandRaw({ insert: 'suppliers', documents: [doc] as never }) as Promise<{ n: number }>;
+      for (const doc of [{ supplier_name: 'x' }, { supplier_name: 'x', company_id: { $oid: '0'.repeat(24) } }]) {
+        const outcome = await insert(doc).then(
+          (r) => r.n,
+          () => 0,
+        );
+        expect(outcome).toBe(0);
+      }
+      expect(await t.owner.supplier.count({ where: { supplierName: 'x' } })).toBe(0);
     });
 
     it('ERP queries outside a company context are refused by the application', async () => {
       await expect(t.prisma.order.count()).rejects.toThrow(/No company in the request context/);
     });
 
-    it('the tenant setting never leaks between pooled connections (200 interleaved requests)', async () => {
+    it('the company never leaks between requests (200 interleaved requests)', async () => {
       // 8 waves of 25 concurrent requests, alternating companies, over the API's shared connection pool.
       for (let wave = 0; wave < 8; wave++) {
         const jobs: Array<'A' | 'B'> = Array.from({ length: 25 }, (_, i) => ((i + wave) % 2 ? 'A' : 'B'));
@@ -458,9 +449,8 @@ describe('Tenant isolation (e2e)', () => {
         );
         for (const r of results) expect(r.orderIds).toEqual([ids[r.who].order]);
       }
-      // A connection used by the API outside a request sees no tenant at all.
-      const leaked = await t.prisma.$queryRaw<Array<{ c: string | null }>>`SELECT current_company_id() AS c`;
-      expect(leaked[0].c).toBeNull();
+      // Outside a request there is no company at all.
+      await expect(t.prisma.order.findMany()).rejects.toThrow(/No company in the request context/);
     });
   });
 });

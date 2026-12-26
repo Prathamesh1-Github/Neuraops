@@ -1,13 +1,14 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { API_PREFIX, configureApp } from '../../src/app.setup';
 import { hashPassword } from '../../src/common/auth/secrets';
 import { PrismaService } from '../../src/database/prisma.service';
-import { PrismaClient } from '../../src/generated/prisma/client';
+import { createOwnerClient } from '../../src/database/owner-client';
+import type { PrismaClient } from '../../src/generated/prisma/client';
+import { MODELS } from '../../src/generated/prisma-metadata';
 import { MODULES, type ModuleKey, type SystemRoleKey } from '../../src/modules/access/catalog';
 import { ensureSystemRoles } from '../../src/modules/access/roles';
 import { EMAIL_TRANSPORT, type MemoryTransport } from '../../src/modules/email/email.transport';
@@ -17,9 +18,9 @@ type Agent = Pick<ReturnType<typeof request>, 'get' | 'post' | 'put' | 'patch' |
 
 export interface TestApp {
   app: INestApplication;
-  /** The API's own client (runs as neuraops_app, under row-level security). */
+  /** The API's own client (scoped to the company of the request context). */
   prisma: PrismaService;
-  /** Owner connection for test setup and assertions (bypasses row-level security). */
+  /** Owner client for test setup and assertions: every write rule, but no company filter. */
   owner: PrismaClient;
   /** Emails sent during the test. */
   mail: MemoryTransport;
@@ -41,7 +42,7 @@ export async function createTestApp(): Promise<TestApp> {
   configureApp(app);
   await app.init();
   const prisma = app.get(PrismaService);
-  const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString: TEST_DATABASE_URL }) });
+  const owner = createOwnerClient(TEST_DATABASE_URL);
   const server = app.getHttpServer();
   const t: TestApp = {
     app,
@@ -74,20 +75,17 @@ export async function createTestApp(): Promise<TestApp> {
 
 export const url = (path: string) => `/${API_PREFIX}${path}`;
 
-/** Static catalogue tables written by the migration — kept across resets. */
-const KEEP = ['_prisma_migrations', 'modules', 'module_dependencies', 'permissions'];
+/** The module catalogue (written when the API starts) and the setup state are kept across resets. */
+const KEEP = ['modules', 'module_dependencies', 'permissions', 'schema_state'];
 
 /**
- * Empty every application table (the test database only), then create the default test company with
+ * Empty every application collection (the test database only), then create the default test company with
  * every module approved and sign in as its Company Admin, so ERP tests run like a real user.
  */
 export async function resetDatabase(t: TestApp): Promise<TenantFixture> {
-  const tables = await t.owner.$queryRaw<Array<{ tablename: string }>>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
-  const wipe = tables.map((x) => x.tablename).filter((n) => !KEEP.includes(n));
-  if (wipe.length) {
-    await t.owner.$executeRawUnsafe(`TRUNCATE TABLE ${wipe.map((n) => `"${n}"`).join(', ')} RESTART IDENTITY CASCADE`);
-  }
+  // Raw deletes: append-only history has to go too, which the database layer refuses.
+  const wipe = [...Object.values(MODELS).map((m) => m.collection), 'locks'].filter((n) => !KEEP.includes(n));
+  await Promise.all(wipe.map((name) => t.owner.$runCommandRaw({ delete: name, deletes: [{ q: {}, limit: 0 }] })));
   t.mail.clear();
   const tenant = await createCompany(t, { name: 'Test Plant' });
   t.token = tenant.adminToken;

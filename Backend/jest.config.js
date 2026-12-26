@@ -2,6 +2,8 @@
 const transform = { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] };
 
 module.exports = {
+  // Global option: Jest ignores it inside a project.
+  testTimeout: 60000,
   projects: [
     {
       displayName: 'unit',
@@ -20,7 +22,6 @@ module.exports = {
       transform,
       globalSetup: '<rootDir>/test/e2e/global-setup.ts',
       setupFiles: ['<rootDir>/test/e2e/env.ts'],
-      testTimeout: 60000,
     },
   ],
   collectCoverageFrom: ['src/**/*.ts', '!src/generated/**', '!src/main.ts', '!src/**/*.module.ts', '!src/**/*.dto.ts'],

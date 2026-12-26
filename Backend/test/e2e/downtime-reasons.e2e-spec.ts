@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * Downtime reasons (owner decision D9) on PostgreSQL with row-level security: the seven standard reasons
+ * Downtime reasons (owner decision D9) on MongoDB with company scoping: the seven standard reasons
  * per company, company-managed reasons, optional reason lines on machine entries limited to downtime +
  * changeover, unclassified remainder, analysis, permissions and isolation.
  */

@@ -1,6 +1,6 @@
 # Regression harness: legacy API vs new API
 
-Proves the NestJS/PostgreSQL API answers exactly like the legacy Express/MongoDB API, on the same data.
+Proves the NestJS API answers exactly like the legacy Express/MongoDB API, on the same data.
 
 | Script | Compares |
 |---|---|
@@ -26,13 +26,13 @@ SOURCE_URI=mongodb://127.0.0.1:27017 SOURCE_DB=neuraop ./test/regression/reset-d
 
 # 2. Legacy API from git history on :3900, new API on :3901
 ./test/regression/start-legacy.sh &
-npm run build && DATABASE_URL=postgresql://localhost/neuraops_regression PORT=3901 node dist/main &
+npm run build && DATABASE_URL='mongodb://127.0.0.1:27018/neuraops_regression?replicaSet=rs0' PORT=3901 node dist/main &
 
 # 3. Compare (re-run step 1 before each --writes run: the scenario changes both databases)
 npm run test:regression -- --writes
 ```
 
-Seed parity: seed an empty MongoDB database with the legacy seed (`node scripts/seed.js --yes` in the extracted legacy folder) and an empty PostgreSQL database with `npm run seed -- --yes`, start both APIs on them, then:
+Seed parity: seed an empty MongoDB database with the legacy seed (`node scripts/seed.js --yes` in the extracted legacy folder) and another empty MongoDB database (after `npm run db:setup`) with `npm run seed -- --yes`, start both APIs on them, then:
 
 ```bash
 npx tsx test/regression/seed-parity.ts --legacy http://localhost:3902/api/v1 --next http://localhost:3903/api/v1

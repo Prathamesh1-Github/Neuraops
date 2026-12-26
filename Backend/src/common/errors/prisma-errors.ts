@@ -1,4 +1,5 @@
 import { Prisma } from '../../generated/prisma/client';
+import { MODELS } from '../../generated/prisma-metadata';
 import { ConflictError } from './app-errors';
 
 /** Columns with unique constraints → the API field name the legacy duplicate-key error used. */
@@ -23,23 +24,28 @@ const UNIQUE_FIELD_BY_COLUMN: Record<string, string> = {
 export const isPrismaError = (e: unknown, code?: string): e is Prisma.PrismaClientKnownRequestError =>
   e instanceof Prisma.PrismaClientKnownRequestError && (code === undefined || e.code === code);
 
-/** Field names of the violated unique constraint, from whichever shape the driver reports. */
+/** Field names of the violated unique index. MongoDB reports its name, e.g. "suppliers_email_key" → "email". */
 export function uniqueViolationFields(e: Prisma.PrismaClientKnownRequestError): string[] {
-  const meta = e.meta ?? {};
-  const fromTarget = Array.isArray(meta.target) ? (meta.target as string[]) : [];
-  const cause = (
-    meta.driverAdapterError as
-      { cause?: { table?: string; constraint?: { fields?: string[]; index?: string } } } | undefined
-  )?.cause;
-  let raw = fromTarget.length ? fromTarget : (cause?.constraint?.fields ?? []);
-  // The PostgreSQL adapter reports the index name, e.g. "suppliers_email_key" → "email".
-  if (!raw.length && cause?.constraint?.index) {
-    const index = cause.constraint.index;
-    const table = cause.table ?? '';
-    const column = index.startsWith(`${table}_`) ? index.slice(table.length + 1) : index;
+  const { target, modelName } = e.meta ?? {};
+  let raw = Array.isArray(target) ? (target as string[]) : [];
+  if (typeof target === 'string') {
+    const collection = typeof modelName === 'string' ? (MODELS[modelName]?.collection ?? '') : '';
+    const column = target.startsWith(`${collection}_`) ? target.slice(collection.length + 1) : target;
     raw = [column.replace(/_key$/, '')];
   }
-  return raw.map((f) => UNIQUE_FIELD_BY_COLUMN[f.replace(/"/g, '')] ?? f.replace(/"/g, ''));
+  return raw.map((f) => UNIQUE_FIELD_BY_COLUMN[f] ?? f);
+}
+
+/**
+ * Wait for a write that adds a fixed set of standard records. If another request added the same set at the same
+ * moment, they exist and there is nothing left to do.
+ */
+export async function ignoreDuplicates(write: Promise<unknown>): Promise<void> {
+  try {
+    await write;
+  } catch (e) {
+    if (!isPrismaError(e, 'P2002')) throw e;
+  }
 }
 
 /** Legacy duplicate-key response: 409 `A record with <field> "<value>" already exists`. */

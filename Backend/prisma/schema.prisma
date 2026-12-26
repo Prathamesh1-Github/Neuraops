@@ -1,13 +1,14 @@
-// NeuraOps ERP — PostgreSQL schema.
+// NeuraOps ERP — MongoDB schema (Prisma 6: the Prisma line with a MongoDB connector).
 //
-// Conventions (see MIGRATION.md for the reasoning):
-// - Primary keys are 24-char hex ObjectId strings. Rows migrated from MongoDB keep their original _id
-//   (including embedded array elements, which the API exposes with their own _id). New rows get an
-//   ObjectId-compatible id from the generate_object_id() SQL function created in the first migration.
-// - Numeric business fields are double precision so arithmetic and rounding match the legacy API exactly.
-// - Ordered child collections (formerly embedded arrays) carry a `position` column.
-// - Business-code columns used for sorting are created with COLLATE "C" in the migration SQL
-//   (binary order, same as MongoDB).
+// Conventions (see docs/MONGODB.md):
+// - Primary keys are ObjectIds, exposed as 24-character hex strings.
+// - Never use this schema with a bare PrismaClient. PrismaService / createDatabaseClient (src/database) add what
+//   MongoDB does not do itself: tenant scoping, explicit nulls, reference checks, append-only and run-integrity rules.
+// - companyId of ERP models is filled from the request context. The all-zero default only makes the field optional
+//   in the create types; a collection validator rejects it, so it can never be stored.
+// - Collections, unique indexes and validators are created by `npm run db:setup`, not `prisma db push`: optional
+//   unique fields need partial indexes, which Prisma cannot declare.
+// - Ordered child collections (formerly embedded arrays) carry a `position` field.
 
 generator client {
   provider     = "prisma-client"
@@ -15,8 +16,14 @@ generator client {
   moduleFormat = "cjs"
 }
 
+/// Field, key and reference facts used by src/database (see the file).
+generator metadata {
+  provider = "node prisma/generators/metadata.mjs"
+}
+
 datasource db {
-  provider = "postgresql"
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
 }
 
 // ───────────────────────────── Enums ─────────────────────────────
@@ -202,8 +209,8 @@ enum Impact {
 // (see the multi-tenancy migration).
 
 model Supplier {
-  id                String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId         String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId         String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
   supplierName      String      @map("supplier_name")
   contactPerson     String      @map("contact_person")
   phoneNumber       String      @map("phone_number")
@@ -213,8 +220,8 @@ model Supplier {
   paymentTerms      PaymentTerm @map("payment_terms")
   creditDays        Float       @default(30) @map("credit_days")
   materialsSupplied String[]    @default([]) @map("materials_supplied")
-  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   purchaseLedgers PurchaseLedger[]
@@ -226,8 +233,8 @@ model Supplier {
 }
 
 model RawMaterial {
-  id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   rawMaterialName      String   @map("raw_material_name")
   rawMaterialCode      String   @map("raw_material_code")
   category             String
@@ -248,8 +255,8 @@ model RawMaterial {
   qualityStandards     String[] @default([]) @map("quality_standards")
   testingRequirements  Boolean  @default(false) @map("testing_requirements")
   msds                 String?
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   usedInProducts   ProductRawMaterial[]
@@ -261,8 +268,8 @@ model RawMaterial {
 }
 
 model PackagingMaterial {
-  id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   rawMaterialName      String   @map("raw_material_name")
   rawMaterialCode      String   @map("raw_material_code")
   category             String
@@ -283,8 +290,8 @@ model PackagingMaterial {
   qualityStandards     String[] @default([]) @map("quality_standards")
   testingRequirements  Boolean  @default(false) @map("testing_requirements")
   msds                 String?
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   company         Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productsUsedFor PackagingProductUsage[]
@@ -296,10 +303,10 @@ model PackagingMaterial {
 
 /// Which products a packaging material is used for, and how many product units fit in one package.
 model PackagingProductUsage {
-  id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  packagingMaterialId String @map("packaging_material_id") @db.Char(24)
-  productId           String @map("product_id") @db.Char(24)
+  id                  String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId           String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  packagingMaterialId String @map("packaging_material_id") @db.ObjectId
+  productId           String @map("product_id") @db.ObjectId
   unitsPerPackage     Float  @map("units_per_package")
   position            Int
 
@@ -312,8 +319,8 @@ model PackagingProductUsage {
 }
 
 model Machine {
-  id                           String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId                    String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                           String        @id @default(auto()) @map("_id") @db.ObjectId
+  companyId                    String        @default("000000000000000000000000") @map("company_id") @db.ObjectId
   machineId                    String        @map("machine_id")
   machineName                  String        @map("machine_name")
   machineType                  String        @map("machine_type")
@@ -332,8 +339,8 @@ model Machine {
   chillerRequirement           Float?        @map("chiller_requirement")
   compressedAirRequirement     Float?        @map("compressed_air_requirement")
   coolingSystemType            String        @map("cooling_system_type")
-  lastMaintenanceDate          DateTime      @map("last_maintenance_date") @db.Timestamptz(3)
-  nextScheduledMaintenanceDate DateTime      @map("next_scheduled_maintenance_date") @db.Timestamptz(3)
+  lastMaintenanceDate          DateTime      @map("last_maintenance_date")
+  nextScheduledMaintenanceDate DateTime      @map("next_scheduled_maintenance_date")
   maintenanceFrequency         String        @map("maintenance_frequency")
   /// Days between preventive maintenance; when set, approving a preventive job moves the next date (D10).
   maintenanceIntervalDays      Int?          @map("maintenance_interval_days")
@@ -350,8 +357,8 @@ model Machine {
   totalEnergyCostPerMonth      Float?        @map("total_energy_cost_per_month")
   materialCostPerUnit          Float?        @map("material_cost_per_unit")
   additionalNotes              String?       @map("additional_notes")
-  createdAt                    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt                    DateTime      @default(now()) @map("created_at")
+  updatedAt                    DateTime      @updatedAt @map("updated_at")
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productions     Production[]
@@ -363,8 +370,8 @@ model Machine {
 }
 
 model ManualJob {
-  id                  String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId           String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId           String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   jobName             String   @map("job_name")
   department          String
   jobType             JobType  @map("job_type")
@@ -373,8 +380,8 @@ model ManualJob {
   toolRequirement     String[] @default([]) @map("tool_requirement")
   costType            CostType @map("cost_type")
   costRate            Float    @default(0) @map("cost_rate")
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
 
   company         Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   rawMaterials    ManualJobRawMaterial[]
@@ -386,10 +393,10 @@ model ManualJob {
 }
 
 model ManualJobRawMaterial {
-  id              String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId       String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  manualJobId     String @map("manual_job_id") @db.Char(24)
-  rawMaterialId   String @map("raw_material_id") @db.Char(24)
+  id              String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId       String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  manualJobId     String @map("manual_job_id") @db.ObjectId
+  rawMaterialId   String @map("raw_material_id") @db.ObjectId
   rawMaterialName String @map("raw_material_name")
   position        Int
 
@@ -402,8 +409,8 @@ model ManualJobRawMaterial {
 }
 
 model Product {
-  id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   productId            String   @map("product_id")
   productName          String   @map("product_name")
   productCategory      String   @map("product_category")
@@ -427,8 +434,8 @@ model Product {
   qualityCheckRequired Boolean  @default(false) @map("quality_check_required")
   inspectionCriteria   String?  @map("inspection_criteria")
   defectTolerance      Float    @default(0) @map("defect_tolerance")
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   company            Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   rawMaterials       ProductRawMaterial[]
@@ -457,9 +464,9 @@ model Product {
 
 /// Bill-of-materials line. References the raw material by its business code (as the API does).
 model ProductRawMaterial {
-  id            String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId     String @map("product_id") @db.Char(24)
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId     String @map("product_id") @db.ObjectId
   rawMaterialId String @map("raw_material_code")
   quantity      Float
   position      Int
@@ -474,10 +481,10 @@ model ProductRawMaterial {
 
 /// Intermediate products consumed per finished unit (e.g. 1 preform + 1 cap per bottle).
 model ProductComponent {
-  id                 String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId          String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId          String @map("product_id") @db.Char(24)
-  componentProductId String @map("component_product_id") @db.Char(24)
+  id                 String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId          String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId          String @map("product_id") @db.ObjectId
+  componentProductId String @map("component_product_id") @db.ObjectId
   quantity           Float
   position           Int
 
@@ -491,9 +498,9 @@ model ProductComponent {
 
 /// Machine routing line. References the machine by its business code (as the API does).
 model ProductMachine {
-  id        String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId String @map("product_id") @db.Char(24)
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId String @map("product_id") @db.ObjectId
   machineId String @map("machine_code")
   cycleTime Float  @map("cycle_time")
   position  Int
@@ -507,10 +514,10 @@ model ProductMachine {
 }
 
 model ProductManualJob {
-  id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId           String @map("product_id") @db.Char(24)
-  jobId               String @map("manual_job_id") @db.Char(24)
+  id                  String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId           String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId           String @map("product_id") @db.ObjectId
+  jobId               String @map("manual_job_id") @db.ObjectId
   expectedTimePerUnit Float? @map("expected_time_per_unit")
   position            Int
 
@@ -524,9 +531,9 @@ model ProductManualJob {
 
 /// Ordered production steps. refId is a machine code (type = machine) or a manual job id (type = manual).
 model ProductWorkflowStep {
-  id        String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId String           @map("product_id") @db.Char(24)
+  id        String           @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String           @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId String           @map("product_id") @db.ObjectId
   type      WorkflowStepType
   refId     String           @map("ref_id")
   stepName  String?          @map("step_name")
@@ -540,8 +547,8 @@ model ProductWorkflowStep {
 }
 
 model BusinessCustomer {
-  id                    String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId             String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                    String          @id @default(auto()) @map("_id") @db.ObjectId
+  companyId             String          @default("000000000000000000000000") @map("company_id") @db.ObjectId
   customerName          String          @map("customer_name")
   contactPerson         String          @map("contact_person")
   phoneNumber           String          @map("phone_number")
@@ -554,8 +561,8 @@ model BusinessCustomer {
   creditOfPayment       CreditOfPayment @map("credit_of_payment")
   creditDays            Float           @default(30) @map("credit_days")
   orderFrequency        OrderFrequency  @map("order_frequency")
-  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
 
   company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productsOrdered  CustomerProduct[]
@@ -575,10 +582,10 @@ model BusinessCustomer {
 }
 
 model CustomerProduct {
-  id              String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId       String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  customerId      String  @map("customer_id") @db.Char(24)
-  productId       String? @map("product_id") @db.Char(24)
+  id              String  @id @default(auto()) @map("_id") @db.ObjectId
+  companyId       String  @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  customerId      String  @map("customer_id") @db.ObjectId
+  productId       String? @map("product_id") @db.ObjectId
   productName     String? @map("product_name")
   averageQuantity Float?  @map("average_quantity")
   position        Int
@@ -595,11 +602,11 @@ model CustomerProduct {
 
 /// Daily machine production entry with OEE. Times in minutes except idealCycleTime (seconds per unit).
 model Production {
-  id                     String                @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId              String                @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                     String                @id @default(auto()) @map("_id") @db.ObjectId
+  companyId              String                @default("000000000000000000000000") @map("company_id") @db.ObjectId
   machineId              String                @map("machine_code")
-  productId              String?               @map("product_id") @db.Char(24)
-  productionDate         DateTime              @default(now()) @map("production_date") @db.Timestamptz(3)
+  productId              String?               @map("product_id") @db.ObjectId
+  productionDate         DateTime              @default(now()) @map("production_date")
   shift                  Shift                 @default(GENERAL)
   operatorName           String?               @map("operator_name")
   availableMachineTime   Float                 @map("available_machine_time")
@@ -623,12 +630,12 @@ model Production {
   /// How the entry was saved (D8): the machine daily entry, or the unified run entry (never deleted; corrected).
   recordedVia            ProductionRecordedVia @default(MACHINE_ENTRY) @map("recorded_via")
   /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
-  supersededAt           DateTime?             @map("superseded_at") @db.Timestamptz(3)
-  supersededById         String?               @map("superseded_by_id") @db.Char(24)
+  supersededAt           DateTime?             @map("superseded_at")
+  supersededById         String?               @map("superseded_by_id") @db.ObjectId
   /// D8 slice 5: the production order this run was saved against (set at insert only; never on history).
-  productionOrderId      String?               @map("production_order_id") @db.Char(24)
-  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  productionOrderId      String?               @map("production_order_id") @db.ObjectId
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
 
   company                  Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productionOrder          ProductionOrder?         @relation(fields: [companyId, productionOrderId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -663,8 +670,8 @@ enum DefectDisposition {
 /// Company list of defect types (short shot, flash, sink mark…). Optional classification of the scrap and
 /// rework a machine entry already records (owner decision OI-7: optional operator fields first).
 model DefectType {
-  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   code        String
   name        String
   /// Free grouping, e.g. Visual, Dimensional, Functional, Contamination.
@@ -672,8 +679,8 @@ model DefectType {
   description String?
   /// Inactive types stay on past entries but cannot be chosen on new lines.
   active      Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   company   Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lines     ProductionDefect[]
@@ -688,10 +695,10 @@ model DefectType {
 /// Defect lines of a machine entry: how many of its scrap or rework units had each defect type.
 /// Σ scrap lines ≤ scrap units and Σ rework lines ≤ rework units; the rest is "not classified".
 model ProductionDefect {
-  id           String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId    String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productionId String            @map("production_id") @db.Char(24)
-  defectTypeId String            @map("defect_type_id") @db.Char(24)
+  id           String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId    String            @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productionId String            @map("production_id") @db.ObjectId
+  defectTypeId String            @map("defect_type_id") @db.ObjectId
   disposition  DefectDisposition
   quantity     Float
   position     Int
@@ -707,8 +714,8 @@ model ProductionDefect {
 /// Company list of downtime reasons (owner decision D9). Seven standard reasons are created for every company
 /// (standard = true: cannot be renamed or deleted, may be deactivated); companies add their own.
 model DowntimeReason {
-  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   code        String
   name        String
   /// Planned stop (e.g. planned maintenance) rather than a loss that should not happen.
@@ -716,8 +723,8 @@ model DowntimeReason {
   standard    Boolean  @default(false)
   description String?
   active      Boolean  @default(true)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   company Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lines   ProductionDowntime[]
@@ -730,10 +737,10 @@ model DowntimeReason {
 /// Downtime reason lines of a machine entry: minutes of its downtime and changeover by reason.
 /// Σ minutes <= downtime + changeover minutes; the rest is "unclassified" (owner decision D9).
 model ProductionDowntime {
-  id           String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId    String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productionId String  @map("production_id") @db.Char(24)
-  reasonId     String  @map("reason_id") @db.Char(24)
+  id           String  @id @default(auto()) @map("_id") @db.ObjectId
+  companyId    String  @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productionId String  @map("production_id") @db.ObjectId
+  reasonId     String  @map("reason_id") @db.ObjectId
   minutes      Float
   note         String?
   position     Int
@@ -750,11 +757,11 @@ model ProductionDowntime {
 /// stopped) and external minutes (machine running). total = internal + external; Σ internal of an entry's
 /// changeovers <= its changeover minutes; activities (optional) add up to internal and external.
 model ProductionChangeover {
-  id              String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId       String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productionId    String @map("production_id") @db.Char(24)
-  fromProductId   String @map("from_product_id") @db.Char(24)
-  toProductId     String @map("to_product_id") @db.Char(24)
+  id              String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId       String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productionId    String @map("production_id") @db.ObjectId
+  fromProductId   String @map("from_product_id") @db.ObjectId
+  toProductId     String @map("to_product_id") @db.ObjectId
   totalMinutes    Float  @map("total_minutes")
   internalMinutes Float  @map("internal_minutes")
   externalMinutes Float  @map("external_minutes")
@@ -792,35 +799,35 @@ enum MaintenanceJobStatus {
 /// Maintenance job on a machine (owner decision D10). Approval of completed work updates the machine's
 /// maintenance dates; the machine is only declared running by a separate, recorded release.
 model MaintenanceJob {
-  id                 String               @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId          String               @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                 String               @id @default(auto()) @map("_id") @db.ObjectId
+  companyId          String               @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number             String
   machineId          String               @map("machine_code")
   type               MaintenanceJobType
   status             MaintenanceJobStatus @default(REPORTED)
   title              String
   description        String?
-  reportedById       String?              @map("reported_by_id") @db.Char(24)
+  reportedById       String?              @map("reported_by_id") @db.ObjectId
   reportedByEmail    String?              @map("reported_by_email")
-  reportedAt         DateTime             @default(now()) @map("reported_at") @db.Timestamptz(3)
-  assignedToUserId   String?              @map("assigned_to_user_id") @db.Char(24)
-  plannedDate        DateTime?            @map("planned_date") @db.Timestamptz(3)
-  startedAt          DateTime?            @map("started_at") @db.Timestamptz(3)
-  completedAt        DateTime?            @map("completed_at") @db.Timestamptz(3)
+  reportedAt         DateTime             @default(now()) @map("reported_at")
+  assignedToUserId   String?              @map("assigned_to_user_id") @db.ObjectId
+  plannedDate        DateTime?            @map("planned_date")
+  startedAt          DateTime?            @map("started_at")
+  completedAt        DateTime?            @map("completed_at")
   completedByEmail   String?              @map("completed_by_email")
   workDone           String?              @map("work_done")
   approvedByEmail    String?              @map("approved_by_email")
-  approvedAt         DateTime?            @map("approved_at") @db.Timestamptz(3)
+  approvedAt         DateTime?            @map("approved_at")
   approvalNote       String?              @map("approval_note")
   /// Machine dates set by the approval (kept for history).
-  setLastMaintenance DateTime?            @map("set_last_maintenance") @db.Timestamptz(3)
-  setNextMaintenance DateTime?            @map("set_next_maintenance") @db.Timestamptz(3)
+  setLastMaintenance DateTime?            @map("set_last_maintenance")
+  setNextMaintenance DateTime?            @map("set_next_maintenance")
   releasedByEmail    String?              @map("released_by_email")
-  releasedAt         DateTime?            @map("released_at") @db.Timestamptz(3)
+  releasedAt         DateTime?            @map("released_at")
   releaseNote        String?              @map("release_note")
   cancelReason       String?              @map("cancel_reason")
-  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine @relation(fields: [companyId, machineId], references: [companyId, machineId], onDelete: Restrict, onUpdate: Cascade)
@@ -846,15 +853,15 @@ enum ProductionRecordingMode {
 /// Idempotency for unified run batches (D8 slice 2): a retry with the same key and content returns the stored
 /// result and writes nothing; the same key with different content is refused.
 model ProductionRunSubmission {
-  id             String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId      String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId      String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   idempotencyKey String   @map("idempotency_key")
   requestHash    String   @map("request_hash")
   /// [{ productionId, productEntryId }]
   result         Json
-  createdById    String?  @map("created_by_id") @db.Char(24)
+  createdById    String?  @map("created_by_id") @db.ObjectId
   createdByEmail String?  @map("created_by_email")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -865,12 +872,12 @@ model ProductionRunSubmission {
 /// D8 slice 4: an authorised correction of a linked run (owner decisions Q1/Q2). The original machine entry and
 /// stock record are kept and marked superseded; the replacement pair holds the corrected figures. Insert-only.
 model ProductionCorrection {
-  id                        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId                 String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  originalProductionId      String   @unique @map("original_production_id") @db.Char(24)
-  originalProductEntryId    String   @unique @map("original_product_entry_id") @db.Char(24)
-  replacementProductionId   String   @unique @map("replacement_production_id") @db.Char(24)
-  replacementProductEntryId String   @unique @map("replacement_product_entry_id") @db.Char(24)
+  id                        String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId                 String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  originalProductionId      String   @unique @map("original_production_id") @db.ObjectId
+  originalProductEntryId    String   @unique @map("original_product_entry_id") @db.ObjectId
+  replacementProductionId   String   @unique @map("replacement_production_id") @db.ObjectId
+  replacementProductEntryId String   @unique @map("replacement_product_entry_id") @db.ObjectId
   reason                    String
   changedFields             String[] @map("changed_fields")
   before                    Json
@@ -879,9 +886,9 @@ model ProductionCorrection {
   originalPeriod            String   @map("original_period")
   replacementPeriod         String   @map("replacement_period")
   previousPeriodConfirmed   Boolean  @default(false) @map("previous_period_confirmed")
-  correctedById             String?  @map("corrected_by_id") @db.Char(24)
+  correctedById             String?  @map("corrected_by_id") @db.ObjectId
   correctedByEmail          String?  @map("corrected_by_email")
-  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt                 DateTime @default(now()) @map("created_at")
 
   company                 Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   originalProduction      Production        @relation("CorrectionOriginalProduction", fields: [companyId, originalProductionId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -915,12 +922,12 @@ enum ProductionOrderPriority {
 /// D8 slice 5: a production order, the planning and execution layer that unified runs are saved against.
 /// Cancelled or closed, never deleted. Progress is always derived from the active linked runs.
 model ProductionOrder {
-  id                String                  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId         String                  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                String                  @id @default(auto()) @map("_id") @db.ObjectId
+  companyId         String                  @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number            String
-  productId         String                  @map("product_id") @db.Char(24)
-  customerId        String?                 @map("customer_id") @db.Char(24)
-  salesOrderId      String?                 @map("sales_order_id") @db.Char(24)
+  productId         String                  @map("product_id") @db.ObjectId
+  customerId        String?                 @map("customer_id") @db.ObjectId
+  salesOrderId      String?                 @map("sales_order_id") @db.ObjectId
   customerReference String?                 @map("customer_reference")
   /// Good units the order needs (the over-order limit).
   quantity          Float
@@ -928,22 +935,22 @@ model ProductionOrder {
   plannedQuantity   Float                   @map("planned_quantity")
   priority          ProductionOrderPriority @default(NORMAL)
   status            ProductionOrderStatus   @default(DRAFT)
-  plannedStartDate  DateTime?               @map("planned_start_date") @db.Timestamptz(3)
-  plannedEndDate    DateTime?               @map("planned_end_date") @db.Timestamptz(3)
+  plannedStartDate  DateTime?               @map("planned_start_date")
+  plannedEndDate    DateTime?               @map("planned_end_date")
   notes             String?
-  createdById       String?                 @map("created_by_id") @db.Char(24)
+  createdById       String?                 @map("created_by_id") @db.ObjectId
   createdByEmail    String?                 @map("created_by_email")
-  releasedAt        DateTime?               @map("released_at") @db.Timestamptz(3)
+  releasedAt        DateTime?               @map("released_at")
   releasedByEmail   String?                 @map("released_by_email")
-  startedAt         DateTime?               @map("started_at") @db.Timestamptz(3)
-  closedAt          DateTime?               @map("closed_at") @db.Timestamptz(3)
+  startedAt         DateTime?               @map("started_at")
+  closedAt          DateTime?               @map("closed_at")
   closedByEmail     String?                 @map("closed_by_email")
   closeReason       String?                 @map("close_reason")
-  cancelledAt       DateTime?               @map("cancelled_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?               @map("cancelled_at")
   cancelledByEmail  String?                 @map("cancelled_by_email")
   cancelReason      String?                 @map("cancel_reason")
-  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
 
   company        Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   product        Product                  @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
@@ -964,17 +971,17 @@ model ProductionOrder {
 
 /// D8 slice 5: the visible history of a production order (append-only).
 model ProductionOrderEvent {
-  id         String                 @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId  String                 @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId    String                 @map("order_id") @db.Char(24)
+  id         String                 @id @default(auto()) @map("_id") @db.ObjectId
+  companyId  String                 @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId    String                 @map("order_id") @db.ObjectId
   action     String
   fromStatus ProductionOrderStatus? @map("from_status")
   toStatus   ProductionOrderStatus? @map("to_status")
   note       String?
   changes    Json?
-  byId       String?                @map("by_id") @db.Char(24)
+  byId       String?                @map("by_id") @db.ObjectId
   byEmail    String?                @map("by_email")
-  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime               @default(now()) @map("created_at")
 
   company Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   order   ProductionOrder @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
@@ -986,11 +993,11 @@ model ProductionOrderEvent {
 
 /// D8 slice 5 (approach A condition 6, Q4): an authorised run above the order quantity (append-only).
 model ProductionOrderOverrun {
-  id                String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId         String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId           String   @map("order_id") @db.Char(24)
-  productionId      String   @map("production_id") @db.Char(24)
-  productEntryId    String   @map("product_entry_id") @db.Char(24)
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId         String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId           String   @map("order_id") @db.ObjectId
+  productionId      String   @map("production_id") @db.ObjectId
+  productEntryId    String   @map("product_entry_id") @db.ObjectId
   orderedQuantity   Float    @map("ordered_quantity")
   goodBefore        Float    @map("good_before")
   goodAfter         Float    @map("good_after")
@@ -998,9 +1005,9 @@ model ProductionOrderOverrun {
   reason            String
   /// run_save or correction
   source            String
-  authorisedById    String?  @map("authorised_by_id") @db.Char(24)
+  authorisedById    String?  @map("authorised_by_id") @db.ObjectId
   authorisedByEmail String?  @map("authorised_by_email")
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at")
 
   company      Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   order        ProductionOrder   @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
@@ -1015,19 +1022,19 @@ model ProductionOrderOverrun {
 /// D8 slice 7: a Production Manager's (or Company Admin's) sign-off that the pilot verification report was reviewed and approved
 /// (owner decision 2026-11-25). Append-only; the Super Admin's move to unified needs one made during the pilot.
 model ProductionPilotSignoff {
-  id                   String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  pilotStartedAt       DateTime @map("pilot_started_at") @db.Timestamptz(3)
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  pilotStartedAt       DateTime @map("pilot_started_at")
   note                 String
   /// The signer confirmed operational readiness (owner decision 2026-11-26).
   operationalReadiness Boolean  @map("operational_readiness")
   noCriticalDefects    Boolean  @map("no_critical_defects")
   /// The verification report as it was when signed (checks, statuses, counts).
   report               Json
-  signedById           String?  @map("signed_by_id") @db.Char(24)
+  signedById           String?  @map("signed_by_id") @db.ObjectId
   signedByEmail        String?  @map("signed_by_email")
   signedByRole         String?  @map("signed_by_role")
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt            DateTime @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -1038,14 +1045,14 @@ model ProductionPilotSignoff {
 
 /// Daily production of a product; saving it moves stock (see ProductProductionService).
 model ProductProduction {
-  id                     String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId              String    @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productId              String    @map("product_id") @db.Char(24)
+  id                     String    @id @default(auto()) @map("_id") @db.ObjectId
+  companyId              String    @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productId              String    @map("product_id") @db.ObjectId
   machineId              String?   @map("machine_code")
   /// The machine entry of the same run (D8). Set by the unified run save, or by the history link tool for
   /// exact one-to-one matches only. A DB trigger refuses a link whose two records disagree.
-  productionId           String?   @unique @map("production_id") @db.Char(24)
-  productionDate         DateTime  @default(now()) @map("production_date") @db.Timestamptz(3)
+  productionId           String?   @unique @map("production_id") @db.ObjectId
+  productionDate         DateTime  @default(now()) @map("production_date")
   shift                  Shift     @default(GENERAL)
   totalUnitsProduced     Float     @map("total_units_produced")
   scrapUnits             Float     @default(0) @map("scrap_units")
@@ -1055,12 +1062,12 @@ model ProductProduction {
   materialCost           Float     @default(0) @map("material_cost")
   notes                  String?
   /// D8 slice 4: set when an authorised correction replaced this record (kept as history, never counted).
-  supersededAt           DateTime? @map("superseded_at") @db.Timestamptz(3)
-  supersededById         String?   @map("superseded_by_id") @db.Char(24)
+  supersededAt           DateTime? @map("superseded_at")
+  supersededById         String?   @map("superseded_by_id") @db.ObjectId
   /// D8 slice 5: the production order of the run (always the same as its machine entry's; set at insert only).
-  productionOrderId      String?   @map("production_order_id") @db.Char(24)
-  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  productionOrderId      String?   @map("production_order_id") @db.ObjectId
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
 
   company                  Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   productionOrder          ProductionOrder?             @relation(fields: [companyId, productionOrderId], references: [companyId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1084,9 +1091,9 @@ model ProductProduction {
 /// Estimated and actual raw-material usage of a product-production entry, keyed by material code.
 /// Historical record: no FK so past entries survive later master-data edits (legacy behaviour).
 model ProductProductionMaterial {
-  id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productProductionId String @map("product_production_id") @db.Char(24)
+  id                  String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId           String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productProductionId String @map("product_production_id") @db.ObjectId
   materialCode        String @map("material_code")
   estimatedQuantity   Float? @map("estimated_quantity")
   actualQuantity      Float? @map("actual_quantity")
@@ -1101,10 +1108,10 @@ model ProductProductionMaterial {
 
 /// Component products consumed by a product-production entry. Historical record (no FK, legacy behaviour).
 model ProductProductionComponent {
-  id                  String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId           String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  productProductionId String @map("product_production_id") @db.Char(24)
-  componentProductId  String @map("component_product_id") @db.Char(24)
+  id                  String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId           String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  productProductionId String @map("product_production_id") @db.ObjectId
+  componentProductId  String @map("component_product_id") @db.ObjectId
   quantity            Float
   position            Int
 
@@ -1119,15 +1126,15 @@ model ProductProductionComponent {
 
 /// Goods Received Note. rawMaterialId is the material CODE of a raw or packaging material (see materialType).
 model StockIntake {
-  id                    String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId             String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                    String       @id @default(auto()) @map("_id") @db.ObjectId
+  companyId             String       @default("000000000000000000000000") @map("company_id") @db.ObjectId
   grnNumber             String?      @map("grn_number")
   materialType          MaterialType @default(RAW) @map("material_type")
   rawMaterialId         String       @map("material_code")
   materialName          String?      @map("material_name")
   batchNumber           String       @map("batch_number")
-  dateReceived          DateTime     @map("date_received") @db.Timestamptz(3)
-  expiryDate            DateTime?    @map("expiry_date") @db.Timestamptz(3)
+  dateReceived          DateTime     @map("date_received")
+  expiryDate            DateTime?    @map("expiry_date")
   quantityReceived      Float        @map("quantity_received")
   unitOfMeasurement     Uom          @map("unit_of_measurement")
   pricePerUnit          Float        @map("price_per_unit")
@@ -1138,8 +1145,8 @@ model StockIntake {
   stockLocation         String       @map("stock_location")
   supplierName          String       @map("supplier_name")
   supplierInvoiceNumber String?      @map("supplier_invoice_number")
-  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
 
   company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   purchaseLedger PurchaseLedger?
@@ -1153,23 +1160,23 @@ model StockIntake {
 
 /// Payable to a supplier. Opened automatically for each GRN; can also be created manually.
 model PurchaseLedger {
-  id                    String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId             String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                    String       @id @default(auto()) @map("_id") @db.ObjectId
+  companyId             String       @default("000000000000000000000000") @map("company_id") @db.ObjectId
   purchaseRef           String       @map("purchase_ref")
-  supplierId            String?      @map("supplier_id") @db.Char(24)
+  supplierId            String?      @map("supplier_id") @db.ObjectId
   supplierName          String       @map("supplier_name")
   supplierContactPerson String?      @map("supplier_contact_person")
   supplierPhone         String?      @map("supplier_phone")
   supplierEmail         String?      @map("supplier_email")
   supplierGstNumber     String?      @map("supplier_gst_number")
-  grnId                 String?      @unique @map("grn_id") @db.Char(24)
+  grnId                 String?      @unique @map("grn_id") @db.ObjectId
   supplierInvoiceNumber String?      @map("supplier_invoice_number")
   totalAmount           Float        @map("total_amount")
   status                LedgerStatus @default(PENDING)
-  purchaseDate          DateTime     @default(now()) @map("purchase_date") @db.Timestamptz(3)
-  dueDate               DateTime     @map("due_date") @db.Timestamptz(3)
-  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  purchaseDate          DateTime     @default(now()) @map("purchase_date")
+  dueDate               DateTime     @map("due_date")
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
 
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   supplier     Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
@@ -1186,12 +1193,12 @@ model PurchaseLedger {
 }
 
 model PurchasePayment {
-  id               String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId        String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  purchaseLedgerId String      @map("purchase_ledger_id") @db.Char(24)
+  id               String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId        String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  purchaseLedgerId String      @map("purchase_ledger_id") @db.ObjectId
   amount           Float
   transactionId    String      @default("") @map("transaction_id")
-  date             DateTime    @default(now()) @db.Timestamptz(3)
+  date             DateTime    @default(now())
   mode             PaymentMode
   notes            String?
   position         Int
@@ -1204,9 +1211,9 @@ model PurchasePayment {
 }
 
 model PurchaseLedgerItem {
-  id               String  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId        String  @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  purchaseLedgerId String  @map("purchase_ledger_id") @db.Char(24)
+  id               String  @id @default(auto()) @map("_id") @db.ObjectId
+  companyId        String  @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  purchaseLedgerId String  @map("purchase_ledger_id") @db.ObjectId
   materialCode     String? @map("material_code")
   materialName     String? @map("material_name")
   quantity         Float?
@@ -1224,23 +1231,23 @@ model PurchaseLedgerItem {
 
 /// Sales order. Totals (subtotal, tax, value, paid, pending…) are derived, never stored.
 model Order {
-  id                   String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String          @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String          @default("000000000000000000000000") @map("company_id") @db.ObjectId
   orderNumber          String?         @map("order_number")
-  customerId           String          @map("customer_id") @db.Char(24)
-  productId            String          @map("product_id") @db.Char(24)
+  customerId           String          @map("customer_id") @db.ObjectId
+  productId            String          @map("product_id") @db.ObjectId
   quantityOrdered      Float           @map("quantity_ordered")
   quantityDelivered    Float           @default(0) @map("quantity_delivered")
   remainingQuantity    Float           @default(0) @map("remaining_quantity")
-  orderDate            DateTime        @default(now()) @map("order_date") @db.Timestamptz(3)
-  deliveryDate         DateTime        @map("delivery_date") @db.Timestamptz(3)
+  orderDate            DateTime        @default(now()) @map("order_date")
+  deliveryDate         DateTime        @map("delivery_date")
   sellingPrice         Float           @map("selling_price")
   gstRate              Float           @default(18) @map("gst_rate")
   deliveryCost         Float           @default(0) @map("delivery_cost")
-  orderCompletionDate  DateTime?       @map("order_completion_date") @db.Timestamptz(3)
+  orderCompletionDate  DateTime?       @map("order_completion_date")
   status               OrderStatus     @default(IN_PROGRESS)
   advanceAmount        Float           @default(0) @map("advance_amount")
-  advanceDate          DateTime?       @map("advance_date") @db.Timestamptz(3)
+  advanceDate          DateTime?       @map("advance_date")
   advanceTransactionId String?         @map("advance_transaction_id")
   advanceMode          PaymentMode?    @map("advance_mode")
   financialStatus      FinancialStatus @default(PENDING) @map("financial_status")
@@ -1248,8 +1255,8 @@ model Order {
   advanceRequired      Boolean         @default(false) @map("advance_required")
   advancePercentage    Float           @default(0) @map("advance_percentage")
   notes                String?
-  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
 
   company           Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   customer          BusinessCustomer  @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict)
@@ -1272,12 +1279,12 @@ model Order {
 }
 
 model OrderDelivery {
-  id        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId   String   @map("order_id") @db.Char(24)
-  date      DateTime @default(now()) @db.Timestamptz(3)
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId   String   @map("order_id") @db.ObjectId
+  date      DateTime @default(now())
   quantity  Float
-  invoiceId String?  @map("invoice_id") @db.Char(24)
+  invoiceId String?  @map("invoice_id") @db.ObjectId
   position  Int
 
   order   Order    @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade)
@@ -1289,11 +1296,11 @@ model OrderDelivery {
 }
 
 model OrderPayment {
-  id            String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId       String      @map("order_id") @db.Char(24)
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId       String      @map("order_id") @db.ObjectId
   amount        Float
-  date          DateTime    @default(now()) @db.Timestamptz(3)
+  date          DateTime    @default(now())
   transactionId String?     @map("transaction_id")
   mode          PaymentMode
   notes         String?
@@ -1306,13 +1313,13 @@ model OrderPayment {
 }
 
 model OrderCreditNote {
-  id                String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId         String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId           String           @map("order_id") @db.Char(24)
+  id                String           @id @default(auto()) @map("_id") @db.ObjectId
+  companyId         String           @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId           String           @map("order_id") @db.ObjectId
   amount            Float
   reason            CreditNoteReason
-  adjustmentOrderId String?          @map("adjustment_order_id") @db.Char(24)
-  date              DateTime         @default(now()) @db.Timestamptz(3)
+  adjustmentOrderId String?          @map("adjustment_order_id") @db.ObjectId
+  date              DateTime         @default(now())
   status            CreditNoteStatus @default(ADJUSTED)
   notes             String?
   position          Int
@@ -1327,15 +1334,15 @@ model OrderCreditNote {
 
 /// Receivable for one order. Totals are kept equal to the order's value by the order services.
 model SalesLedger {
-  id          String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  orderId     String       @map("order_id") @db.Char(24)
-  customerId  String       @map("customer_id") @db.Char(24)
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String       @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  orderId     String       @map("order_id") @db.ObjectId
+  customerId  String       @map("customer_id") @db.ObjectId
   totalAmount Float        @map("total_amount")
   status      LedgerStatus @default(PENDING)
-  dueDate     DateTime     @map("due_date") @db.Timestamptz(3)
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  dueDate     DateTime     @map("due_date")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
 
   company          Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   order            Order                   @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
@@ -1352,12 +1359,12 @@ model SalesLedger {
 }
 
 model SalesLedgerPayment {
-  id            String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  salesLedgerId String      @map("sales_ledger_id") @db.Char(24)
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  salesLedgerId String      @map("sales_ledger_id") @db.ObjectId
   amount        Float
   transactionId String      @default("") @map("transaction_id")
-  date          DateTime    @default(now()) @db.Timestamptz(3)
+  date          DateTime    @default(now())
   mode          PaymentMode
   notes         String?
   position      Int
@@ -1370,12 +1377,12 @@ model SalesLedgerPayment {
 }
 
 model SalesLedgerAdjustment {
-  id            String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  salesLedgerId String   @map("sales_ledger_id") @db.Char(24)
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  salesLedgerId String   @map("sales_ledger_id") @db.ObjectId
   amount        Float
   reason        String?
-  date          DateTime @default(now()) @db.Timestamptz(3)
+  date          DateTime @default(now())
   notes         String?
   position      Int
 
@@ -1387,12 +1394,12 @@ model SalesLedgerAdjustment {
 
 /// Tax invoice raised for each delivery against an order.
 model Invoice {
-  id                 String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId          String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                 String        @id @default(auto()) @map("_id") @db.ObjectId
+  companyId          String        @default("000000000000000000000000") @map("company_id") @db.ObjectId
   invoiceNumber      String        @map("invoice_number")
-  orderId            String        @map("order_id") @db.Char(24)
-  salesLedgerId      String        @map("sales_ledger_id") @db.Char(24)
-  customerId         String        @map("customer_id") @db.Char(24)
+  orderId            String        @map("order_id") @db.ObjectId
+  salesLedgerId      String        @map("sales_ledger_id") @db.ObjectId
+  customerId         String        @map("customer_id") @db.ObjectId
   type               InvoiceType
   subtotal           Float
   taxRate            Float         @default(18) @map("tax_rate")
@@ -1400,12 +1407,12 @@ model Invoice {
   deliveryCost       Float         @default(0) @map("delivery_cost")
   totalAmount        Float         @map("total_amount")
   status             InvoiceStatus @default(ISSUED)
-  issueDate          DateTime      @default(now()) @map("issue_date") @db.Timestamptz(3)
-  dueDate            DateTime      @map("due_date") @db.Timestamptz(3)
+  issueDate          DateTime      @default(now()) @map("issue_date")
+  dueDate            DateTime      @map("due_date")
   notes              String?
   termsAndConditions String?       @map("terms_and_conditions")
-  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
 
   company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   order       Order            @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
@@ -1423,10 +1430,10 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id         String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId  String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  invoiceId  String @map("invoice_id") @db.Char(24)
-  productId  String @map("product_id") @db.Char(24)
+  id         String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId  String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  invoiceId  String @map("invoice_id") @db.ObjectId
+  productId  String @map("product_id") @db.ObjectId
   quantity   Float
   unitPrice  Float  @map("unit_price")
   totalPrice Float  @map("total_price")
@@ -1444,8 +1451,8 @@ model InvoiceItem {
 
 /// Monthly finance record (one per "YYYY-MM"). Calculated fields are stored, as before.
 model Finance {
-  id                             String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId                      String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                             String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId                      String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   period                         String
   rawMaterialCost                Float    @default(0) @map("raw_material_cost")
   packagingCost                  Float    @default(0) @map("packaging_cost")
@@ -1483,8 +1490,8 @@ model Finance {
   averageInventoryValue          Float    @default(0) @map("average_inventory_value")
   inventoryTurnover              Float    @default(0) @map("inventory_turnover")
   netCashFlow                    Float    @default(0) @map("net_cash_flow")
-  createdAt                      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt                      DateTime @default(now()) @map("created_at")
+  updatedAt                      DateTime @updatedAt @map("updated_at")
 
   company                  Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   upcomingPayments         FinanceUpcomingPayment[]
@@ -1496,9 +1503,9 @@ model Finance {
 }
 
 model FinanceUpcomingPayment {
-  id        String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  financeId String @map("finance_id") @db.Char(24)
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  financeId String @map("finance_id") @db.ObjectId
   name      String
   amount    Float
   dueInDays Float  @map("due_in_days")
@@ -1511,9 +1518,9 @@ model FinanceUpcomingPayment {
 }
 
 model FinanceCostReduction {
-  id            String @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  financeId     String @map("finance_id") @db.Char(24)
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  financeId     String @map("finance_id") @db.ObjectId
   area          String
   savingPerUnit Float  @map("saving_per_unit")
   impact        Impact
@@ -1558,10 +1565,10 @@ enum StockMovementType {
 /// Append-only record of every stock change. For each item, balance = Σ quantity (see the reconciliation
 /// endpoint). Polymorphic item reference without FK, so history survives master-data deletion.
 model StockMovement {
-  id              String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId       String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id              String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId       String            @default("000000000000000000000000") @map("company_id") @db.ObjectId
   itemType        StockItemType     @map("item_type")
-  itemId          String            @map("item_id") @db.Char(24)
+  itemId          String            @map("item_id") @db.ObjectId
   itemCode        String            @map("item_code")
   itemName        String            @map("item_name")
   movementType    StockMovementType @map("movement_type")
@@ -1575,9 +1582,9 @@ model StockMovement {
   referenceNumber String?           @map("reference_number")
   reason          String?
   /// Business date of the movement (receipt date, production date, delivery date).
-  occurredAt      DateTime          @map("occurred_at") @db.Timestamptz(3)
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdById     String?           @map("created_by_id") @db.Char(24)
+  occurredAt      DateTime          @map("occurred_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  createdById     String?           @map("created_by_id") @db.ObjectId
   createdByEmail  String?           @map("created_by_email")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -1682,8 +1689,8 @@ enum OiRaciRole {
 
 /// A potential or validated operational problem raised by a deterministic detection rule.
 model OiProblem {
-  id                   String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String          @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String          @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number               String
   ruleKey              String          @map("rule_key")
   /// rule + scope: one open problem per signal; re-detection updates it.
@@ -1701,10 +1708,10 @@ model OiProblem {
   materialCode         String?         @map("material_code")
   customerId           String?         @map("customer_id")
   shift                String?
-  windowFrom           DateTime        @map("window_from") @db.Timestamptz(3)
-  windowTo             DateTime        @map("window_to") @db.Timestamptz(3)
-  baselineFrom         DateTime?       @map("baseline_from") @db.Timestamptz(3)
-  baselineTo           DateTime?       @map("baseline_to") @db.Timestamptz(3)
+  windowFrom           DateTime        @map("window_from")
+  windowTo             DateTime        @map("window_to")
+  baselineFrom         DateTime?       @map("baseline_from")
+  baselineTo           DateTime?       @map("baseline_to")
   baselineValue        Float?          @map("baseline_value")
   actualValue          Float?          @map("actual_value")
   targetValue          Float?          @map("target_value")
@@ -1728,22 +1735,22 @@ model OiProblem {
   priorityOverride     Int?            @map("priority_override")
   priorityRationale    String?         @map("priority_rationale")
   priorityOverriddenBy String?         @map("priority_overridden_by")
-  priorityOverriddenAt DateTime?       @map("priority_overridden_at") @db.Timestamptz(3)
+  priorityOverriddenAt DateTime?       @map("priority_overridden_at")
   occurrences          Int             @default(1)
-  firstDetectedAt      DateTime        @default(now()) @map("first_detected_at") @db.Timestamptz(3)
-  lastDetectedAt       DateTime        @default(now()) @map("last_detected_at") @db.Timestamptz(3)
-  recurrenceOfId       String?         @map("recurrence_of_id") @db.Char(24)
-  validatedAt          DateTime?       @map("validated_at") @db.Timestamptz(3)
+  firstDetectedAt      DateTime        @default(now()) @map("first_detected_at")
+  lastDetectedAt       DateTime        @default(now()) @map("last_detected_at")
+  recurrenceOfId       String?         @map("recurrence_of_id") @db.ObjectId
+  validatedAt          DateTime?       @map("validated_at")
   validatedBy          String?         @map("validated_by")
   validationNote       String?         @map("validation_note")
-  dismissedAt          DateTime?       @map("dismissed_at") @db.Timestamptz(3)
+  dismissedAt          DateTime?       @map("dismissed_at")
   dismissedBy          String?         @map("dismissed_by")
   dismissedReason      String?         @map("dismissed_reason")
-  suppressedUntil      DateTime?       @map("suppressed_until") @db.Timestamptz(3)
-  resolvedAt           DateTime?       @map("resolved_at") @db.Timestamptz(3)
-  projectId            String?         @map("project_id") @db.Char(24)
-  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  suppressedUntil      DateTime?       @map("suppressed_until")
+  resolvedAt           DateTime?       @map("resolved_at")
+  projectId            String?         @map("project_id") @db.ObjectId
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
 
   company   Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
   project   OiProject?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
@@ -1759,8 +1766,8 @@ model OiProblem {
 
 /// Continuous Improvement Register: one improvement project, whatever its methodology.
 model OiProject {
-  id                   String         @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String         @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String         @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String         @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number               String
   title                String
   problemStatement     String         @map("problem_statement")
@@ -1779,7 +1786,7 @@ model OiProject {
   shift                String?
   kpiId                String?        @map("kpi_id")
   targetValue          Float?         @map("target_value")
-  targetDate           DateTime?      @map("target_date") @db.Timestamptz(3)
+  targetDate           DateTime?      @map("target_date")
   hypothesis           String?
   intervention         String?
   dataQualityNote      String?        @map("data_quality_note")
@@ -1790,20 +1797,20 @@ model OiProject {
   verifiedBenefit      Float?         @map("verified_benefit")
   verifiedBenefitNote  String?        @map("verified_benefit_note")
   verifiedBenefitBy    String?        @map("verified_benefit_by")
-  verifiedBenefitAt    DateTime?      @map("verified_benefit_at") @db.Timestamptz(3)
+  verifiedBenefitAt    DateTime?      @map("verified_benefit_at")
   decision             OiDecision?
   decisionNote         String?        @map("decision_note")
   decidedBy            String?        @map("decided_by")
-  decidedAt            DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decidedAt            DateTime?      @map("decided_at")
   standardisation      String?
   lessonsLearned       String?        @map("lessons_learned")
-  ownerUserId          String?        @map("owner_user_id") @db.Char(24)
-  startDate            DateTime?      @map("start_date") @db.Timestamptz(3)
-  closedAt             DateTime?      @map("closed_at") @db.Timestamptz(3)
-  createdById          String?        @map("created_by_id") @db.Char(24)
+  ownerUserId          String?        @map("owner_user_id") @db.ObjectId
+  startDate            DateTime?      @map("start_date")
+  closedAt             DateTime?      @map("closed_at")
+  createdById          String?        @map("created_by_id") @db.ObjectId
   createdByEmail       String?        @map("created_by_email")
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
 
   company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   problems     OiProblem[]
@@ -1824,15 +1831,15 @@ model OiProject {
 
 /// Append-only: a KPI measured for a project with the shared calculation, its period and data.
 model OiProjectMeasurement {
-  id             String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId      String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId      String            @map("project_id") @db.Char(24)
+  id             String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId      String            @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId      String            @map("project_id") @db.ObjectId
   kind           OiMeasurementKind
   kpiId          String            @map("kpi_id")
   kpiVersion     Int               @map("kpi_version")
   scope          Json
-  periodFrom     DateTime          @map("period_from") @db.Timestamptz(3)
-  periodTo       DateTime          @map("period_to") @db.Timestamptz(3)
+  periodFrom     DateTime          @map("period_from")
+  periodTo       DateTime          @map("period_to")
   value          Float?
   unit           String
   basis          String
@@ -1840,9 +1847,9 @@ model OiProjectMeasurement {
   notes          String[]
   completeness   String
   reason         String?
-  createdById    String?           @map("created_by_id") @db.Char(24)
+  createdById    String?           @map("created_by_id") @db.ObjectId
   createdByEmail String?           @map("created_by_email")
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at")
 
   project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
 
@@ -1851,19 +1858,19 @@ model OiProjectMeasurement {
 }
 
 model OiProjectAction {
-  id          String         @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String         @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId   String         @map("project_id") @db.Char(24)
+  id          String         @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String         @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId   String         @map("project_id") @db.ObjectId
   title       String
   description String?
   /// plan | do | check | act
   phase       String?
-  ownerUserId String?        @map("owner_user_id") @db.Char(24)
-  dueDate     DateTime?      @map("due_date") @db.Timestamptz(3)
+  ownerUserId String?        @map("owner_user_id") @db.ObjectId
+  dueDate     DateTime?      @map("due_date")
   status      OiActionStatus @default(OPEN)
-  completedAt DateTime?      @map("completed_at") @db.Timestamptz(3)
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  completedAt DateTime?      @map("completed_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
 
   project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
 
@@ -1873,18 +1880,18 @@ model OiProjectAction {
 }
 
 model OiProjectCause {
-  id          String        @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String        @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId   String        @map("project_id") @db.Char(24)
+  id          String        @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String        @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId   String        @map("project_id") @db.ObjectId
   description String
   /// Fishbone category: man | machine | method | material | measurement | environment
   category    String?
   status      OiCauseStatus @default(SUSPECTED)
   evidence    String?
   verifiedBy  String?       @map("verified_by")
-  verifiedAt  DateTime?     @map("verified_at") @db.Timestamptz(3)
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  verifiedAt  DateTime?     @map("verified_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
 
   project   OiProject    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
   whyChains OiWhyChain[]
@@ -1897,18 +1904,18 @@ model OiProjectCause {
 /// before. Concluding it records the last answer as a SUSPECTED cause; like any cause, it is verified only
 /// by a person with evidence. A concluded chain is kept as recorded.
 model OiWhyChain {
-  id             String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId      String    @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId      String    @map("project_id") @db.Char(24)
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  companyId      String    @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId      String    @map("project_id") @db.ObjectId
   effect         String
   /// Ordered steps: [{ answer, evidence }]. The n-th answer explains the (n−1)-th (the effect for n = 1).
   steps          Json      @default("[]")
-  causeId        String?   @map("cause_id") @db.Char(24)
-  concludedAt    DateTime? @map("concluded_at") @db.Timestamptz(3)
-  createdById    String?   @map("created_by_id") @db.Char(24)
+  causeId        String?   @map("cause_id") @db.ObjectId
+  concludedAt    DateTime? @map("concluded_at")
+  createdById    String?   @map("created_by_id") @db.ObjectId
   createdByEmail String?   @map("created_by_email")
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
   project OiProject       @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
   cause   OiProjectCause? @relation(fields: [causeId], references: [id], onDelete: SetNull)
@@ -1918,12 +1925,12 @@ model OiWhyChain {
 }
 
 model OiProjectMember {
-  id        String     @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String     @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId String     @map("project_id") @db.Char(24)
-  userId    String     @map("user_id") @db.Char(24)
+  id        String     @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String     @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId String     @map("project_id") @db.ObjectId
+  userId    String     @map("user_id") @db.ObjectId
   role      OiRaciRole
-  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt DateTime   @default(now()) @map("created_at")
 
   project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Cascade)
 
@@ -1934,15 +1941,15 @@ model OiProjectMember {
 
 /// Append-only stage history of a project.
 model OiProjectEvent {
-  id         String          @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId  String          @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  projectId  String          @map("project_id") @db.Char(24)
+  id         String          @id @default(auto()) @map("_id") @db.ObjectId
+  companyId  String          @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  projectId  String          @map("project_id") @db.ObjectId
   fromStage  OiProjectStage? @map("from_stage")
   toStage    OiProjectStage  @map("to_stage")
   note       String?
-  actorId    String?         @map("actor_id") @db.Char(24)
+  actorId    String?         @map("actor_id") @db.ObjectId
   actorEmail String?         @map("actor_email")
-  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime        @default(now()) @map("created_at")
 
   project OiProject @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: Restrict)
 
@@ -1967,8 +1974,8 @@ enum OiFmeaRatingStage {
 /// Process FMEA register. Risk ratings are not stored on the item but in OiFmeaRating (append-only and
 /// method-versioned). Ratings are always entered by a person; nothing here is rated automatically.
 model OiFmeaItem {
-  id                 String       @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId          String       @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                 String       @id @default(auto()) @map("_id") @db.ObjectId
+  companyId          String       @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number             String
   processStep        String       @map("process_step")
   function           String?
@@ -1978,19 +1985,19 @@ model OiFmeaItem {
   preventionControls String?      @map("prevention_controls")
   detectionControls  String?      @map("detection_controls")
   recommendedAction  String?      @map("recommended_action")
-  actionOwnerUserId  String?      @map("action_owner_user_id") @db.Char(24)
-  actionDueDate      DateTime?    @map("action_due_date") @db.Timestamptz(3)
+  actionOwnerUserId  String?      @map("action_owner_user_id") @db.ObjectId
+  actionDueDate      DateTime?    @map("action_due_date")
   actionTaken        String?      @map("action_taken")
   status             OiFmeaStatus @default(OPEN)
-  problemId          String?      @map("problem_id") @db.Char(24)
-  projectId          String?      @map("project_id") @db.Char(24)
-  defectTypeId       String?      @map("defect_type_id") @db.Char(24)
+  problemId          String?      @map("problem_id") @db.ObjectId
+  projectId          String?      @map("project_id") @db.ObjectId
+  defectTypeId       String?      @map("defect_type_id") @db.ObjectId
   machineCode        String?      @map("machine_code")
-  productId          String?      @map("product_id") @db.Char(24)
-  createdById        String?      @map("created_by_id") @db.Char(24)
+  productId          String?      @map("product_id") @db.ObjectId
+  createdById        String?      @map("created_by_id") @db.ObjectId
   createdByEmail     String?      @map("created_by_email")
-  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
 
   company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
   problem    OiProblem?     @relation(fields: [problemId], references: [id], onDelete: Restrict)
@@ -2009,9 +2016,9 @@ model OiFmeaItem {
 /// Append-only risk assessments of an FMEA item. Each row keeps the inputs, the method and its version, and
 /// the result the method gave at the time, so switching or revising a method never rewrites past assessments.
 model OiFmeaRating {
-  id            String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  itemId        String            @map("item_id") @db.Char(24)
+  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String            @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  itemId        String            @map("item_id") @db.ObjectId
   stage         OiFmeaRatingStage
   severity      Int
   occurrence    Int
@@ -2022,9 +2029,9 @@ model OiFmeaRating {
   /// What the method produced, e.g. { "rpn": 240 }.
   result        Json
   rationale     String
-  ratedById     String?           @map("rated_by_id") @db.Char(24)
+  ratedById     String?           @map("rated_by_id") @db.ObjectId
   ratedByEmail  String?           @map("rated_by_email")
-  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @map("created_at")
 
   item OiFmeaItem @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: Restrict)
 
@@ -2055,31 +2062,31 @@ enum OiPokaYokeStatus {
 /// Mistake-proofing proposal: proposed, tried, then verified (only by an approver, with evidence, owner
 /// decision OI-10) or rejected. Recorded defect rates before and during the trial are evidence, not a verdict.
 model OiPokaYoke {
-  id                   String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId            String           @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id                   String           @id @default(auto()) @map("_id") @db.ObjectId
+  companyId            String           @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number               String
   title                String
   description          String
   kind                 OiPokaYokeKind
   method               OiPokaYokeMethod
   status               OiPokaYokeStatus @default(PROPOSED)
-  defectTypeId         String?          @map("defect_type_id") @db.Char(24)
-  fmeaItemId           String?          @map("fmea_item_id") @db.Char(24)
-  projectId            String?          @map("project_id") @db.Char(24)
-  problemId            String?          @map("problem_id") @db.Char(24)
+  defectTypeId         String?          @map("defect_type_id") @db.ObjectId
+  fmeaItemId           String?          @map("fmea_item_id") @db.ObjectId
+  projectId            String?          @map("project_id") @db.ObjectId
+  problemId            String?          @map("problem_id") @db.ObjectId
   machineCode          String?          @map("machine_code")
-  productId            String?          @map("product_id") @db.Char(24)
-  trialFrom            DateTime?        @map("trial_from") @db.Timestamptz(3)
-  trialTo              DateTime?        @map("trial_to") @db.Timestamptz(3)
+  productId            String?          @map("product_id") @db.ObjectId
+  trialFrom            DateTime?        @map("trial_from")
+  trialTo              DateTime?        @map("trial_to")
   testResult           String?          @map("test_result")
   verificationEvidence String?          @map("verification_evidence")
   verifiedBy           String?          @map("verified_by")
-  verifiedAt           DateTime?        @map("verified_at") @db.Timestamptz(3)
+  verifiedAt           DateTime?        @map("verified_at")
   rejectionReason      String?          @map("rejection_reason")
-  createdById          String?          @map("created_by_id") @db.Char(24)
+  createdById          String?          @map("created_by_id") @db.ObjectId
   createdByEmail       String?          @map("created_by_email")
-  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   defectType DefectType? @relation(fields: [defectTypeId], references: [id], onDelete: SetNull)
@@ -2105,8 +2112,8 @@ enum FiveSPillar {
 /// A company's 5S checklist item (owner decision D13). Standard items (code set) are created for every company,
 /// keep their wording and can be deactivated; companies add their own items to any pillar.
 model FiveSItem {
-  id        String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
   /// Stable code of a standard item; null for a company's own item.
   code      String?
   pillar    FiveSPillar
@@ -2114,8 +2121,8 @@ model FiveSItem {
   standard  Boolean     @default(false)
   active    Boolean     @default(true)
   position  Int         @default(0)
-  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
 
   company Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   scores  FiveSAuditScore[]
@@ -2128,20 +2135,20 @@ model FiveSItem {
 /// A recorded 5S audit (append-only). It keeps the item texts, the scores, the scoring-method version and the
 /// results it gave at the time, so later checklist changes never alter a past audit.
 model FiveSAudit {
-  id             String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId      String            @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id             String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId      String            @default("000000000000000000000000") @map("company_id") @db.ObjectId
   number         String
   area           String
   machineCode    String?           @map("machine_code")
-  auditedOn      DateTime          @map("audited_on") @db.Timestamptz(3)
+  auditedOn      DateTime          @map("audited_on")
   scoringVersion Int               @map("scoring_version")
   overall        Float?
   /// [{ pillar, score, items, notApplicable }]
   pillarScores   Json              @map("pillar_scores")
   notes          String?
-  auditorId      String?           @map("auditor_id") @db.Char(24)
+  auditorId      String?           @map("auditor_id") @db.ObjectId
   auditorEmail   String?           @map("auditor_email")
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at")
   scores         FiveSAuditScore[]
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -2153,10 +2160,10 @@ model FiveSAudit {
 }
 
 model FiveSAuditScore {
-  id        String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String      @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
-  auditId   String      @map("audit_id") @db.Char(24)
-  itemId    String?     @map("item_id") @db.Char(24)
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String      @default("000000000000000000000000") @map("company_id") @db.ObjectId
+  auditId   String      @map("audit_id") @db.ObjectId
+  itemId    String?     @map("item_id") @db.ObjectId
   pillar    FiveSPillar
   /// The item's wording when the audit was made.
   itemText  String      @map("item_text")
@@ -2174,12 +2181,12 @@ model FiveSAuditScore {
 
 /// Per-company overrides of detection-rule parameters and priority weights (defaults live in code).
 model OiSetting {
-  id        String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   key       String
   value     Json
   updatedBy String?  @map("updated_by")
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -2190,17 +2197,17 @@ model OiSetting {
 /// Append-only history of company KPI targets. The current target for a KPI and scope is the latest row;
 /// a row with a null target clears it. Targets are never overwritten, so past comparisons stay reproducible.
 model OiKpiTarget {
-  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String   @default(dbgenerated("current_company_id()")) @map("company_id") @db.Char(24)
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String   @default("000000000000000000000000") @map("company_id") @db.ObjectId
   kpiId       String   @map("kpi_id")
   kpiVersion  Int      @map("kpi_version")
   machineCode String?  @map("machine_code")
-  productId   String?  @map("product_id") @db.Char(24)
+  productId   String?  @map("product_id") @db.ObjectId
   target      Float?
   reason      String
-  setById     String?  @map("set_by_id") @db.Char(24)
+  setById     String?  @map("set_by_id") @db.ObjectId
   setByEmail  String?  @map("set_by_email")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -2309,7 +2316,7 @@ enum InvoiceYearBasis {
 }
 
 model Company {
-  id                      String                  @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  id                      String                  @id @default(auto()) @map("_id") @db.ObjectId
   name                    String
   legalName               String?                 @map("legal_name")
   email                   String
@@ -2338,16 +2345,16 @@ model Company {
   /// D8 rollout: legacy (separate machine and product entries), pilot (unified run entry next to the old screens),
   /// unified. Changed only by a Super Admin, with a reason, audited; never automatically.
   productionRecordingMode ProductionRecordingMode @default(LEGACY) @map("production_recording_mode")
-  productionModeChangedAt DateTime?               @map("production_mode_changed_at") @db.Timestamptz(3)
+  productionModeChangedAt DateTime?               @map("production_mode_changed_at")
   productionModeChangedBy String?                 @map("production_mode_changed_by")
   productionModeNote      String?                 @map("production_mode_note")
-  onboardingCompletedAt   DateTime?               @map("onboarding_completed_at") @db.Timestamptz(3)
-  activatedAt             DateTime?               @map("activated_at") @db.Timestamptz(3)
-  suspendedAt             DateTime?               @map("suspended_at") @db.Timestamptz(3)
-  archivedAt              DateTime?               @map("archived_at") @db.Timestamptz(3)
-  createdById             String?                 @map("created_by_id") @db.Char(24)
-  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  onboardingCompletedAt   DateTime?               @map("onboarding_completed_at")
+  activatedAt             DateTime?               @map("activated_at")
+  suspendedAt             DateTime?               @map("suspended_at")
+  archivedAt              DateTime?               @map("archived_at")
+  createdById             String?                 @map("created_by_id") @db.ObjectId
+  createdAt               DateTime                @default(now()) @map("created_at")
+  updatedAt               DateTime                @updatedAt @map("updated_at")
 
   createdBy      User?                    @relation("CompanyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   memberships    CompanyMembership[]
@@ -2400,7 +2407,7 @@ model Company {
 
 /// A person. Global identity: one email, one password. Company access comes from CompanyMembership.
 model User {
-  id                String     @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  id                String     @id @default(auto()) @map("_id") @db.ObjectId
   /// Always stored lower-case.
   email             String     @unique
   name              String
@@ -2408,15 +2415,15 @@ model User {
   passwordHash      String?    @map("password_hash")
   status            UserStatus @default(PENDING)
   isSuperAdmin      Boolean    @default(false) @map("is_super_admin")
-  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  emailVerifiedAt   DateTime?  @map("email_verified_at")
   /// Bumped to invalidate every access and refresh token of the user.
   tokenVersion      Int        @default(0) @map("token_version")
-  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  passwordChangedAt DateTime?  @map("password_changed_at")
   failedLoginCount  Int        @default(0) @map("failed_login_count")
-  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
-  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lockedUntil       DateTime?  @map("locked_until")
+  lastLoginAt       DateTime?  @map("last_login_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
   membership       CompanyMembership? @relation("MembershipUser")
   refreshTokens    RefreshToken[]
@@ -2429,16 +2436,16 @@ model User {
 
 /// Links a user to the one company they work for, with their role.
 model CompanyMembership {
-  id            String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String           @map("company_id") @db.Char(24)
-  userId        String           @unique @map("user_id") @db.Char(24)
-  roleId        String           @map("role_id") @db.Char(24)
+  id            String           @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String           @map("company_id") @db.ObjectId
+  userId        String           @unique @map("user_id") @db.ObjectId
+  roleId        String           @map("role_id") @db.ObjectId
   status        MembershipStatus @default(ACTIVE)
   jobTitle      String?          @map("job_title")
-  invitedById   String?          @map("invited_by_id") @db.Char(24)
-  deactivatedAt DateTime?        @map("deactivated_at") @db.Timestamptz(3)
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  invitedById   String?          @map("invited_by_id") @db.ObjectId
+  deactivatedAt DateTime?        @map("deactivated_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User    @relation("MembershipUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -2452,15 +2459,15 @@ model CompanyMembership {
 
 /// A company's role: a named set of permissions. System roles are created with every company.
 model Role {
-  id          String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String   @map("company_id") @db.Char(24)
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String   @map("company_id") @db.ObjectId
   /// Set for system roles (COMPANY_ADMIN, ACCOUNTANT…), null for custom roles.
   key         String?
   name        String
   description String?
   isSystem    Boolean  @default(false) @map("is_system")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
   permissions RolePermission[]
@@ -2475,7 +2482,7 @@ model Role {
 
 /// Fixed catalogue (defined in code, src/modules/access/catalog.ts). Each permission belongs to a module.
 model Permission {
-  key         String @id
+  key         String @id @map("_id")
   moduleKey   String @map("module_key")
   action      String
   name        String
@@ -2490,20 +2497,21 @@ model Permission {
 }
 
 model RolePermission {
-  roleId        String @map("role_id") @db.Char(24)
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  roleId        String @map("role_id") @db.ObjectId
   permissionKey String @map("permission_key")
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
 
-  @@id([roleId, permissionKey])
+  @@unique([roleId, permissionKey])
   @@index([permissionKey])
   @@map("role_permissions")
 }
 
 /// Global module catalogue. Super Admins can deactivate or hide entries; only implemented modules can be granted.
 model Module {
-  key           String   @id
+  key           String   @id @map("_id")
   name          String
   description   String
   category      String
@@ -2514,8 +2522,8 @@ model Module {
   isImplemented Boolean  @default(true) @map("is_implemented")
   /// Granted to every company automatically; cannot be requested, suspended or revoked on its own.
   isCore        Boolean  @default(false) @map("is_core")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   dependsOn    ModuleDependency[]       @relation("ModuleDependsOn")
   requiredBy   ModuleDependency[]       @relation("ModuleRequiredBy")
@@ -2528,52 +2536,54 @@ model Module {
 }
 
 model ModuleDependency {
+  id           String @id @default(auto()) @map("_id") @db.ObjectId
   moduleKey    String @map("module_key")
   dependsOnKey String @map("depends_on_key")
 
   module    Module @relation("ModuleDependsOn", fields: [moduleKey], references: [key], onDelete: Cascade)
   dependsOn Module @relation("ModuleRequiredBy", fields: [dependsOnKey], references: [key], onDelete: Cascade)
 
-  @@id([moduleKey, dependsOnKey])
+  @@unique([moduleKey, dependsOnKey])
   @@map("module_dependencies")
 }
 
 /// Current entitlement of one company to one module. A missing row means NOT_REQUESTED.
 model CompanyModule {
-  companyId    String            @map("company_id") @db.Char(24)
+  id           String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId    String            @map("company_id") @db.ObjectId
   moduleKey    String            @map("module_key")
   status       EntitlementStatus
   /// Shown to the company (rejection, suspension or revocation reason).
   statusReason String?           @map("status_reason")
-  approvedAt   DateTime?         @map("approved_at") @db.Timestamptz(3)
-  updatedById  String?           @map("updated_by_id") @db.Char(24)
-  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  approvedAt   DateTime?         @map("approved_at")
+  updatedById  String?           @map("updated_by_id") @db.ObjectId
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
 
-  @@id([companyId, moduleKey])
+  @@unique([companyId, moduleKey])
   @@index([moduleKey, status])
   @@map("company_modules")
 }
 
 /// A Company Admin's request for one module. Requests submitted together share a batchId.
 model ModuleRequest {
-  id            String              @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId     String              @map("company_id") @db.Char(24)
+  id            String              @id @default(auto()) @map("_id") @db.ObjectId
+  companyId     String              @map("company_id") @db.ObjectId
   moduleKey     String              @map("module_key")
-  batchId       String              @map("batch_id") @db.Char(24)
+  batchId       String              @map("batch_id") @db.ObjectId
   status        ModuleRequestStatus @default(PENDING)
   reason        String?
   /// Shown to the company (approval note or rejection reason).
   decisionNote  String?             @map("decision_note")
   /// Platform-only note, never returned to company users.
   internalNote  String?             @map("internal_note")
-  requestedById String?             @map("requested_by_id") @db.Char(24)
-  decidedById   String?             @map("decided_by_id") @db.Char(24)
-  decidedAt     DateTime?           @map("decided_at") @db.Timestamptz(3)
-  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  requestedById String?             @map("requested_by_id") @db.ObjectId
+  decidedById   String?             @map("decided_by_id") @db.ObjectId
+  decidedAt     DateTime?           @map("decided_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
@@ -2586,15 +2596,15 @@ model ModuleRequest {
 
 /// Append-only history of entitlement status changes.
 model ModuleEntitlementEvent {
-  id         String            @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId  String            @map("company_id") @db.Char(24)
+  id         String            @id @default(auto()) @map("_id") @db.ObjectId
+  companyId  String            @map("company_id") @db.ObjectId
   moduleKey  String            @map("module_key")
   fromStatus EntitlementStatus @map("from_status")
   toStatus   EntitlementStatus @map("to_status")
-  actorId    String?           @map("actor_id") @db.Char(24)
+  actorId    String?           @map("actor_id") @db.ObjectId
   actorRole  String            @map("actor_role")
   note       String?
-  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   module  Module  @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
@@ -2607,25 +2617,25 @@ model ModuleEntitlementEvent {
 /// Invitation to become a Company Admin (sent by a Super Admin) or an employee (sent by a Company Admin).
 /// Only the SHA-256 hash of the token is stored. Expiry is derived from expiresAt.
 model Invitation {
-  id             String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  id             String           @id @default(auto()) @map("_id") @db.ObjectId
   kind           InvitationKind
-  companyId      String           @map("company_id") @db.Char(24)
+  companyId      String           @map("company_id") @db.ObjectId
   email          String
   name           String
-  roleId         String           @map("role_id") @db.Char(24)
+  roleId         String           @map("role_id") @db.ObjectId
   jobTitle       String?          @map("job_title")
   tokenHash      String           @unique @map("token_hash")
   status         InvitationStatus @default(PENDING)
-  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(3)
-  invitedById    String?          @map("invited_by_id") @db.Char(24)
-  acceptedAt     DateTime?        @map("accepted_at") @db.Timestamptz(3)
-  acceptedUserId String?          @map("accepted_user_id") @db.Char(24)
-  revokedAt      DateTime?        @map("revoked_at") @db.Timestamptz(3)
-  revokedById    String?          @map("revoked_by_id") @db.Char(24)
+  expiresAt      DateTime         @map("expires_at")
+  invitedById    String?          @map("invited_by_id") @db.ObjectId
+  acceptedAt     DateTime?        @map("accepted_at")
+  acceptedUserId String?          @map("accepted_user_id") @db.ObjectId
+  revokedAt      DateTime?        @map("revoked_at")
+  revokedById    String?          @map("revoked_by_id") @db.ObjectId
   sendCount      Int              @default(0) @map("send_count")
-  lastSentAt     DateTime?        @map("last_sent_at") @db.Timestamptz(3)
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSentAt     DateTime?        @map("last_sent_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Restrict)
@@ -2638,13 +2648,13 @@ model Invitation {
 
 /// Single-use password-reset and email-verification tokens (hash only).
 model AuthToken {
-  id        String           @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  userId    String           @map("user_id") @db.Char(24)
+  id        String           @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String           @map("user_id") @db.ObjectId
   purpose   AuthTokenPurpose
   tokenHash String           @unique @map("token_hash")
-  expiresAt DateTime         @map("expires_at") @db.Timestamptz(3)
-  usedAt    DateTime?        @map("used_at") @db.Timestamptz(3)
-  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime         @map("expires_at")
+  usedAt    DateTime?        @map("used_at")
+  createdAt DateTime         @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -2654,18 +2664,18 @@ model AuthToken {
 
 /// Refresh tokens (hash only). Rotated on every use; reuse of a rotated token revokes its whole family.
 model RefreshToken {
-  id         String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  userId     String    @map("user_id") @db.Char(24)
-  familyId   String    @map("family_id") @db.Char(24)
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String    @map("user_id") @db.ObjectId
+  familyId   String    @map("family_id") @db.ObjectId
   tokenHash  String    @unique @map("token_hash")
   scope      String
   rememberMe Boolean   @default(false) @map("remember_me")
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
-  rotatedAt  DateTime? @map("rotated_at") @db.Timestamptz(3)
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at")
+  rotatedAt  DateTime? @map("rotated_at")
+  revokedAt  DateTime? @map("revoked_at")
   userAgent  String?   @map("user_agent")
   ip         String?
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -2676,8 +2686,8 @@ model RefreshToken {
 
 /// Outbox of every transactional email. A row exists before Resend is called, so nothing is lost on failure.
 model EmailMessage {
-  id          String      @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId   String?     @map("company_id") @db.Char(24)
+  id          String      @id @default(auto()) @map("_id") @db.ObjectId
+  companyId   String?     @map("company_id") @db.ObjectId
   template    String
   toEmail     String      @map("to_email")
   subject     String
@@ -2690,12 +2700,12 @@ model EmailMessage {
   /// Template data for retries. Null for emails whose link carries a token (those are re-issued, not retried).
   payload     Json?
   relatedType String?     @map("related_type")
-  relatedId   String?     @map("related_id") @db.Char(24)
-  sentAt      DateTime?   @map("sent_at") @db.Timestamptz(3)
-  deliveredAt DateTime?   @map("delivered_at") @db.Timestamptz(3)
-  lastEventAt DateTime?   @map("last_event_at") @db.Timestamptz(3)
-  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  relatedId   String?     @map("related_id") @db.ObjectId
+  sentAt      DateTime?   @map("sent_at")
+  deliveredAt DateTime?   @map("delivered_at")
+  lastEventAt DateTime?   @map("last_event_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
@@ -2706,19 +2716,19 @@ model EmailMessage {
 
 /// Resend webhook events already applied (idempotency by svix-id).
 model EmailWebhookEvent {
-  id         String   @id
+  id         String   @id @map("_id")
   type       String
   providerId String?  @map("provider_id")
-  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @map("received_at")
 
   @@map("email_webhook_events")
 }
 
 /// Append-only audit trail (a trigger rejects UPDATE and DELETE). Never holds passwords, tokens or secrets.
 model AuditLog {
-  id         String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  companyId  String?  @map("company_id") @db.Char(24)
-  actorId    String?  @map("actor_id") @db.Char(24)
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  companyId  String?  @map("company_id") @db.ObjectId
+  actorId    String?  @map("actor_id") @db.ObjectId
   actorEmail String?  @map("actor_email")
   actorRole  String   @map("actor_role")
   action     String
@@ -2726,7 +2736,7 @@ model AuditLog {
   entityId   String?  @map("entity_id")
   ip         String?
   metadata   Json?
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at")
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -2741,11 +2751,11 @@ model AuditLog {
 /// Raw archive of documents from MongoDB collections that the current application no longer uses.
 /// Kept so nothing from the source database is lost; not read by the API.
 model LegacyDocument {
-  id         String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
   collection String
   legacyId   String   @map("legacy_id")
   document   Json
-  importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(3)
+  importedAt DateTime @default(now()) @map("imported_at")
 
   @@unique([collection, legacyId])
   @@map("legacy_documents")
@@ -2753,9 +2763,9 @@ model LegacyDocument {
 
 /// One row per execution of the MongoDB → PostgreSQL migration tool.
 model DataMigrationRun {
-  id         String    @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
-  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
   sourceDb   String    @map("source_db")
   status     String
   summary    Json?
@@ -2767,17 +2777,26 @@ model DataMigrationRun {
 
 /// A source document that could not be migrated, with the reason. Never silently skipped.
 model DataMigrationFailure {
-  id         String   @id @default(dbgenerated("generate_object_id()")) @db.Char(24)
-  runId      String   @map("run_id") @db.Char(24)
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  runId      String   @map("run_id") @db.ObjectId
   collection String
   legacyId   String   @map("legacy_id")
   reason     String
   document   Json?
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at")
 
   run DataMigrationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@index([runId])
   @@index([collection, legacyId])
   @@map("data_migration_failures")
+}
+
+/// Written by `npm run db:setup`: which version of the indexes and validators this database has.
+model DatabaseSchemaState {
+  id        String   @id @map("_id")
+  version   Int
+  appliedAt DateTime @map("applied_at")
+
+  @@map("schema_state")
 }

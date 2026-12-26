@@ -2,14 +2,12 @@
  * E2E tests always run against an isolated test database (never the development or production one).
  * TEST_DATABASE_URL wins; the default is a local `neuraops_test` database.
  *
- * The URL's role must be able to `SET ROLE neuraops_app` (the migration grants it to the role that ran
- * it), so the API runs under row-level security exactly as in production.
+ * MongoDB must run as a replica set (a single node is enough), because the API uses transactions.
  */
 import 'dotenv/config';
 
 export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ??
-  `postgresql://${process.env.USER ?? 'postgres'}@localhost:5432/neuraops_test?schema=public`;
+  process.env.TEST_DATABASE_URL ?? 'mongodb://127.0.0.1:27017/neuraops_test?replicaSet=rs0';
 
 const dbName = new URL(TEST_DATABASE_URL).pathname.slice(1);
 if (!/test/i.test(dbName)) {
@@ -17,7 +15,6 @@ if (!/test/i.test(dbName)) {
 }
 
 process.env.DATABASE_URL = TEST_DATABASE_URL;
-process.env.DATABASE_APP_ROLE = 'neuraops_app';
 process.env.NODE_ENV = 'test';
 process.env.RATE_LIMIT_MAX = process.env.RATE_LIMIT_MAX ?? '100000';
 process.env.AUTH_RATE_LIMIT_SCALE = '1000';

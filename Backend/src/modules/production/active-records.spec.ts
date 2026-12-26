@@ -4,7 +4,8 @@ import { join, relative } from 'node:path';
 /**
  * D8 slice 4 (owner decision 6): a reader that forgets the superseded filter double counts a corrected run. Every
  * read of `productions` / `product_productions` must name the shared filter: `ACTIVE` / `activeUnless(...)` (records
- * in force) or `INCLUDING_CORRECTED` (explicit historical access).
+ * in force) or `INCLUDING_CORRECTED` (explicit historical access). The integrity rules of the database layer check single
+ * records, corrected or not, and total nothing, so they are not scanned.
  */
 const SRC = join(__dirname, '..', '..');
 const READ =
@@ -13,7 +14,7 @@ const READ =
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'generated' ? [] : sources(p);
+    if (e.isDirectory()) return ['generated', 'database'].includes(e.name) ? [] : sources(p);
     return e.name.endsWith('.ts') && !e.name.endsWith('.spec.ts') ? [p] : [];
   });
 }
@@ -42,7 +43,7 @@ function reads(): Read[] {
     return [...src.matchAll(READ)].map((m) => {
       const a = args(src, m.index + m[0].length - 1);
       return {
-        file: relative(SRC, file),
+        file: relative(SRC, file).replaceAll('\\', '/'),
         line: src.slice(0, m.index).split('\n').length,
         call: m[0],
         active: /\bACTIVE\b|activeUnless\(/.test(a),

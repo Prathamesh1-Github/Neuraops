@@ -11,7 +11,7 @@ import {
 import { buildPlant, day, type Plant } from './fixtures';
 
 /**
- * FMEA register (owner decision OI-9) on PostgreSQL with row-level security: traditional RPN by default,
+ * FMEA register (owner decision OI-9) on MongoDB with company scoping: traditional RPN by default,
  * people-entered ratings, append-only and method-versioned assessments, status rules, occurrence evidence
  * from defect lines, permissions and tenant isolation.
  */

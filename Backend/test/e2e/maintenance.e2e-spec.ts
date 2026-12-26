@@ -12,7 +12,7 @@ import {
 import { buildPlant } from './fixtures';
 
 /**
- * Maintenance jobs (owner decision D10) on PostgreSQL with row-level security: operators report, the
+ * Maintenance jobs (owner decision D10) on MongoDB with company scoping: operators report, the
  * Maintenance role manages, Production Managers approve and release; approval updates machine dates (next
  * date only with a preventive interval); only a recorded release sets the machine running.
  */

@@ -1,5 +1,7 @@
 # Backend migration: Express + MongoDB → NestJS + TypeScript + Prisma + PostgreSQL
 
+> **History.** The application now runs on MongoDB again: see [docs/MONGODB.md](docs/MONGODB.md). Commands and database details below describe the PostgreSQL version.
+
 Branch `feat/best-practices`. Plan and inventories: [MIGRATION_PLAN.md](MIGRATION_PLAN.md). Data migration results: [MONGODB_TO_POSTGRESQL_MIGRATION_REPORT.md](MONGODB_TO_POSTGRESQL_MIGRATION_REPORT.md). API reference: [API_DOCUMENTATION.md](API_DOCUMENTATION.md).
 
 ## 1. Outcome

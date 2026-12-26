@@ -145,7 +145,7 @@ export class ProductionService {
     if (lines.length) await tx.productionDowntime.createMany({ data: lines.map((l) => ({ ...l, productionId })) });
   }
 
-  /** Ids of the products named in changeover lines that exist in this company (RLS hides others). */
+  /** Ids of the products named in changeover lines that exist in this company (company scoping hides others). */
   private async changeoverProducts(drafts: ProductionDto[], db: Db): Promise<(id: string) => boolean> {
     const ids = [
       ...new Set(
