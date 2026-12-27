@@ -5,8 +5,8 @@ browser → https://<app>.vercel.app          web app
           https://<app>.vercel.app/api/…  → https://<api>.onrender.com/api/…  → MongoDB Atlas
 ```
 
-The browser only talks to the Vercel address. Vercel passes `/api/*` on to Render, using the `BACKEND_URL` setting
-(`Frontend/vercel.mjs`). The sign-in cookie is `SameSite=Strict`, so it would be lost if the web app called Render
+The browser only talks to the Vercel address. Vercel passes `/api/*` on to the Render address written in
+`Frontend/vercel.json`. The sign-in cookie is `SameSite=Strict`, so it would be lost if the web app called Render
 directly: do not set `VITE_API_URL` to the Render address.
 
 ## 1. Atlas
@@ -30,15 +30,15 @@ Check: `https://<api>.onrender.com/api/v1/health` answers `{"ok":true,…}`.
 
 ## 3. Vercel
 
-Add New → Project → this repository. Root Directory `Frontend`; environment variable `BACKEND_URL` = the Render address.
-The other settings come from `vercel.mjs`.
+Add New → Project → this repository. Root Directory `Frontend`; no environment variables.
+The other settings come from `Frontend/vercel.json`.
 
 ## 4. Afterwards
 
 - If the Vercel address is not the one given to Render, correct `APP_URL` and `CORS_ORIGIN` on Render. While they are
   wrong, users are signed out on every page reload ("Request blocked"). Preview deployments have other addresses, so
   staying signed in works only on the address in `CORS_ORIGIN`.
-- If the Render address changes, change `BACKEND_URL` on Vercel and redeploy.
+- If the Render address changes, change it in `Frontend/vercel.json`, commit and push.
 
 ## Limits
 

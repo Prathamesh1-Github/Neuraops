@@ -1,4 +1,4 @@
-# The API on Render (Dashboard → New → Blueprint). The web app is on Vercel: Frontend/vercel.mjs. Guide: docs/HOSTING.md.
+# The API on Render (Dashboard → New → Blueprint). The web app is on Vercel: Frontend/vercel.json. Guide: docs/HOSTING.md.
 services:
   - type: web
     name: neuraops-api
